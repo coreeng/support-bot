@@ -74,7 +74,7 @@ tests:
     asserts:
       - matchRegex:
           path: data["application.yaml"]
-          pattern: 'documentation-analysis:\n\s+context-mode: whole\n\s+enabled: true\n\s+failure-retry-delay: 24h\n\s+source:\n\s+github:\n\s+file-extensions:\n\s+- \.md\n\s+- \.mdx\n\s+max-copy-size: 50MB\n\s+path: docs\n\s+repository: example-org/docs\n\s+type: github\n\s+target-input-tokens: 150000'
+          pattern: 'documentation-analysis:\n\s+context-mode: whole\n\s+enabled: true\n\s+failure-retry-delay: 24h\n\s+routed:\n\s+max-areas-per-ticket: 2\n\s+source:\n\s+github:\n\s+file-extensions:\n\s+- \.md\n\s+- \.mdx\n\s+max-copy-size: 50MB\n\s+path: docs\n\s+repository: example-org/docs\n\s+type: github\n\s+target-input-tokens: 150000'
 
   - it: rejects an unknown documentation analysis setting
     set:
@@ -90,12 +90,36 @@ tests:
       - failedTemplate:
           errorPattern: "failure-retry-delay"
 
-  - it: rejects an unknown documentation analysis context mode
+  - it: renders the documentation analysis config with the routed context mode
+    values:
+      - values/documentation-analysis.yaml
     set:
       configMap.config.documentation-analysis.context-mode: routed
     asserts:
+      - matchRegex:
+          path: data["application.yaml"]
+          pattern: 'context-mode: routed'
+
+  - it: rejects an unknown documentation analysis context mode
+    set:
+      configMap.config.documentation-analysis.context-mode: search
+    asserts:
       - failedTemplate:
           errorPattern: "context-mode"
+
+  - it: rejects a documentation analysis routed setting that is not positive
+    set:
+      configMap.config.documentation-analysis.routed.max-areas-per-ticket: 0
+    asserts:
+      - failedTemplate:
+          errorPattern: "max-areas-per-ticket"
+
+  - it: rejects an unknown documentation analysis routed setting
+    set:
+      configMap.config.documentation-analysis.routed.max-areas: 2
+    asserts:
+      - failedTemplate:
+          errorPattern: "max-areas"
 
   - it: rejects a documentation analysis copy size without a unit
     set:

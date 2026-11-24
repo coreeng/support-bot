@@ -171,7 +171,9 @@ configMap:
     #   failure-retry-delay: 24h
     #   max-attempts: 3
     #   run-retry-delay: 15m
-    #   context-mode: whole # every page with every ticket; must fit in target-input-tokens less 10,000 kept for the thread and the prompt
+    #   context-mode: whole # whole: every page with every ticket, must fit in target-input-tokens less 10,000 kept for the thread and the prompt; routed: only the areas a model call picks
+    #   routed:
+    #     max-areas-per-ticket: 2 # used when context-mode is routed
     #   source:
     #     type: github
     #     github:
