@@ -139,6 +139,15 @@ class DocumentationAnalysisPropsTest {
                 "source.github.branch     | -main           | source.github.branch must not start with '-'",
                 "source.github.branch     | --upload-pack=x | source.github.branch must not start with '-'",
                 "source.github.branch     | my branch       | source.github.branch must not start with '-' or contain whitespace",
+                "source.github.path       | /docs           | source.github.path must be relative to the repository root",
+                "source.github.path       | ../docs         | source.github.path must be relative to the repository root",
+                "source.github.path       | docs/../secrets | source.github.path must be relative to the repository root",
+                "source.github.file-extensions | ''         | source.github.file-extensions must not be empty",
+                "source.github.file-extensions | md         | source.github.file-extensions must each start with '.'",
+                "source.github.file-extensions | .md,.      | source.github.file-extensions must each start with '.'",
+                "source.github.copy-location | tmp/copy    | source.github.copy-location must be an absolute path",
+                "source.github.copy-location | /           | source.github.copy-location must be an absolute path",
+                "source.github.copy-location | /tmp/..     | source.github.copy-location must be an absolute path",
                 "source.github.max-copy-age | 0s            | source.github.max-copy-age must be positive",
                 "source.github.max-copy-size | 0B           | source.github.max-copy-size must be positive",
                 "source.github.max-files  | 0               | source.github.max-files must be positive",
@@ -154,6 +163,17 @@ class DocumentationAnalysisPropsTest {
         values.put("documentation-analysis." + setting, value);
 
         assertThatThrownBy(() -> bind(values)).hasStackTraceContaining("documentation-analysis." + message);
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            value = {"'' | ''", ". | ''", "./ | ''", "docs/ | docs", "./docs//guides | docs/guides"})
+    void writesTheDocumentationPathInOneForm(String path, String normalised) {
+        Map<String, Object> values = enabledGitHub();
+        values.put("documentation-analysis.source.github.path", path);
+
+        assertThat(bind(values).source().github().path()).isEqualTo(normalised);
     }
 
     @Test
