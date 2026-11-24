@@ -364,7 +364,14 @@
                 "failure-retry-delay": { "type": "string", "pattern": "^([0-9]+(ns|us|ms|s|m|h|d)|[Pp][0-9A-Za-z.]+)$" },
                 "max-attempts": { "type": "integer", "minimum": 1 },
                 "run-retry-delay": { "type": "string", "pattern": "^([0-9]+(ns|us|ms|s|m|h|d)|[Pp][0-9A-Za-z.]+)$" },
-                "context-mode": { "type": "string", "enum": ["whole"] },
+                "context-mode": { "type": "string", "enum": ["whole", "routed"] },
+                "routed": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "max-areas-per-ticket": { "type": "integer", "minimum": 1 }
+                  }
+                },
                 "source": {
                   "type": "object",
                   "additionalProperties": false,

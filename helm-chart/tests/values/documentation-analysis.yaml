@@ -5,6 +5,8 @@ configMap:
       max-input-tokens: 150000
       failure-retry-delay: 24h
       context-mode: whole
+      routed:
+        max-areas-per-ticket: 2
       source:
         type: github
         github:

@@ -1,0 +1,104 @@
+package com.coreeng.supportbot.docanalysis.contextmode;
+
+import com.coreeng.supportbot.analysis.AnalysisPrompt;
+import com.coreeng.supportbot.analysis.AnalysisPromptLoadException;
+import com.coreeng.supportbot.analysis.AnalysisPromptType;
+import com.coreeng.supportbot.analysis.AnalysisService;
+import com.coreeng.supportbot.config.ConditionalOnLlmEnabled;
+import com.coreeng.supportbot.config.ContextModeType;
+import com.coreeng.supportbot.docanalysis.DocumentationPage;
+import com.coreeng.supportbot.docanalysis.Fingerprint;
+import com.coreeng.supportbot.docanalysis.OpenResult;
+import dev.langchain4j.model.chat.ChatModel;
+import java.util.List;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.stereotype.Component;
+
+/**
+ * The pages of the areas a model call chooses for each thread, with the pages that belong to no
+ * area, so only those have to fit in one call.
+ */
+@Component
+@ConditionalOnLlmEnabled
+@ConditionalOnProperty(name = "documentation-analysis.enabled", havingValue = "true")
+@ConditionalOnProperty(name = "documentation-analysis.context-mode", havingValue = "routed")
+@EnableConfigurationProperties(RoutedContextModeProps.class)
+@Slf4j
+final class RoutedContextMode implements ContextMode {
+
+    static final String NO_AREAS = "The documentation has no areas: no page belongs to one. With"
+            + " documentation-analysis.context-mode set to routed, pages are chosen by area, so the documentation"
+            + " has to be arranged in areas.";
+    private static final String MAX_AREAS_PLACEHOLDER = "{{max_areas}}";
+
+    private final ChatModel chatModel;
+    private final AnalysisService analysisService;
+    private final int maxAreas;
+
+    RoutedContextMode(ChatModel chatModel, AnalysisService analysisService, RoutedContextModeProps props) {
+        this.chatModel = chatModel;
+        this.analysisService = analysisService;
+        this.maxAreas = props.maxAreasPerTicket();
+    }
+
+    @Override
+    public String label() {
+        return ContextModeType.ROUTED.configValue();
+    }
+
+    /** @throws AnalysisPromptLoadException when no routing prompt is in use */
+    @Override
+    public String fingerprint() {
+        return Fingerprint.of(List.of(routingPromptAsSent(), Integer.toString(maxAreas)));
+    }
+
+    @Override
+    public OpenResult open(List<DocumentationPage> pages, String version, int maxInputTokens) {
+        PageIndex index = PageIndex.of(pages);
+        if (index.unreadableFrontmatter() > 0) {
+            log.atWarn()
+                    .log(
+                            "Indexed {} documentation pages by their first heading: their frontmatter is not valid YAML",
+                            index.unreadableFrontmatter());
+        }
+        if (index.areaNames().isEmpty()) {
+            return new OpenResult.Unavailable(NO_AREAS);
+        }
+        int tokensWithoutArea = index.tokensWithoutArea();
+        if (tokensWithoutArea > maxInputTokens) {
+            return new OpenResult.Unavailable("The pages that belong to no area are estimated at " + tokensWithoutArea
+                    + " tokens, more than documentation-analysis.max-input-tokens (" + maxInputTokens + ")."
+                    + " With documentation-analysis.context-mode set to " + label() + ", they are sent with every"
+                    + " ticket, so they have to fit within that limit.");
+        }
+        for (String area : index.areaNames()) {
+            int tokens = tokensWithoutArea + index.areaTokens(area);
+            if (tokens > maxInputTokens) {
+                log.atWarn()
+                        .log(
+                                "Area {} is estimated at {} tokens with the pages that belong to no area, more than"
+                                        + " documentation-analysis.max-input-tokens ({}); its tickets will fail with {}",
+                                area,
+                                tokens,
+                                maxInputTokens,
+                                RoutedDocumentationSession.AREA_TOO_LARGE);
+            }
+        }
+        return new OpenResult.Opened(
+                new RoutedDocumentationSession(version, index, chatModel, this::routingPromptAsSent, maxAreas));
+    }
+
+    private String routingPromptAsSent() {
+        return routingPrompt().replace(MAX_AREAS_PLACEHOLDER, Integer.toString(maxAreas));
+    }
+
+    private String routingPrompt() {
+        AnalysisPrompt prompt = analysisService.inUsePrompt(AnalysisPromptType.DOCUMENTATION_ROUTING);
+        if (prompt == null) {
+            throw new AnalysisPromptLoadException("No documentation routing prompt version is marked as in use");
+        }
+        return prompt.content();
+    }
+}

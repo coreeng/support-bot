@@ -445,8 +445,8 @@ team-groups:
 
 # Documentation analysis: classifies closed tickets against the documentation. Off by default; on
 # when `enabled` is true and llm.provider is not `none`. The analysis's settings and the context mode
-# are at the top and each documentation source's under `source`; only the selected source's settings
-# are validated.
+# are at the top, a context mode's own settings under its name, and each documentation source's under
+# `source`; only the selected context mode's and source's settings are validated.
 documentation-analysis:
   enabled: ${DOCUMENTATION_ANALYSIS_ENABLED:false}
   max-input-tokens: ${DOCUMENTATION_ANALYSIS_MAX_INPUT_TOKENS:150000} # Estimated size limit of one classification call
@@ -454,7 +454,9 @@ documentation-analysis:
   failure-retry-delay: ${DOCUMENTATION_ANALYSIS_FAILURE_RETRY_DELAY:24h} # Wait before a failed ticket is attempted again
   max-attempts: ${DOCUMENTATION_ANALYSIS_MAX_ATTEMPTS:3} # Failed attempts before a ticket waits for a prompt or setting change
   run-retry-delay: ${DOCUMENTATION_ANALYSIS_RUN_RETRY_DELAY:15m} # Wait before a run starts again after the provider stopped one
-  context-mode: ${DOCUMENTATION_ANALYSIS_CONTEXT_MODE:whole} # How pages are chosen for a ticket; whole: every page is sent with every ticket
+  context-mode: ${DOCUMENTATION_ANALYSIS_CONTEXT_MODE:whole} # How pages are chosen for a ticket; whole: every page is sent with every ticket; routed: only the pages of the areas a model call picks
+  routed: # Validated only when context-mode=routed
+    max-areas-per-ticket: 2 # Areas the model may pick for one ticket
   source:
     type: ${DOCUMENTATION_ANALYSIS_SOURCE_TYPE:github} # Which source supplies the documentation: github
     github: # Credentials are read from pr-review-tracking.github
