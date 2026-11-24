@@ -580,6 +580,7 @@ class DocumentationCopyTest {
                 maxCopyAge,
                 DataSize.ofBytes(1_000),
                 3,
+                "whole",
                 2);
     }
 
