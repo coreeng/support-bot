@@ -8,7 +8,9 @@ import java.util.Locale;
 /** How pages are chosen for a thread. */
 public enum ContextModeType {
     /** Every page, for every thread. */
-    WHOLE;
+    WHOLE,
+    /** The pages of the areas a model call chooses for the thread, and those that belong to no area. */
+    ROUTED;
 
     static final String PROPERTY = DocumentationAnalysisProps.PREFIX + ".context-mode";
 

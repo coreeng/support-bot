@@ -6,6 +6,8 @@ configMap:
       failure-retry-delay: 24h
       call-timeout: 5m
       context-mode: whole
+      routed:
+        max-areas-per-ticket: 2
       source:
         type: github
         github:
