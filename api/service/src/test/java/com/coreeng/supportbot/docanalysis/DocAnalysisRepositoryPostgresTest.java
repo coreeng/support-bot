@@ -109,6 +109,48 @@ class DocAnalysisRepositoryPostgresTest {
     }
 
     @Test
+    void refusesAResultWithoutAQuestion() {
+        TicketId ticket = closedTicket("ts-result-no-question");
+        repository.saveResult(result(ticket, DocClassification.MISSING));
+
+        assertThatThrownBy(() ->
+                        jdbcTemplate.update("UPDATE doc_analysis SET question = NULL WHERE ticket_id = ?", ticket.id()))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void refusesANegativeAttemptCount() {
+        TicketId ticket = closedTicket("ts-result-negative-attempts");
+        repository.saveResult(result(ticket, DocClassification.CORRECT));
+
+        assertThatThrownBy(() ->
+                        jdbcTemplate.update("UPDATE doc_analysis SET attempts = -1 WHERE ticket_id = ?", ticket.id()))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void refusesAFailedAttemptWithNoAttempts() {
+        TicketId ticket = closedTicket("ts-failed-no-attempts");
+
+        assertThatThrownBy(() -> jdbcTemplate.update(
+                        "INSERT INTO doc_analysis (ticket_id, prompt_id, failed_at, failure_reason, attempts, retryable)"
+                                + " VALUES (?, ?, now(), 'undetermined', 0, true)",
+                        ticket.id(),
+                        PROMPT_ID))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void refusesAFailedAttemptWithAResultColumn() {
+        TicketId ticket = closedTicket("ts-failed-with-model");
+        repository.saveFailedAttempt(new DocAnalysis.FailedAttempt(ticket, PROMPT_ID, NOW, "undetermined", 1, true));
+
+        assertThatThrownBy(() -> jdbcTemplate.update(
+                        "UPDATE doc_analysis SET model = 'test-model' WHERE ticket_id = ?", ticket.id()))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
     void aFailedAttemptReplacesAnEarlierResult() {
         TicketId ticket = closedTicket("ts-result-then-failed");
         repository.saveResult(result(ticket, DocClassification.CORRECT));
