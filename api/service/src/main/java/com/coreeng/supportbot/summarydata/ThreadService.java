@@ -35,6 +35,8 @@ public class ThreadService {
     private static final String WHITE_CHECK_MARK_EMOJI = "white_check_mark";
     private static final Pattern USER_MENTION = Pattern.compile("<@[UW][A-Z0-9]+(\\|[^>]*)?>");
     private static final String MENTION_PLACEHOLDER = "@someone";
+    // \s does not match these, so sanitisation's clean-up would leave the line break in place.
+    private static final Pattern UNICODE_SEPARATOR = Pattern.compile("[\\u0085\\p{Z}]");
 
     private final SlackClient slackClient;
     private final SupportTeamService supportTeamService;
@@ -205,7 +207,7 @@ public class ThreadService {
             if (!hasText(message.getText())) {
                 continue;
             }
-            String text = applySanitisation(withoutMentions(message.getText()));
+            String text = applySanitisation(onOneLine(withoutMentions(message.getText())));
             // A label on an emptied message would still count as a support answer.
             if (!text.isEmpty()) {
                 lines.add(roleLabel(message, raiser) + " " + text);
@@ -216,6 +218,10 @@ public class ThreadService {
 
     private static String withoutMentions(String text) {
         return USER_MENTION.matcher(text).replaceAll(MENTION_PLACEHOLDER);
+    }
+
+    private static String onOneLine(String text) {
+        return UNICODE_SEPARATOR.matcher(text).replaceAll(" ");
     }
 
     private String roleLabel(Message message, @Nullable String raiser) {
