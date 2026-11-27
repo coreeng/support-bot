@@ -192,9 +192,11 @@ public class ThreadService {
 
     /**
      * The thread with each message prefixed by its author's role: {@code [bot]}, {@code [tenant]} for
-     * whoever raised the ticket or is outside the support team, or {@code [support]}. No names or user
-     * ids are included. The label goes on after sanitisation, which collapses a message to one line,
-     * so message text cannot forge one.
+     * whoever raised the ticket or is outside the support team, or {@code [support]}, judged by the
+     * support team's membership at the time of the call. The label carries no name or user id, and
+     * user mentions are replaced; otherwise the text is only as clean as the configured sanitisation.
+     * Each message is collapsed to one line before it is labelled, so message text cannot forge a
+     * label.
      */
     public String getThreadAsRoleLabelledText(String channelId, String threadTs) {
         ImmutableList<Message> messages = fetchThreadMessages(channelId, threadTs);

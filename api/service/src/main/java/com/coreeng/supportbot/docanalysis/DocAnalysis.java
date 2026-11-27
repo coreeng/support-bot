@@ -13,8 +13,8 @@ public sealed interface DocAnalysis {
     String promptId();
 
     /**
-     * @param docPaths for {@code correct} and {@code incorrect} the one page cited; for {@code missing}
-     *     the closest pages, if any
+     * @param docPaths the page identifiers as the documentation source gave them: for {@code correct}
+     *     and {@code incorrect} the one page cited; for {@code missing} the closest pages, if any
      */
     record Result(
             TicketId ticketId,
