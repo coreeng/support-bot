@@ -381,6 +381,40 @@ class ThreadServiceTest {
     }
 
     @Test
+    void getThreadAsRoleLabelledText_humanMessageWithNoUserIdIsTenant() {
+        var service = serviceWithSanitisation(List.of(), List.of());
+        when(supportTeamService.isMemberByUserId(any())).thenReturn(true);
+        when(slackClient.getThreadPage(any()))
+                .thenReturn(singlePageResponse(List.of(
+                        messageFrom(TENANT, "my build fails"),
+                        messageWithText("posted by a workflow"),
+                        messageFrom(SUPPORT, "see the pipelines page"))));
+
+        String result = service.getThreadAsRoleLabelledText(CHANNEL_ID, THREAD_TS);
+
+        assertThat(result)
+                .isEqualTo(
+                        "[tenant] my build fails\n\n[tenant] posted by a workflow\n\n[support] see the pipelines page");
+    }
+
+    @Test
+    void getThreadAsRoleLabelledText_threadOpenedByABotLabelsRepliesByTeamMembership() {
+        var service = serviceWithSanitisation(List.of(), List.of());
+        when(supportTeamService.isMemberByUserId(SlackId.user(SUPPORT))).thenReturn(true);
+        when(supportTeamService.isMemberByUserId(SlackId.user(TENANT))).thenReturn(false);
+        when(slackClient.getThreadPage(any()))
+                .thenReturn(singlePageResponse(List.of(
+                        botMessage("ticket created"),
+                        messageFrom(TENANT, "my build fails"),
+                        messageFrom(SUPPORT, "see the pipelines page"))));
+
+        String result = service.getThreadAsRoleLabelledText(CHANNEL_ID, THREAD_TS);
+
+        assertThat(result)
+                .isEqualTo("[bot] ticket created\n\n[tenant] my build fails\n\n[support] see the pipelines page");
+    }
+
+    @Test
     void getThreadAsRoleLabelledText_labelIsAddedAfterSanitisation() {
         var service = serviceWithSanitisation(List.of("\\[\\w+\\]"), List.of());
         when(slackClient.getThreadPage(any()))
