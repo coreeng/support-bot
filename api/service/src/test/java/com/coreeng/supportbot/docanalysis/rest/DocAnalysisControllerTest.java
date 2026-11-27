@@ -190,7 +190,7 @@ class DocAnalysisControllerTest {
         tickets.add(withRow(
                 3,
                 "2026-03-13T10:00:00Z",
-                new DocAnalysis.FailedAttempt(new TicketId(3), "older-prompt", NOW, "undetermined", 3)));
+                new DocAnalysis.FailedAttempt(new TicketId(3), "older-prompt", NOW, "undetermined", 3, true)));
 
         mockMvc.perform(get(WINDOW).with(authentication(authTokenWithRoles(Role.USER, Role.SUPPORT_ENGINEER))))
                 .andExpect(status().isOk())
@@ -427,7 +427,7 @@ class DocAnalysisControllerTest {
         tickets.add(withRow(
                 6,
                 "2026-03-16T10:00:00Z",
-                new DocAnalysis.FailedAttempt(new TicketId(6), PROMPT_ID, NOW, "quote_not_found", 1)));
+                new DocAnalysis.FailedAttempt(new TicketId(6), PROMPT_ID, NOW, "quote_not_found", 1, true)));
         tickets.add(withRow(7, "2026-03-17T10:00:00Z", resultUnder("older-prompt", 7)));
         tickets.add(withRow(8, "2026-03-18T10:00:00Z", null));
     }

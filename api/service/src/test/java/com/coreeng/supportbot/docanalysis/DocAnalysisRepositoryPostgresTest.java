@@ -299,7 +299,7 @@ class DocAnalysisRepositoryPostgresTest {
                 null);
         DocAnalysis.Result result = result(first, DocClassification.MISSING);
         repository.saveResult(result);
-        var attempt = new DocAnalysis.FailedAttempt(stale, "older-prompt", NOW, "undetermined", 1);
+        var attempt = new DocAnalysis.FailedAttempt(stale, "older-prompt", NOW, "undetermined", 1, true);
         repository.saveFailedAttempt(attempt);
 
         assertThat(repository.findWindow(FROM, TO, List.of(CHANNEL)))
