@@ -14,6 +14,8 @@ import com.coreeng.supportbot.slack.SlackException;
 import com.coreeng.supportbot.slack.SlackId;
 import com.coreeng.supportbot.slack.client.SlackClient;
 import com.coreeng.supportbot.teams.SupportTeamService;
+import com.coreeng.supportbot.ticket.StalenessTagTarget;
+import com.coreeng.supportbot.ticket.TicketWentStaleMessage;
 import com.slack.api.methods.SlackApiException;
 import com.slack.api.methods.response.conversations.ConversationsHistoryResponse;
 import com.slack.api.methods.response.conversations.ConversationsRepliesResponse;
@@ -410,6 +412,47 @@ class ThreadServiceTest {
         String result = service.getThreadAsRoleLabelledText(CHANNEL_ID, THREAD_TS);
 
         assertThat(result).isEqualTo("[tenant] my build fails");
+    }
+
+    @Test
+    void getThreadAsRoleLabelledText_replacesTheMentionInTheStalenessWarning() {
+        var service = serviceWithSanitisation(List.of(), List.of());
+        String warning = new TicketWentStaleMessage(new StalenessTagTarget.User(SUPPORT)).getText();
+        when(slackClient.getThreadPage(any()))
+                .thenReturn(singlePageResponse(List.of(messageFrom(TENANT, "my build fails"), botMessage(warning))));
+
+        String result = service.getThreadAsRoleLabelledText(CHANNEL_ID, THREAD_TS);
+
+        assertThat(result)
+                .isEqualTo("[tenant] my build fails\n\n[bot] :warning: Ticket went stale, because there were no"
+                        + " interactions with it for a long time and it's not closed. Are any other actions required?"
+                        + " @someone");
+    }
+
+    @Test
+    void getThreadAsRoleLabelledText_replacesMentionsInASupportReply() {
+        var service = serviceWithSanitisation(List.of(), List.of());
+        when(supportTeamService.isMemberByUserId(SlackId.user(SUPPORT))).thenReturn(true);
+        when(slackClient.getThreadPage(any()))
+                .thenReturn(singlePageResponse(List.of(
+                        messageFrom(TENANT, "my build fails"),
+                        messageFrom(SUPPORT, "<@U0TENANT01> <@W0ENTERPRISE|jane> can you check the pipelines page?"))));
+
+        String result = service.getThreadAsRoleLabelledText(CHANNEL_ID, THREAD_TS);
+
+        assertThat(result)
+                .isEqualTo("[tenant] my build fails\n\n[support] @someone @someone can you check the pipelines page?");
+    }
+
+    @Test
+    void getThreadAsText_keepsMentions() {
+        var service = serviceWithSanitisation(List.of(), List.of());
+        when(slackClient.getThreadPage(any()))
+                .thenReturn(singlePageResponse(List.of(messageWithText("<@U0TENANT01> <@U0SUPPORT1|jane> see above"))));
+
+        String result = service.getThreadAsText(CHANNEL_ID, THREAD_TS);
+
+        assertThat(result).isEqualTo("<@U0TENANT01> <@U0SUPPORT1|jane> see above");
     }
 
     @Test
