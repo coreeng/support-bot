@@ -53,6 +53,7 @@ public class JdbcDocAnalysisRepository implements DocAnalysisRepository {
         row.setFailedAt(attempt.failedAt());
         row.setFailureReason(attempt.reasonCode());
         row.setAttempts(attempt.attempts());
+        row.setRetryable(attempt.retryable());
         replace(row);
     }
 
@@ -82,7 +83,8 @@ public class JdbcDocAnalysisRepository implements DocAnalysisRepository {
                     row.getPromptId(),
                     row.getFailedAt(),
                     requireNonNull(row.getFailureReason()),
-                    row.getAttempts());
+                    row.getAttempts(),
+                    requireNonNull(row.getRetryable()));
         }
         return new DocAnalysis.Result(
                 ticketId,
