@@ -8,12 +8,8 @@ public sealed interface ClassificationOutcome {
     /** The result was saved. */
     record Classified(DocAnalysis.Result result) implements ClassificationOutcome {}
 
-    /**
-     * The failed attempt was saved.
-     *
-     * @param retryable false when trying again cannot help until the prompts or settings change
-     */
-    record AttemptFailed(DocAnalysis.FailedAttempt attempt, boolean retryable) implements ClassificationOutcome {}
+    /** The failed attempt was saved. */
+    record AttemptFailed(DocAnalysis.FailedAttempt attempt) implements ClassificationOutcome {}
 
     /**
      * A model call failed, in the classification call or in the source. Nothing was saved: whether
