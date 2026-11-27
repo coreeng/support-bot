@@ -306,17 +306,18 @@ public class DocClassifier {
 
     private ClassificationOutcome.AttemptFailed failed(
             TicketId ticketId, String promptId, String reasonCode, boolean retryable) {
-        DocAnalysis.FailedAttempt attempt = recordFailedAttempt(ticketId, promptId, reasonCode);
+        DocAnalysis.FailedAttempt attempt = recordFailedAttempt(ticketId, promptId, reasonCode, retryable);
         log.info(
                 "Ticket {} failed documentation classification: {} (attempt {})",
                 ticketId,
                 reasonCode,
                 attempt.attempts());
-        return new ClassificationOutcome.AttemptFailed(attempt, retryable);
+        return new ClassificationOutcome.AttemptFailed(attempt);
     }
 
     /** Counts on from the ticket's previous failed attempt under the same prompt id, and from one otherwise. */
-    DocAnalysis.FailedAttempt recordFailedAttempt(TicketId ticketId, String promptId, String reasonCode) {
+    private DocAnalysis.FailedAttempt recordFailedAttempt(
+            TicketId ticketId, String promptId, String reasonCode, boolean retryable) {
         int previous = repository
                 .findByTicketId(ticketId)
                 .filter(row -> row instanceof DocAnalysis.FailedAttempt
@@ -324,7 +325,7 @@ public class DocClassifier {
                 .map(row -> ((DocAnalysis.FailedAttempt) row).attempts())
                 .orElse(0);
         DocAnalysis.FailedAttempt attempt =
-                new DocAnalysis.FailedAttempt(ticketId, promptId, clock.instant(), reasonCode, previous + 1);
+                new DocAnalysis.FailedAttempt(ticketId, promptId, clock.instant(), reasonCode, previous + 1, retryable);
         repository.saveFailedAttempt(attempt);
         return attempt;
     }

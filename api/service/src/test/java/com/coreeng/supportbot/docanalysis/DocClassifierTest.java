@@ -115,9 +115,16 @@ class DocClassifierTest {
         ClassificationOutcome.AttemptFailed failed = attemptFailed(classify(THREAD));
 
         assertThat(failed.attempt().reasonCode()).isEqualTo("area_too_large");
-        assertThat(failed.retryable()).isFalse();
+        assertThat(failed.attempt().retryable()).isFalse();
         assertThat(model.requests).isEmpty();
         assertThat(repository.findByTicketId(TICKET.ticketId())).contains(failed.attempt());
+    }
+
+    @Test
+    void keepsARetryableSourceFailureRetryable() {
+        source.answer(new ContextAnswer.Failed("unknown_area", true));
+
+        assertSavedFailure(classify(THREAD), "unknown_area", true);
     }
 
     @Test
@@ -128,7 +135,7 @@ class DocClassifierTest {
         ClassificationOutcome.AttemptFailed failed = attemptFailed(classify(THREAD));
 
         assertThat(failed.attempt().reasonCode()).isEqualTo(ContextAnswer.Failed.CONTEXT_TOO_LARGE);
-        assertThat(failed.retryable()).isFalse();
+        assertThat(failed.attempt().retryable()).isFalse();
         assertThat(model.requests).isEmpty();
     }
 
@@ -139,6 +146,7 @@ class DocClassifierTest {
         ClassificationOutcome.AttemptFailed failed = attemptFailed(classify(longThread));
 
         assertThat(failed.attempt().reasonCode()).isEqualTo(ContextAnswer.Failed.CONTEXT_TOO_LARGE);
+        assertThat(failed.attempt().retryable()).isFalse();
         assertThat(source.requests()).isEmpty();
     }
 
@@ -234,7 +242,7 @@ class DocClassifierTest {
         answer.put("evidence_quote", "Builds run on every push.");
         model.answer(json(answer));
 
-        assertThat(failureReason(classify(THREAD))).isEqualTo(DocClassifier.QUOTE_NOT_FOUND);
+        assertSavedFailure(classify(THREAD), DocClassifier.QUOTE_NOT_FOUND, true);
     }
 
     @Test
@@ -244,7 +252,7 @@ class DocClassifierTest {
         answer.put("evidence_quote", QUOTE);
         model.answer(json(answer));
 
-        assertThat(failureReason(classify(THREAD))).isEqualTo(DocClassifier.UNKNOWN_PAGE);
+        assertSavedFailure(classify(THREAD), DocClassifier.UNKNOWN_PAGE, true);
     }
 
     @Test
@@ -253,7 +261,7 @@ class DocClassifierTest {
         answer.put("doc_paths", List.of(KEYS.id(), "guides/invented.md"));
         model.answer(json(answer));
 
-        assertThat(failureReason(classify(THREAD))).isEqualTo(DocClassifier.UNKNOWN_PAGE);
+        assertSavedFailure(classify(THREAD), DocClassifier.UNKNOWN_PAGE, true);
     }
 
     @Test
@@ -264,7 +272,7 @@ class DocClassifierTest {
         answer.put("answer_summary", "The tenant was told to open a ticket.");
         model.answer(json(answer));
 
-        assertThat(failureReason(classify(THREAD_WITHOUT_SUPPORT))).isEqualTo(DocClassifier.NO_SUPPORT_ANSWER);
+        assertSavedFailure(classify(THREAD_WITHOUT_SUPPORT), DocClassifier.NO_SUPPORT_ANSWER, true);
     }
 
     @Test
@@ -274,7 +282,7 @@ class DocClassifierTest {
         ClassificationOutcome.AttemptFailed failed = attemptFailed(classify(THREAD));
 
         assertThat(failed.attempt().reasonCode()).isEqualTo(DocClassifier.UNDETERMINED);
-        assertThat(failed.retryable()).isTrue();
+        assertThat(failed.attempt().retryable()).isTrue();
     }
 
     static Stream<Arguments> invalidAnswers() {
@@ -316,7 +324,7 @@ class DocClassifierTest {
     void recordsInvalidResponseForAnAnswerThatBreaksTheContract(String description, String text) {
         model.answer(text);
 
-        assertThat(failureReason(classify(THREAD))).isEqualTo(ContextAnswer.Failed.INVALID_RESPONSE);
+        assertSavedFailure(classify(THREAD), ContextAnswer.Failed.INVALID_RESPONSE, true);
     }
 
     @Test
@@ -352,8 +360,7 @@ class DocClassifierTest {
             }
         };
 
-        assertThat(failureReason(classifier().classify(throwing, threadReturning(THREAD))))
-                .isEqualTo(DocClassifier.SOURCE_ERROR);
+        assertSavedFailure(classifier().classify(throwing, threadReturning(THREAD)), DocClassifier.SOURCE_ERROR, true);
     }
 
     @Test
@@ -361,7 +368,7 @@ class DocClassifierTest {
         when(threadService.getThreadAsRoleLabelledText(TICKET.channelId(), TICKET.threadTs()))
                 .thenThrow(new IllegalStateException("thread_not_found"));
 
-        assertThat(failureReason(classifier().classify(session(), TICKET))).isEqualTo(DocClassifier.THREAD_UNAVAILABLE);
+        assertSavedFailure(classifier().classify(session(), TICKET), DocClassifier.THREAD_UNAVAILABLE, true);
         assertThat(source.requests()).isEmpty();
     }
 
@@ -550,7 +557,8 @@ class DocClassifierTest {
 
     @Test
     void countsFromOneAfterAFailureUnderAnotherPromptId() {
-        repository.saveFailedAttempt(new DocAnalysis.FailedAttempt(TICKET.ticketId(), "old-prompt-id", NOW, "x", 3));
+        repository.saveFailedAttempt(
+                new DocAnalysis.FailedAttempt(TICKET.ticketId(), "old-prompt-id", NOW, "x", 3, true));
         model.answer(json(answer("undetermined")));
 
         assertThat(attemptFailed(classify(THREAD)).attempt().attempts()).isEqualTo(1);
@@ -634,10 +642,11 @@ class DocClassifierTest {
         return (ClassificationOutcome.AttemptFailed) outcome;
     }
 
-    private String failureReason(ClassificationOutcome outcome) {
-        ClassificationOutcome.AttemptFailed failed = attemptFailed(outcome);
-        assertThat(repository.findByTicketId(TICKET.ticketId())).contains(failed.attempt());
-        return failed.attempt().reasonCode();
+    private void assertSavedFailure(ClassificationOutcome outcome, String reasonCode, boolean retryable) {
+        DocAnalysis.FailedAttempt attempt = attemptFailed(outcome).attempt();
+        assertThat(repository.findByTicketId(TICKET.ticketId())).contains(attempt);
+        assertThat(attempt.reasonCode()).isEqualTo(reasonCode);
+        assertThat(attempt.retryable()).isEqualTo(retryable);
     }
 
     private static SummaryAreaProps summaryAreaProps() {
