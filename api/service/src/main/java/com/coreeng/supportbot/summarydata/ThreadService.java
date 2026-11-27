@@ -33,6 +33,8 @@ public class ThreadService {
     private static final int DEFAULT_RATE_LIMIT_WAIT_SECONDS = 10;
     private static final String RATE_LIMITED_ERROR = "ratelimited";
     private static final String WHITE_CHECK_MARK_EMOJI = "white_check_mark";
+    private static final Pattern USER_MENTION = Pattern.compile("<@[UW][A-Z0-9]+(\\|[^>]*)?>");
+    private static final String MENTION_PLACEHOLDER = "@someone";
 
     private final SlackClient slackClient;
     private final SupportTeamService supportTeamService;
@@ -203,13 +205,17 @@ public class ThreadService {
             if (!hasText(message.getText())) {
                 continue;
             }
-            String text = applySanitisation(message.getText());
+            String text = applySanitisation(withoutMentions(message.getText()));
             // A label on an emptied message would still count as a support answer.
             if (!text.isEmpty()) {
                 lines.add(roleLabel(message, raiser) + " " + text);
             }
         }
         return String.join("\n\n", lines);
+    }
+
+    private static String withoutMentions(String text) {
+        return USER_MENTION.matcher(text).replaceAll(MENTION_PLACEHOLDER);
     }
 
     private String roleLabel(Message message, @Nullable String raiser) {
