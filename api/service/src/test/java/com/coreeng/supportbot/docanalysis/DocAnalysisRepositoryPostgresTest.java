@@ -282,9 +282,12 @@ class DocAnalysisRepositoryPostgresTest {
         TicketId otherReason = closedTicket("ts-delete-other-reason", "2026-03-10T10:00:00");
         TicketId notGiven = closedTicket("ts-delete-not-given", "2026-03-10T11:00:00");
         TicketId withResult = closedTicket("ts-delete-result", "2026-03-10T12:00:00");
-        repository.saveFailedAttempt(new DocAnalysis.FailedAttempt(providerError, PROMPT_ID, NOW, "provider_error", 1));
-        repository.saveFailedAttempt(new DocAnalysis.FailedAttempt(otherReason, PROMPT_ID, NOW, "undetermined", 1));
-        repository.saveFailedAttempt(new DocAnalysis.FailedAttempt(notGiven, PROMPT_ID, NOW, "provider_error", 1));
+        repository.saveFailedAttempt(
+                new DocAnalysis.FailedAttempt(providerError, PROMPT_ID, NOW, "provider_error", 1, true));
+        repository.saveFailedAttempt(
+                new DocAnalysis.FailedAttempt(otherReason, PROMPT_ID, NOW, "undetermined", 1, true));
+        repository.saveFailedAttempt(
+                new DocAnalysis.FailedAttempt(notGiven, PROMPT_ID, NOW, "provider_error", 1, true));
         repository.saveResult(result(withResult, DocClassification.CORRECT));
 
         repository.deleteFailedAttempts(List.of(providerError, otherReason, withResult), "provider_error");
@@ -303,7 +306,7 @@ class DocAnalysisRepositoryPostgresTest {
 
     private void failed(TicketId ticket, String promptId, Instant failedAt, int attempts) {
         repository.saveFailedAttempt(
-                new DocAnalysis.FailedAttempt(ticket, promptId, failedAt, "undetermined", attempts));
+                new DocAnalysis.FailedAttempt(ticket, promptId, failedAt, "undetermined", attempts, true));
     }
 
     private static DocAnalysis.Result withPromptId(DocAnalysis.Result result, String promptId) {
