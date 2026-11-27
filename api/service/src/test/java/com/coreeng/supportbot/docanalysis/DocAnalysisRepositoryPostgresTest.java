@@ -1,6 +1,7 @@
 package com.coreeng.supportbot.docanalysis;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.coreeng.supportbot.summary.SummaryTestFixtures;
 import com.coreeng.supportbot.ticket.TicketId;
@@ -18,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
@@ -67,7 +69,7 @@ class DocAnalysisRepositoryPostgresTest {
     @Test
     void readsBackASavedFailedAttempt() {
         TicketId ticket = closedTicket("ts-failed");
-        var attempt = new DocAnalysis.FailedAttempt(ticket, PROMPT_ID, NOW, "quote_not_found", 2);
+        var attempt = new DocAnalysis.FailedAttempt(ticket, PROMPT_ID, NOW, "quote_not_found", 2, true);
 
         repository.saveFailedAttempt(attempt);
 
@@ -75,10 +77,42 @@ class DocAnalysisRepositoryPostgresTest {
     }
 
     @Test
+    void readsBackAFailedAttemptThatCannotBeRetried() {
+        TicketId ticket = closedTicket("ts-failed-final");
+        var attempt = new DocAnalysis.FailedAttempt(ticket, PROMPT_ID, NOW, "context_too_large", 1, false);
+
+        repository.saveFailedAttempt(attempt);
+
+        assertThat(repository.findByTicketId(ticket)).contains(attempt);
+    }
+
+    @Test
+    void refusesAFailedAttemptWithoutRetryable() {
+        TicketId ticket = closedTicket("ts-failed-no-retryable");
+
+        assertThatThrownBy(() -> jdbcTemplate.update(
+                        "INSERT INTO doc_analysis (ticket_id, prompt_id, failed_at, failure_reason, attempts)"
+                                + " VALUES (?, ?, now(), 'undetermined', 1)",
+                        ticket.id(),
+                        PROMPT_ID))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void refusesAResultWithRetryable() {
+        TicketId ticket = closedTicket("ts-result-retryable");
+        repository.saveResult(result(ticket, DocClassification.CORRECT));
+
+        assertThatThrownBy(() -> jdbcTemplate.update(
+                        "UPDATE doc_analysis SET retryable = true WHERE ticket_id = ?", ticket.id()))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
     void aFailedAttemptReplacesAnEarlierResult() {
         TicketId ticket = closedTicket("ts-result-then-failed");
         repository.saveResult(result(ticket, DocClassification.CORRECT));
-        var attempt = new DocAnalysis.FailedAttempt(ticket, "newer-prompt", NOW, "provider_error", 1);
+        var attempt = new DocAnalysis.FailedAttempt(ticket, "newer-prompt", NOW, "provider_error", 1, true);
 
         repository.saveFailedAttempt(attempt);
 
@@ -88,7 +122,7 @@ class DocAnalysisRepositoryPostgresTest {
     @Test
     void aResultReplacesAnEarlierFailedAttempt() {
         TicketId ticket = closedTicket("ts-failed-then-result");
-        repository.saveFailedAttempt(new DocAnalysis.FailedAttempt(ticket, PROMPT_ID, NOW, "undetermined", 1));
+        repository.saveFailedAttempt(new DocAnalysis.FailedAttempt(ticket, PROMPT_ID, NOW, "undetermined", 1, true));
         DocAnalysis.Result result = result(ticket, DocClassification.MISSING);
 
         repository.saveResult(result);
