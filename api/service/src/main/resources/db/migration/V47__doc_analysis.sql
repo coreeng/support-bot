@@ -19,10 +19,13 @@ CREATE TABLE doc_analysis
     failed_at      TIMESTAMPTZ,
     failure_reason TEXT,
     attempts       INTEGER   NOT NULL DEFAULT 0,
+    retryable      BOOLEAN,
 
     CONSTRAINT doc_analysis_classification_check
         CHECK (classification IN ('correct', 'missing', 'incorrect', 'not_applicable')),
     CONSTRAINT doc_analysis_result_or_failure_check
-        CHECK ((classification IS NOT NULL AND analysed_at IS NOT NULL AND failed_at IS NULL AND failure_reason IS NULL)
-            OR (classification IS NULL AND analysed_at IS NULL AND failed_at IS NOT NULL AND failure_reason IS NOT NULL))
+        CHECK ((classification IS NOT NULL AND analysed_at IS NOT NULL
+                AND failed_at IS NULL AND failure_reason IS NULL AND retryable IS NULL)
+            OR (classification IS NULL AND analysed_at IS NULL
+                AND failed_at IS NOT NULL AND failure_reason IS NOT NULL AND retryable IS NOT NULL))
 );

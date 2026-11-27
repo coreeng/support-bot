@@ -43,7 +43,9 @@ public sealed interface DocAnalysis {
     /**
      * @param reasonCode a fixed code, never model or provider text
      * @param attempts failed attempts under {@code promptId}, this one included
+     * @param retryable false when another attempt under the same {@code promptId} cannot help
      */
-    record FailedAttempt(TicketId ticketId, String promptId, Instant failedAt, String reasonCode, int attempts)
+    record FailedAttempt(
+            TicketId ticketId, String promptId, Instant failedAt, String reasonCode, int attempts, boolean retryable)
             implements DocAnalysis {}
 }
