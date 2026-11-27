@@ -18,8 +18,8 @@ public interface DocAnalysisRepository {
 
     /**
      * Closed tickets raised in the window, in the given channels, with no row under {@code promptId}
-     * or a failed attempt under it from no later than {@code failedBefore} with fewer than {@code
-     * maxAttempts} attempts. Oldest first.
+     * or a retryable failed attempt under it from no later than {@code failedBefore} with fewer than
+     * {@code maxAttempts} attempts. Oldest first.
      *
      * @param from first day of the window, inclusive, in UTC
      * @param to last day of the window, inclusive, in UTC
