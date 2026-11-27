@@ -107,7 +107,11 @@ public class JdbcDocAnalysisRepository implements DocAnalysisRepository {
                         .TICKET_ID
                         .isNull()
                         .or(DOC_ANALYSIS.PROMPT_ID.ne(promptId))
-                        .or(DOC_ANALYSIS.FAILED_AT.le(failedBefore).and(DOC_ANALYSIS.ATTEMPTS.lt(maxAttempts))))
+                        .or(DOC_ANALYSIS
+                                .RETRYABLE
+                                .isTrue()
+                                .and(DOC_ANALYSIS.FAILED_AT.le(failedBefore))
+                                .and(DOC_ANALYSIS.ATTEMPTS.lt(maxAttempts))))
                 .orderBy(QUERY.DATE, TICKET.ID)
                 .fetch(r ->
                         new TicketToClassify(new TicketId(r.get(TICKET.ID)), r.get(QUERY.CHANNEL_ID), r.get(QUERY.TS)));

@@ -845,14 +845,28 @@ class DocClassifierTest {
     }
 
     @Test
-    void savesAFailureThatTryingAgainCannotHelpAsOutOfAttempts() {
+    void savesAFailureThatTryingAgainCannotHelpWithItsTrueAttemptCount() {
         source.answer(new ContextAnswer.Failed("area_too_large", false));
 
-        assertThat(attemptFailed(classify(THREAD)).attempt().attempts()).isEqualTo(3);
-        assertThat(repository.findByTicketId(TICKET.ticketId()))
-                .get()
-                .extracting(row -> ((DocAnalysis.FailedAttempt) row).attempts())
-                .isEqualTo(3);
+        DocAnalysis.FailedAttempt attempt = attemptFailed(classify(THREAD)).attempt();
+
+        assertThat(attempt.attempts()).isEqualTo(1);
+        assertThat(attempt.retryable()).isFalse();
+        assertThat(repository.findByTicketId(TICKET.ticketId())).contains(attempt);
+    }
+
+    @Test
+    void recordsAProviderErrorAsRetryableCountingOnFromThePreviousAttempt() {
+        model.answer(json(answer("undetermined")));
+        attemptFailed(classify(THREAD));
+
+        DocClassifier classifier = classifier();
+        DocAnalysis.FailedAttempt attempt = classifier.recordFailedAttempt(
+                TICKET.ticketId(), classifier.currentPromptId(), ContextAnswer.Failed.PROVIDER_ERROR);
+
+        assertThat(attempt.attempts()).isEqualTo(2);
+        assertThat(attempt.retryable()).isTrue();
+        assertThat(repository.findByTicketId(TICKET.ticketId())).contains(attempt);
     }
 
     @Test
