@@ -341,7 +341,7 @@ class DocAnalysisRunServiceTest {
 
     private static ClassificationOutcome attemptFailed(int ticket, boolean retryable) {
         return new ClassificationOutcome.AttemptFailed(
-                new DocAnalysis.FailedAttempt(id(ticket), PROMPT_ID, NOW, "quote_not_found", 1), retryable);
+                new DocAnalysis.FailedAttempt(id(ticket), PROMPT_ID, NOW, "quote_not_found", 1, retryable));
     }
 
     private static ClassificationOutcome providerFailed(int ticket) {
