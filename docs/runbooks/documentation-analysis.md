@@ -111,7 +111,7 @@ clears it.
 |---|---|---|
 | `running` | A run is classifying this window. The page shows `done` of `total` (`total` is 0 until the run has counted the due tickets) and polls every 3 seconds. | Nothing. |
 | `busy` | A run is active for another window, or on another instance. Only one runs at a time. The page shows that run's progress when this instance holds it, and polls; this window's run starts on a poll after the other ends. | Nothing. A `busy` state with no progress that never clears means an `async_job` row named `documentation-analysis` held by another instance; the chart runs one API replica. |
-| `idle` | No ticket of the window is due: each has a current result, failed too recently, or is out of attempts. | Nothing. Check the [failed tickets](#failure-reason-codes) if the "Not yet classified" count stays above zero. |
+| `idle` | No ticket of the window is due: each has a current result, failed too recently, is out of attempts, or failed in a way another try cannot help. | Nothing. Check the [failed tickets](#failure-reason-codes) if the "Not yet classified" count stays above zero. |
 | `source_unavailable` | The run could not open the documentation; the page shows the reason. No ticket is classified. | See [A failed fetch](#a-failed-fetch). |
 | `provider_outage` | Five tickets in a row failed on the provider. The run stopped and no run starts before the time shown (`run-retry-delay`, default `15m`). | Check the provider's status, quota and the timeouts above. The five failures are not kept, so those tickets are tried again on the next run. |
 | `daily_limit_reached` | The run stopped at `max-tickets-per-day`, or none could start because the limit is reached. | Wait, or raise the limit. |
@@ -132,13 +132,16 @@ saved are not classified again.
 ## Failure reason codes
 
 A ticket that cannot be classified keeps a failed attempt in `doc_analysis` (`failure_reason`,
-`failed_at`, `attempts`) and counts as failed on the page. The API logs
+`failed_at`, `attempts`, `retryable`) and counts as failed on the page. The API logs
 `Ticket <id> failed documentation classification: <code> (attempt <n>)`. A failed ticket is tried
 again once `failure-retry-delay` (default `24h`) has passed, up to `max-attempts` (default `3`)
-attempts; after that it waits until the prompt or a setting above changes.
+attempts; after that it waits until the prompt or a setting above changes. A failure with
+`retryable` false, such as `context_too_large`, waits for that change after its first attempt,
+whatever `max-attempts` is.
 
 ```sql
-SELECT failure_reason, count(*) FROM doc_analysis WHERE failed_at IS NOT NULL GROUP BY failure_reason;
+SELECT failure_reason, retryable, count(*) FROM doc_analysis WHERE failed_at IS NOT NULL
+GROUP BY failure_reason, retryable;
 ```
 
 | Code | What it means | What to do |
