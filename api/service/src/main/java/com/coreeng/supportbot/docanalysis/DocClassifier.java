@@ -324,15 +324,12 @@ public class DocClassifier {
         return new ClassificationOutcome.AttemptFailed(attempt);
     }
 
-    /** Counts on from the ticket's previous failed attempt under the same prompt id, and from one otherwise. */
+    /** Saves a failure that may be retried. */
     DocAnalysis.FailedAttempt recordFailedAttempt(TicketId ticketId, String promptId, String reasonCode) {
         return recordFailedAttempt(ticketId, promptId, reasonCode, true);
     }
 
-    /**
-     * A failure that trying again cannot help is saved as out of attempts, so the ticket waits for
-     * the prompt id to change; the table has no column of its own for it.
-     */
+    /** Counts on from the ticket's previous failed attempt under the same prompt id, and from one otherwise. */
     private DocAnalysis.FailedAttempt recordFailedAttempt(
             TicketId ticketId, String promptId, String reasonCode, boolean retryable) {
         int previous = repository
@@ -341,9 +338,8 @@ public class DocClassifier {
                         && row.promptId().equals(promptId))
                 .map(row -> ((DocAnalysis.FailedAttempt) row).attempts())
                 .orElse(0);
-        int attempts = retryable ? previous + 1 : Math.max(previous + 1, props.maxAttempts());
         DocAnalysis.FailedAttempt attempt =
-                new DocAnalysis.FailedAttempt(ticketId, promptId, clock.instant(), reasonCode, attempts, retryable);
+                new DocAnalysis.FailedAttempt(ticketId, promptId, clock.instant(), reasonCode, previous + 1, retryable);
         repository.saveFailedAttempt(attempt);
         return attempt;
     }

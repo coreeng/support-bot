@@ -228,6 +228,26 @@ class DocAnalysisRepositoryPostgresTest {
     }
 
     @Test
+    void aFailureThatCannotBeRetriedIsNotDueUntilThePromptIdChanges() {
+        TicketId current = closedTicket("ts-due-final-current", "2026-03-10T09:00:00");
+        TicketId older = closedTicket("ts-due-final-older", "2026-03-11T09:00:00");
+        failedForGood(current, PROMPT_ID);
+        failedForGood(older, "older-prompt");
+
+        assertThat(due()).containsExactly(older);
+    }
+
+    @Test
+    void raisingMaxAttemptsMakesARetryableFailureDueButNotOneThatCannotBeRetried() {
+        TicketId outOfAttempts = closedTicket("ts-due-raised-retryable", "2026-03-10T09:00:00");
+        TicketId cannotBeRetried = closedTicket("ts-due-raised-final", "2026-03-11T09:00:00");
+        failed(outOfAttempts, PROMPT_ID, FAILED_BEFORE.minus(Duration.ofDays(3)), MAX_ATTEMPTS);
+        failedForGood(cannotBeRetried, PROMPT_ID);
+
+        assertThat(due(MAX_ATTEMPTS + 5)).containsExactly(outOfAttempts);
+    }
+
+    @Test
     void onlyClosedTicketsRaisedInTheWindowInTheGivenChannelsAreDueOldestFirst() {
         TicketId last = closedTicket("ts-due-last-day", "2026-03-22T23:59:00");
         TicketId first = closedTicket("ts-due-first-day", "2026-03-09T00:00:00");
@@ -283,9 +303,18 @@ class DocAnalysisRepositoryPostgresTest {
     }
 
     private List<TicketId> due() {
-        return repository.findDue(FROM, TO, List.of(CHANNEL), PROMPT_ID, FAILED_BEFORE, MAX_ATTEMPTS).stream()
+        return due(MAX_ATTEMPTS);
+    }
+
+    private List<TicketId> due(int maxAttempts) {
+        return repository.findDue(FROM, TO, List.of(CHANNEL), PROMPT_ID, FAILED_BEFORE, maxAttempts).stream()
                 .map(TicketToClassify::ticketId)
                 .toList();
+    }
+
+    private void failedForGood(TicketId ticket, String promptId) {
+        repository.saveFailedAttempt(new DocAnalysis.FailedAttempt(
+                ticket, promptId, FAILED_BEFORE.minus(Duration.ofDays(3)), "context_too_large", 1, false));
     }
 
     private void failed(TicketId ticket, String promptId, Instant failedAt, int attempts) {
