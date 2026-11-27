@@ -23,9 +23,16 @@ CREATE TABLE doc_analysis
 
     CONSTRAINT doc_analysis_classification_check
         CHECK (classification IN ('correct', 'missing', 'incorrect', 'not_applicable')),
+    CONSTRAINT doc_analysis_attempts_check
+        CHECK (attempts >= 0),
     CONSTRAINT doc_analysis_result_or_failure_check
-        CHECK ((classification IS NOT NULL AND analysed_at IS NOT NULL
+        CHECK ((classification IS NOT NULL AND source IS NOT NULL AND question IS NOT NULL
+                AND rationale IS NOT NULL AND model IS NOT NULL AND analysed_at IS NOT NULL
                 AND failed_at IS NULL AND failure_reason IS NULL AND retryable IS NULL)
-            OR (classification IS NULL AND analysed_at IS NULL
-                AND failed_at IS NOT NULL AND failure_reason IS NOT NULL AND retryable IS NOT NULL))
+            OR (classification IS NULL AND source IS NULL AND docs_version IS NULL AND question IS NULL
+                AND answer_summary IS NULL AND evidence_quote IS NULL AND rationale IS NULL
+                AND model IS NULL AND analysed_at IS NULL
+                AND tags = '{}' AND product_areas = '{}' AND doc_paths = '{}'
+                AND failed_at IS NOT NULL AND failure_reason IS NOT NULL AND retryable IS NOT NULL
+                AND attempts >= 1))
 );
