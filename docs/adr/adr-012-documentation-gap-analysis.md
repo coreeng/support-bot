@@ -76,8 +76,7 @@ ways to supply the pages, with a setting.
   classifies the ticket.
 - **Narrowing by product area, for documentation too large to send whole.** A first model call
   reads the thread and an index of the documentation's pages, and chooses the product areas the
-  question belongs to. A product area is a top-level section of the documentation. The classifying
-  call is then given the pages of those areas only.
+  question belongs to. The classifying call is then given the pages of those areas only.
 - **Narrowing by keyword search, as a second way to narrow.** The bot ranks every page against the
   thread with BM25, a keyword-ranking method, and gives the classifying call the best-ranked pages
   that fit in one prompt. No model call chooses the pages. The ranking is worked out in memory,
@@ -117,8 +116,8 @@ ways to supply the pages, with a setting.
   wrong. How often this happens has to be measured on real tickets.
 - ⚠️ **Keyword search matches words, not meaning.** A question worded differently from the
   documentation can rank the right page low.
-- ⚠️ **Narrowing by area depends on how the documentation is organised.** Areas are top-level
-  sections, so a repository with no such sections, or with one very large section, does not fit.
+- ⚠️ **Narrowing by area depends on how the documentation is organised.** A repository that is not
+  arranged in areas, or that has one very large area, does not fit.
 - ⚠️ **Three ways to supply documentation** have to be maintained, documented and chosen between.
 - ⚠️ **Cost.** Every ticket sends the documentation or a large part of it, far more than the
   existing classification, which sends only the thread.
