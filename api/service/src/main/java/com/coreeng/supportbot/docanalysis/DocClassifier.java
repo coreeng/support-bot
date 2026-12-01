@@ -188,6 +188,15 @@ public class DocClassifier {
                 answer.rationale()));
     }
 
+    /**
+     * The {@code prompt_id} a result saved now would carry.
+     *
+     * @throws AnalysisPromptLoadException when no classification prompt is in use
+     */
+    public String currentPromptId() {
+        return promptId(loadPrompt());
+    }
+
     private ChatRequest request(String input) {
         ChatRequest.Builder request = ChatRequest.builder().messages(UserMessage.from(input));
         if (chatModel.supportedCapabilities().contains(RESPONSE_FORMAT_JSON_SCHEMA)) {
@@ -313,6 +322,11 @@ public class DocClassifier {
                 reasonCode,
                 attempt.attempts());
         return new ClassificationOutcome.AttemptFailed(attempt);
+    }
+
+    /** Saves a failure that may be retried. */
+    DocAnalysis.FailedAttempt recordFailedAttempt(TicketId ticketId, String promptId, String reasonCode) {
+        return recordFailedAttempt(ticketId, promptId, reasonCode, true);
     }
 
     /** Counts on from the ticket's previous failed attempt under the same prompt id, and from one otherwise. */
