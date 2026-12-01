@@ -396,7 +396,7 @@ documentation-analysis:
   failure-retry-delay: ${DOCUMENTATION_ANALYSIS_FAILURE_RETRY_DELAY:24h} # Wait before a failed ticket is attempted again
   max-attempts: ${DOCUMENTATION_ANALYSIS_MAX_ATTEMPTS:3} # Failed attempts before a ticket waits for a prompt or setting change
   run-retry-delay: ${DOCUMENTATION_ANALYSIS_RUN_RETRY_DELAY:15m} # Wait before a run starts again after the provider stopped one
-  context-mode: ${DOCUMENTATION_ANALYSIS_CONTEXT_MODE:whole} # How pages are chosen for a ticket; whole: every page with every ticket, when the documentation fits in max-input-tokens; routed: only the pages of the areas a model call picks, when it does not
+  context-mode: ${DOCUMENTATION_ANALYSIS_CONTEXT_MODE:whole} # How pages are chosen for a ticket; whole: every page with every ticket, when the documentation fits in max-input-tokens; routed: only the pages of the areas a model call picks, when it does not; bm25 (experimental): the pages a keyword search ranks highest, as many as fit
   routed: # Validated only when context-mode=routed
     max-areas-per-ticket: 2 # Areas the model may pick for one ticket
   source:
@@ -751,14 +751,14 @@ permission, timeouts, rate limits, run states and failure codes are in the
 ### Context mode
 
 `context-mode` sets how pages are chosen for a ticket, whatever the source. Any value other than
-`whole` or `routed` fails startup when the feature is enabled. Changing `context-mode` makes earlier
-results stale, so their tickets are classified again.
+`whole`, `routed` or `bm25` fails startup when the feature is enabled. Changing `context-mode` makes
+earlier results stale, so their tickets are classified again.
 
 - **`whole`**, the default: every page is sent with every ticket, in the order the source gives
   them, with no extra model call. Use it when the documentation fits in `max-input-tokens` with
   room left for the thread and the prompt. When it does not, the analysis reports the source as
-  unavailable and classifies no ticket; switch to `routed`. A ticket whose thread takes the total
-  over the limit fails with `context_too_large`.
+  unavailable and classifies no ticket; switch to `routed`, or try `bm25`. A ticket whose thread
+  takes the total over the limit fails with `context_too_large`.
 - **`routed`**: for documentation too large to send whole. Each ticket first gets a routing call to
   the model, given an index of the pages and the thread. It states the question, tags it, decides
   whether it is a documentation question at all, and picks up to `routed.max-areas-per-ticket`
@@ -767,9 +767,23 @@ results stale, so their tickets are classified again.
   that no area covers, is saved as `not_applicable` or `missing` without the classification call.
   The routing prompt is stored in `analysis_prompt` with the type `documentation_routing`;
   changing it or `routed.max-areas-per-ticket` makes earlier results stale.
+- **`bm25`** (experimental): for documentation too large to send whole, with no extra model call.
+  When a run starts, every page is indexed in memory; nothing is written to disk or the database.
+  For each ticket, the pages are ranked against the words of the thread with BM25 keyword search
+  (English stemming and stop words; the `[tenant]`, `[support]` and `[bot]` labels are left out),
+  and the best-ranked pages are sent, in the order of their ids, as long as they fit in what is
+  left of `max-input-tokens`. A page that no longer fits is skipped and the next one tried. The
+  ids of the pages not sent are listed for the classification, which answers `undetermined`
+  rather than `missing` when the question clearly belongs to one of them; that list counts against
+  `max-input-tokens` too. A page that shares no word with the thread is never sent, and a ticket
+  that matches no page at all fails with `no_matching_page`. A page the search ranks too low is not
+  sent, so the classification can miss the page that answers the question. Compare it with
+  `routed` on the same documentation before relying on it. It chooses no areas: a ticket counts
+  under the area of the first page it names, and under none when it names none.
 
-With `routed` the documentation has to be arranged in areas. Each source decides how its pages are
-grouped into areas, as its section below describes. Then:
+With `whole` and `bm25` the documentation need not be arranged in areas. With `routed` it has to
+be. Each source decides how its pages are grouped into areas, as its section below describes. Then,
+with `routed`:
 
 - the source is unavailable when no page belongs to an area, or when the pages that belong to no
   area are alone over `max-input-tokens`, since they are sent with every ticket;
@@ -788,8 +802,9 @@ Reads the documentation from one GitHub repository. It needs `repository` (`owne
 starts with `.`. `copy-location` is where the bot keeps its copy: an absolute path other than `/`.
 
 Each file is a page, and the source gives its pages in path order. A page's area is the directory
-directly under `path` that holds it; pages directly in `path` belong to no area. With
-`context-mode: whole` the documentation need not be arranged in areas. With `routed` it must be:
+directly under `path` that holds it; pages directly in `path` belong to no area. A page's id is
+its path under `path`. With `context-mode: whole` or `bm25` the documentation need not be arranged
+in areas. With `routed` it must be:
 put the pages in directories under `path`, one for each area, and keep few pages directly in
 `path`, since those are sent with every ticket. A file whose path holds a quote, an angle bracket
 or a control character is left out, and a warning gives the count.
@@ -813,7 +828,7 @@ Set these on the **API**:
 | `DOCUMENTATION_ANALYSIS_FAILURE_RETRY_DELAY` | Wait before a failed ticket is attempted again. Default `24h`. |
 | `DOCUMENTATION_ANALYSIS_MAX_ATTEMPTS` | Failed attempts before a ticket waits for a prompt or setting change. Default `3`. |
 | `DOCUMENTATION_ANALYSIS_RUN_RETRY_DELAY` | Wait before a run starts again after the LLM provider stopped one. Default `15m`. |
-| `DOCUMENTATION_ANALYSIS_CONTEXT_MODE` | How pages are chosen for a ticket. Default `whole`: every page with every ticket, for documentation that fits in `max-input-tokens`. `routed`: only the pages of the areas a routing call picks for each ticket, for documentation that does not. |
+| `DOCUMENTATION_ANALYSIS_CONTEXT_MODE` | How pages are chosen for a ticket. Default `whole`: every page with every ticket, for documentation that fits in `max-input-tokens`. `routed`: only the pages of the areas a routing call picks for each ticket, for documentation that does not. `bm25` (experimental): the pages a keyword search ranks highest for each ticket, as many as fit, with no extra model call. |
 | `DOCUMENTATION_ANALYSIS_SOURCE_TYPE` | The documentation source. Default `github`, the only one. |
 | `DOCUMENTATION_ANALYSIS_SOURCE_GITHUB_REPOSITORY` | The documentation repository, `owner/name`. Required with the GitHub source. |
 | `DOCUMENTATION_ANALYSIS_SOURCE_GITHUB_BRANCH` | The branch to read. Default `main`. |
