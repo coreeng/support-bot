@@ -57,6 +57,7 @@ class DocAnalysisEnabledControllerTest {
                 Duration.ofHours(24),
                 3,
                 Duration.ofMinutes(15),
+                "whole",
                 new DocumentationAnalysisProps.Source(
                         "github",
                         new DocumentationAnalysisProps.GitHub(
@@ -67,8 +68,6 @@ class DocAnalysisEnabledControllerTest {
                                 "/tmp/documentation-analysis",
                                 Duration.ofHours(24),
                                 DataSize.ofMegabytes(50),
-                                5000,
-                                "whole",
-                                2)));
+                                5000)));
     }
 }
