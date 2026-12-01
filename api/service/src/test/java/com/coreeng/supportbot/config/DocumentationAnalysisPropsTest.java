@@ -96,12 +96,12 @@ class DocumentationAnalysisPropsTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"whole", "WHOLE"})
-    void selectsTheContextModeCaseInsensitively(String mode) {
+    @CsvSource({"whole, WHOLE", "WHOLE, WHOLE", "routed, ROUTED", "Routed, ROUTED"})
+    void selectsTheContextModeCaseInsensitively(String mode, ContextModeType selected) {
         Map<String, Object> values = enabledGitHub();
         values.put("documentation-analysis.context-mode", mode);
 
-        assertThat(bind(values).selectedContextMode()).isEqualTo(ContextModeType.WHOLE);
+        assertThat(bind(values).selectedContextMode()).isEqualTo(selected);
     }
 
     @Test
@@ -133,9 +133,9 @@ class DocumentationAnalysisPropsTest {
                 "source.github.max-copy-age | 0s            | source.github.max-copy-age must be positive",
                 "source.github.max-copy-size | 0B           | source.github.max-copy-size must be positive",
                 "source.github.max-files  | 0               | source.github.max-files must be positive",
-                "context-mode             | routed          | context-mode must be one of whole but was 'routed'",
-                "context-mode             | ' whole'        | context-mode must be one of whole but was ' whole'",
-                "context-mode             | ''              | context-mode must be one of whole but was ''",
+                "context-mode             | search          | context-mode must be one of whole, routed but was 'search'",
+                "context-mode             | ' whole'        | context-mode must be one of whole, routed but was ' whole'",
+                "context-mode             | ''              | context-mode must be one of whole, routed but was ''",
                 "max-input-tokens         | 0               | max-input-tokens must be positive",
                 "max-tickets-per-day      | -1              | max-tickets-per-day must be positive",
                 "failure-retry-delay      | 0s              | failure-retry-delay must be positive",
@@ -180,11 +180,11 @@ class DocumentationAnalysisPropsTest {
                         "llm.provider=vertex",
                         "documentation-analysis.enabled=true",
                         "documentation-analysis.source.github.repository=example-org/docs",
-                        "documentation-analysis.context-mode=routed")
+                        "documentation-analysis.context-mode=search")
                 .run(context -> assertThat(context)
                         .getFailure()
                         .hasStackTraceContaining(
-                                "documentation-analysis.context-mode must be one of whole but was 'routed'"));
+                                "documentation-analysis.context-mode must be one of whole, routed but was 'search'"));
     }
 
     @Test
