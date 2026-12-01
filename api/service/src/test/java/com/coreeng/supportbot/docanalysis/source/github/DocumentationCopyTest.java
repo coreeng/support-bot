@@ -245,8 +245,7 @@ class DocumentationCopyTest {
                 location().toString(),
                 Duration.ofHours(24),
                 DataSize.ofBytes(1_000),
-                3,
-                2);
+                3);
     }
 
     private Path location() {

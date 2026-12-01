@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.coreeng.supportbot.config.DocumentationAnalysisProps;
 import com.coreeng.supportbot.config.PrTrackingProps;
+import com.coreeng.supportbot.docanalysis.DocumentationSource;
+import com.coreeng.supportbot.docanalysis.contextmode.ContextMode;
 import com.coreeng.supportbot.github.GitHubClient;
 import com.coreeng.supportbot.prtracking.PrTrackingGitHubConfig;
 import com.coreeng.supportbot.prtracking.source.PrSourceClient;
@@ -15,6 +17,7 @@ import org.kohsuke.github.GitHub;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Configuration;
 
 class GitHubSourceConfigTest {
@@ -35,7 +38,22 @@ class GitHubSourceConfigTest {
                     assertThat(context).hasSingleBean(GitHub.class);
                     assertThat(context).hasSingleBean(GitHubClient.class);
                     assertThat(context).hasSingleBean(DocumentationCopy.class);
+                    assertThat(context).hasSingleBean(DocumentationSource.class);
                     assertThat(context).doesNotHaveBean(PrSourceClient.class);
+                    assertThat(context.getBean(ContextMode.class).label()).isEqualTo("whole");
+                });
+    }
+
+    @Test
+    void readsThroughTheWholeContextModeWhenItIsNamed() {
+        contextRunner
+                .withPropertyValues(enabled())
+                .withPropertyValues(
+                        "pr-review-tracking.github.token=test-token", "documentation-analysis.context-mode=whole")
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    assertThat(context).hasSingleBean(DocumentationSource.class);
+                    assertThat(context.getBean(ContextMode.class).label()).isEqualTo("whole");
                 });
     }
 
@@ -67,7 +85,11 @@ class GitHubSourceConfigTest {
         contextRunner
                 .withPropertyValues(enabled())
                 .withPropertyValues("llm.provider=none", "pr-review-tracking.github.token=test-token")
-                .run(context -> assertThat(context).doesNotHaveBean(DocumentationCopy.class));
+                .run(context -> {
+                    assertThat(context).doesNotHaveBean(DocumentationCopy.class);
+                    assertThat(context).doesNotHaveBean(DocumentationSource.class);
+                    assertThat(context).doesNotHaveBean(ContextMode.class);
+                });
     }
 
     @Test
@@ -77,6 +99,8 @@ class GitHubSourceConfigTest {
             assertThat(context).doesNotHaveBean(GitHub.class);
             assertThat(context).doesNotHaveBean(GitHubClient.class);
             assertThat(context).doesNotHaveBean(DocumentationCopy.class);
+            assertThat(context).doesNotHaveBean(DocumentationSource.class);
+            assertThat(context).doesNotHaveBean(ContextMode.class);
         });
     }
 
@@ -93,6 +117,7 @@ class GitHubSourceConfigTest {
 
     @Configuration(proxyBeanMethods = false)
     @EnableConfigurationProperties({PrTrackingProps.class, DocumentationAnalysisProps.class})
+    @ComponentScan(basePackageClasses = ContextMode.class)
     static class TestConfig {
 
         @Bean

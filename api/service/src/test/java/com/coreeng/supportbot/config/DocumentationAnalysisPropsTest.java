@@ -32,6 +32,7 @@ class DocumentationAnalysisPropsTest {
         assertThat(props.failureRetryDelay()).isEqualTo(Duration.ofHours(24));
         assertThat(props.maxAttempts()).isEqualTo(3);
         assertThat(props.runRetryDelay()).isEqualTo(Duration.ofMinutes(15));
+        assertThat(props.selectedContextMode()).isEqualTo(ContextModeType.WHOLE);
         assertThat(props.source().type()).isEqualTo("github");
         DocumentationAnalysisProps.GitHub github = props.source().github();
         assertThat(github.repository()).isEmpty();
@@ -42,7 +43,6 @@ class DocumentationAnalysisPropsTest {
         assertThat(github.maxCopyAge()).isEqualTo(Duration.ofHours(24));
         assertThat(github.maxCopySize()).isEqualTo(DataSize.ofMegabytes(50));
         assertThat(github.maxFiles()).isEqualTo(5000);
-        assertThat(github.maxAreasPerTicket()).isEqualTo(2);
     }
 
     @Test
@@ -51,6 +51,7 @@ class DocumentationAnalysisPropsTest {
         values.put("documentation-analysis.source.type", "confluence");
         values.put("documentation-analysis.max-input-tokens", "0");
         values.put("documentation-analysis.source.github.repository", "not-a-repository");
+        values.put("documentation-analysis.context-mode", "unknown");
 
         assertThat(bind(values).enabled()).isFalse();
     }
@@ -75,7 +76,7 @@ class DocumentationAnalysisPropsTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"github", "GITHUB", " GitHub "})
+    @ValueSource(strings = {"github", "GITHUB"})
     void selectsTheSourceCaseInsensitively(String type) {
         Map<String, Object> values = enabledGitHub();
         values.put("documentation-analysis.source.type", type);
@@ -84,7 +85,7 @@ class DocumentationAnalysisPropsTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"confluence", ""})
+    @ValueSource(strings = {"confluence", "", " github "})
     void failsWhenEnabledWithAnUnknownSource(String type) {
         Map<String, Object> values = enabledGitHub();
         values.put("documentation-analysis.source.type", type);
@@ -92,6 +93,15 @@ class DocumentationAnalysisPropsTest {
         assertThatThrownBy(() -> bind(values))
                 .hasStackTraceContaining(
                         "documentation-analysis.source.type must be one of github but was '" + type + "'");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"whole", "WHOLE"})
+    void selectsTheContextModeCaseInsensitively(String mode) {
+        Map<String, Object> values = enabledGitHub();
+        values.put("documentation-analysis.context-mode", mode);
+
+        assertThat(bind(values).selectedContextMode()).isEqualTo(ContextModeType.WHOLE);
     }
 
     @Test
@@ -123,7 +133,9 @@ class DocumentationAnalysisPropsTest {
                 "source.github.max-copy-age | 0s            | source.github.max-copy-age must be positive",
                 "source.github.max-copy-size | 0B           | source.github.max-copy-size must be positive",
                 "source.github.max-files  | 0               | source.github.max-files must be positive",
-                "source.github.max-areas-per-ticket | 0     | source.github.max-areas-per-ticket must be positive",
+                "context-mode             | routed          | context-mode must be one of whole but was 'routed'",
+                "context-mode             | ' whole'        | context-mode must be one of whole but was ' whole'",
+                "context-mode             | ''              | context-mode must be one of whole but was ''",
                 "max-input-tokens         | 0               | max-input-tokens must be positive",
                 "max-tickets-per-day      | -1              | max-tickets-per-day must be positive",
                 "failure-retry-delay      | 0s              | failure-retry-delay must be positive",
@@ -159,6 +171,20 @@ class DocumentationAnalysisPropsTest {
                         .getFailure()
                         .hasStackTraceContaining(
                                 "documentation-analysis.source.type must be one of github but was 'confluence'"));
+    }
+
+    @Test
+    void doesNotStartWhenEnabledWithAnUnknownContextMode() {
+        contextRunner
+                .withPropertyValues(
+                        "llm.provider=vertex",
+                        "documentation-analysis.enabled=true",
+                        "documentation-analysis.source.github.repository=example-org/docs",
+                        "documentation-analysis.context-mode=routed")
+                .run(context -> assertThat(context)
+                        .getFailure()
+                        .hasStackTraceContaining(
+                                "documentation-analysis.context-mode must be one of whole but was 'routed'"));
     }
 
     @Test
