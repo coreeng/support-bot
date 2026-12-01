@@ -80,6 +80,11 @@ final class GitHubDocumentationSource implements DocumentationSource {
         return Fingerprint.of(parts);
     }
 
+    @Override
+    public String mode() {
+        return mode.label();
+    }
+
     private static List<DocumentationPage> readPages(Path directory) throws IOException {
         List<String> ids;
         try (Stream<Path> files = Files.walk(directory)) {

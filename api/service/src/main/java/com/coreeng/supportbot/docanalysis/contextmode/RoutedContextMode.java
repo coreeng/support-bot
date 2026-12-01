@@ -6,6 +6,7 @@ import com.coreeng.supportbot.analysis.AnalysisPromptType;
 import com.coreeng.supportbot.analysis.AnalysisService;
 import com.coreeng.supportbot.config.ConditionalOnLlmEnabled;
 import com.coreeng.supportbot.config.ContextModeType;
+import com.coreeng.supportbot.docanalysis.DocAnalysisUsage;
 import com.coreeng.supportbot.docanalysis.DocumentationPage;
 import com.coreeng.supportbot.docanalysis.Fingerprint;
 import com.coreeng.supportbot.docanalysis.OpenResult;
@@ -35,11 +36,17 @@ final class RoutedContextMode implements ContextMode {
 
     private final ChatModel chatModel;
     private final AnalysisService analysisService;
+    private final DocAnalysisUsage usage;
     private final int maxAreas;
 
-    RoutedContextMode(ChatModel chatModel, AnalysisService analysisService, RoutedContextModeProps props) {
+    RoutedContextMode(
+            ChatModel chatModel,
+            AnalysisService analysisService,
+            DocAnalysisUsage usage,
+            RoutedContextModeProps props) {
         this.chatModel = chatModel;
         this.analysisService = analysisService;
+        this.usage = usage;
         this.maxAreas = props.maxAreasPerTicket();
     }
 
@@ -86,8 +93,8 @@ final class RoutedContextMode implements ContextMode {
                                 RoutedDocumentationSession.AREA_TOO_LARGE);
             }
         }
-        return new OpenResult.Opened(
-                new RoutedDocumentationSession(version, index, chatModel, this::routingPromptAsSent, maxAreas));
+        return new OpenResult.Opened(new RoutedDocumentationSession(
+                version, index, chatModel, usage, label(), this::routingPromptAsSent, maxAreas));
     }
 
     private String routingPromptAsSent() {

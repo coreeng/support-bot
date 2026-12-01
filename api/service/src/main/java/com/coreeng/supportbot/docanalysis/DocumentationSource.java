@@ -22,4 +22,10 @@ public interface DocumentationSource {
      *     use or cannot be read
      */
     String fingerprint();
+
+    /**
+     * How the source supplies documentation, as a short fixed label such as a setting's value.
+     * Metrics are labelled with it, so it is one of a small set and never free text.
+     */
+    String mode();
 }
