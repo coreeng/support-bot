@@ -18,6 +18,8 @@ public sealed interface ContextAnswer {
      * @param areasSupplied the product areas whose pages are among {@code pages}, most likely first;
      *     pages that belong to no area are not counted. Empty for a source without areas
      * @param areasNotSupplied product areas that exist and whose pages are not among {@code pages}
+     * @param pagesNotSupplied pages that exist and are not among {@code pages}, by id, when the context
+     *     mode chose single pages; empty when it sent every page or chose by area
      * @param areasChosen the areas the context mode chose for the thread, most likely first, each
      *     among {@code areasSupplied}; the ticket is counted under them. Empty when the mode did not
      *     choose among areas. Not sent to the model
@@ -27,6 +29,7 @@ public sealed interface ContextAnswer {
             List<DocumentationPage> pages,
             List<String> areasSupplied,
             List<String> areasNotSupplied,
+            List<String> pagesNotSupplied,
             List<String> areasChosen,
             @Nullable DistilledQuestion question)
             implements ContextAnswer {
@@ -35,6 +38,7 @@ public sealed interface ContextAnswer {
             pages = List.copyOf(pages);
             areasSupplied = List.copyOf(areasSupplied);
             areasNotSupplied = List.copyOf(areasNotSupplied);
+            pagesNotSupplied = List.copyOf(pagesNotSupplied);
             areasChosen = List.copyOf(areasChosen);
             if (pages.isEmpty()) {
                 throw new IllegalArgumentException("pages must not be empty; answer NothingCovers instead");
@@ -63,6 +67,18 @@ public sealed interface ContextAnswer {
                     throw new IllegalArgumentException("area is both supplied and not supplied: " + area);
                 }
             }
+            Set<String> notSupplied = new HashSet<>();
+            for (String id : pagesNotSupplied) {
+                if (!DocumentationPage.isValidId(id)) {
+                    throw new IllegalArgumentException("pagesNotSupplied must hold only valid page ids: " + id);
+                }
+                if (!notSupplied.add(id)) {
+                    throw new IllegalArgumentException("pagesNotSupplied must not repeat a page: " + id);
+                }
+                if (ids.contains(id)) {
+                    throw new IllegalArgumentException("page is both supplied and not supplied: " + id);
+                }
+            }
             Set<String> chosen = new HashSet<>();
             for (String area : areasChosen) {
                 if (area.isBlank()) {
@@ -77,10 +93,17 @@ public sealed interface ContextAnswer {
             }
         }
 
+        /** The page text and the list of pages not supplied, which is sent with them. */
         public int estimatedTokens() {
             return pages.stream()
-                    .mapToInt(page -> TokenEstimator.estimate(page.text()))
-                    .sum();
+                            .mapToInt(page -> TokenEstimator.estimate(page.text()))
+                            .sum()
+                    + TokenEstimator.estimate(pagesNotSuppliedText());
+        }
+
+        /** The ids of {@link #pagesNotSupplied()} as they are sent, one a line. */
+        public String pagesNotSuppliedText() {
+            return String.join("\n", pagesNotSupplied);
         }
     }
 

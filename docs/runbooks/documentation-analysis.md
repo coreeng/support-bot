@@ -35,9 +35,10 @@ leadership and support engineers. `GET /documentation-analysis/enabled` reports 
 both the provider and the switch are on.
 
 Migration `V47` seeds the documentation classification prompt (`analysis_prompt.type =
-'documentation_classification'`, version 1) and `V48` the routing prompt
-(`'documentation_routing'`, version 1, used only with `context-mode: routed`), and marks both as in
-use. Nothing needs to be run by hand.
+'documentation_classification'`, version 1), `V48` the routing prompt (`'documentation_routing'`,
+version 1, used only with `context-mode: routed`), and `V49` version 2 of the classification
+prompt, which reads the list of pages not sent. The migrations leave classification version 2 and
+routing version 1 in use. Nothing needs to be run by hand.
 
 There is no scheduled job and no button. Each visit to the page, and each poll it makes while a run
 is active, may start a run over the window shown. Leave the feature off until the deployment is
@@ -72,6 +73,13 @@ documentation the bot sends:
   ticket then costs two calls, except a ticket the routing call finds is not a documentation
   question, or that no area covers, which is saved as `not_applicable` or `missing` after the
   routing call alone.
+- **`bm25`**, experimental, ranks the pages against each ticket's thread with BM25 keyword search
+  and sends the best-ranked pages that fit in `max-input-tokens`, with no extra model call. The
+  index is built in memory when a run starts. The ids of the pages not sent (with the GitHub
+  source, their paths under `path`) go with the classification, which answers `undetermined` when
+  the question clearly belongs to one of them. The risk is a page the search does not rank high
+  enough: it is not sent, and only that list guards against a `missing` verdict that a sent page
+  would have avoided. Use it to compare with `routed` on documentation too large for `whole`.
 
 Three limits follow:
 
@@ -80,13 +88,16 @@ Three limits follow:
   estimated at 3.5 characters a token; this is an estimate, not the model's tokenizer.
   - With `whole`, when the documentation alone is over the limit, every run stops as
     `source_unavailable` with a reason that names `documentation-analysis.max-input-tokens` and the
-    estimated size. Switch to `routed`.
+    estimated size. Switch to `routed`, or try `bm25`.
   - With `routed`, every run stops as `source_unavailable` when no page belongs to an area, or
     when the pages that belong to no area are alone over the limit. An area that, with those
     pages, is over the limit is logged when a run starts
     (`Area <name> is estimated at <n> tokens with the pages that belong to no area, ...`); its
     tickets fail with `area_too_large`. When the areas picked for a ticket are over the limit
     together, only the first is sent.
+  - With `bm25`, the list of pages not sent counts against the limit, and the pages are added best
+    first while they fit; a page too large for what is left is skipped. A ticket whose matching
+    pages are each too large to send fails with `context_too_large`.
   - When one ticket's thread takes the call over the limit, that ticket fails with
     `context_too_large`.
 - **The model's context window.** `max-input-tokens` has to be below it, with room for the answer
@@ -120,8 +131,9 @@ made against, until one of those settings changes.
   refresh or a manual `POST /analysis/run` is also calling it. Within each run calls stay one at a
   time, `LLM_REQUEST_DELAY` apart. Check the provider's limits for two callers at once, and above
   all its **input tokens per minute**: with `whole` each documentation call is as large as the
-  documentation. With `routed` a ticket makes up to two calls one after the other, the routing
-  call and the classification, with no `LLM_REQUEST_DELAY` between them.
+  documentation, and with `bm25` it is filled up to `max-input-tokens`. With `routed` a ticket
+  makes up to two calls one after the other, the routing call and the classification, with no
+  `LLM_REQUEST_DELAY` between them.
 - No cost or token figures have been measured for this feature yet. Watch the provider's usage
   after enabling it.
 
@@ -180,6 +192,7 @@ GROUP BY failure_reason, retryable;
 | `context_too_large` | The thread, the prompt and the documentation together are over `max-input-tokens`. | Not retried until a setting changes. See [Size, context and timeouts](#size-context-and-timeouts). |
 | `unknown_area` | With `routed`: the routing call picked an area the documentation does not have. | None; retried. |
 | `area_too_large` | With `routed`: the first area picked, with the pages that belong to no area, is over what the ticket may be sent. | Not retried until a setting changes. Split the area into smaller ones, or raise `max-input-tokens` if the model allows it. |
+| `no_matching_page` | With `bm25`: no page shares a word with the thread, once the role labels and common English words are left out. | Not retried until a setting changes. Check the thread; it usually asks nothing the documentation could answer. |
 | `thread_unavailable` | The Slack thread could not be fetched. | Check the bot's Slack access to the channel. |
 | `source_error` | The documentation source failed on this ticket. | Check the API log at the time of the failure. |
 

@@ -74,10 +74,18 @@ class DocClassifierTest {
             List.of(KEYS, BUILDS),
             List.of("access", "builds"),
             List.of("networking"),
+            List.of(),
             List.of("access", "builds"),
             null);
-    private static final ContextAnswer.Pages WHOLE_PAGES =
-            new ContextAnswer.Pages(List.of(KEYS, BUILDS), List.of("access", "builds"), List.of(), List.of(), null);
+    private static final ContextAnswer.Pages WHOLE_PAGES = new ContextAnswer.Pages(
+            List.of(KEYS, BUILDS), List.of("access", "builds"), List.of(), List.of(), List.of(), null);
+    private static final ContextAnswer.Pages RANKED_PAGES = new ContextAnswer.Pages(
+            List.of(BUILDS, KEYS),
+            List.of("access", "builds"),
+            List.of("networking"),
+            List.of("guides/ingress.md"),
+            List.of(),
+            null);
     private static final String QUOTE = "To rotate a key, run the rotate command from the console.";
 
     private final FakeChatModel model = new FakeChatModel();
@@ -231,6 +239,7 @@ class DocClassifierTest {
                 List.of(root, BUILDS, KEYS),
                 List.of("builds", "access"),
                 List.of("net"),
+                List.of(),
                 List.of("builds", "access"),
                 null));
         Map<String, Object> answer = answer("correct");
@@ -244,7 +253,12 @@ class DocClassifierTest {
     @Test
     void countsUnderTheAreasTheModeChoseEvenWhenItLeftNoAreaOut() {
         source.answer(new ContextAnswer.Pages(
-                List.of(KEYS, BUILDS), List.of("builds", "access"), List.of(), List.of("builds", "access"), null));
+                List.of(KEYS, BUILDS),
+                List.of("builds", "access"),
+                List.of(),
+                List.of(),
+                List.of("builds", "access"),
+                null));
         model.answer(json(answer("missing")));
 
         assertThat(classified(classify(THREAD)).productAreas()).containsExactly("builds", "access");
@@ -260,6 +274,25 @@ class DocClassifierTest {
         model.answer(json(answer));
 
         assertThat(classified(classify(THREAD)).productAreas()).containsExactly("builds");
+    }
+
+    @Test
+    void countsATicketJudgedAgainstPagesChosenOneByOneUnderTheAreaOfThePageItNamesAlone() {
+        source.answer(RANKED_PAGES);
+        Map<String, Object> answer = answer("correct");
+        answer.put("doc_paths", List.of(BUILDS.id()));
+        answer.put("evidence_quote", "Builds run on every push.");
+        model.answer(json(answer));
+
+        assertThat(classified(classify(THREAD)).productAreas()).containsExactly("builds");
+    }
+
+    @Test
+    void countsATicketJudgedAgainstPagesChosenOneByOneThatNamesNoPageUnderNoArea() {
+        source.answer(RANKED_PAGES);
+        model.answer(json(answer("missing")));
+
+        assertThat(classified(classify(THREAD)).productAreas()).isEmpty();
     }
 
     @Test
@@ -494,6 +527,7 @@ class DocClassifierTest {
                 List.of(BUILDS, KEYS),
                 List.of("builds", "access"),
                 List.of("networking"),
+                List.of(),
                 List.of("builds", "access"),
                 question("How do I rotate a deploy key?", "deploy-key")));
         model.answer(json(answer("missing")));
@@ -510,9 +544,25 @@ class DocClassifierTest {
                         "</documentation>",
                         "<areas_supplied>\nbuilds\naccess\n</areas_supplied>",
                         "<areas_not_supplied>\nnetworking\n</areas_not_supplied>",
+                        "<pages_not_supplied>\n</pages_not_supplied>",
                         "<question>\nHow do I rotate a deploy key?\n</question>",
                         "<thread>\n" + THREAD + "\n</thread>",
                         PROMPT);
+    }
+
+    @Test
+    void listsThePagesNotSuppliedOneALine() {
+        source.answer(new ContextAnswer.Pages(
+                List.of(KEYS), List.of("access"), List.of(), List.of("guides/builds.md", "index.md"), List.of(), null));
+        model.answer(json(answer("missing")));
+
+        classify(THREAD);
+
+        assertThat(model.lastPrompt())
+                .containsSubsequence(
+                        "<areas_not_supplied>\n</areas_not_supplied>",
+                        "<pages_not_supplied>\nguides/builds.md\nindex.md\n</pages_not_supplied>",
+                        "<question>");
     }
 
     @Test
@@ -550,6 +600,7 @@ class DocClassifierTest {
         source.answer(new ContextAnswer.Pages(
                 List.of(KEYS),
                 List.of("access"),
+                List.of(),
                 List.of(),
                 List.of(),
                 question("Can keys be rotated?", "key-rotation")));

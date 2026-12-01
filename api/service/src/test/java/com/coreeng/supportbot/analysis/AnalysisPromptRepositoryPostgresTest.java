@@ -60,12 +60,13 @@ class AnalysisPromptRepositoryPostgresTest {
             + " 44 from flyway_schema_history and run the migrations again. An older branch's copy of this test"
             + " deletes every summary version above 1.";
 
-    /** The documentation classification version V47 seeds; tests reset to it. */
-    private static final int SEEDED_DOCUMENTATION_VERSION = 1;
+    /** The latest documentation classification version a migration seeds (V49); tests reset to it. */
+    private static final int SEEDED_DOCUMENTATION_VERSION = 2;
 
     /** How to recover a local database whose seeded documentation classification prompt was deleted. */
     private static final String DOCUMENTATION_RESEED_HINT = "Flyway will not re-seed an applied migration: delete"
-            + " version 47 from flyway_schema_history and run the migrations again.";
+            + " version 49 from flyway_schema_history and run the migrations again with documentation"
+            + " classification version 1 present.";
 
     /** The documentation routing version V48 seeds; tests reset to it. */
     private static final int SEEDED_ROUTING_VERSION = 1;
@@ -88,7 +89,7 @@ class AnalysisPromptRepositoryPostgresTest {
 
     /**
      * What the migrations leave in use, checked once before any reset can mask it: classification
-     * version 3 (V45), summary version 2 (V44), documentation classification version 1 (V47) and
+     * version 3 (V45), summary version 2 (V44), documentation classification version 2 (V49) and
      * documentation routing version 1 (V48).
      * Every reset below re-flags those versions itself, so without this a migration that inserted its
      * row but never switched to it would go unnoticed.
@@ -270,6 +271,26 @@ class AnalysisPromptRepositoryPostgresTest {
     }
 
     @Test
+    void theSeededDocumentationPromptTreatsAQuestionBelongingToAPageNotSuppliedAsUndetermined() {
+        AnalysisPrompt prompt = repository.findInUse(AnalysisPromptType.DOCUMENTATION_CLASSIFICATION);
+        String first = jdbcTemplate.queryForObject(
+                "SELECT content FROM analysis_prompt WHERE type = 'documentation_classification' AND version = 1",
+                String.class);
+
+        assertThat(prompt).isNotNull();
+        assertThat(first).isNotNull().doesNotContain("pages_not_supplied");
+        assertThat(prompt.content()).contains("""
+                        - <pages_not_supplied>: the paths of pages that exist but are not in
+                          <documentation>, when the pages were chosen one by one. Otherwise it is empty.
+                        - <question>:""").contains("""
+                        - the question clearly belongs to an area in <areas_not_supplied>, to a page in
+                          <pages_not_supplied>, or to a part of the documentation that the supplied pages
+                        """).contains("""
+                        Do not use `undetermined` because the supplied pages are silent on a question that
+                        belongs to them. That is `missing`.""");
+    }
+
+    @Test
     void theSeededRoutingPromptAsksForUpToTheConfiguredNumberOfAreas() {
         AnalysisPrompt prompt = repository.findInUse(AnalysisPromptType.DOCUMENTATION_ROUTING);
 
@@ -283,10 +304,10 @@ class AnalysisPromptRepositoryPostgresTest {
 
     @Test
     void versionsAreScopedPerType() {
-        // V43 and V44 both seed a version 2, one per type: only a per-type unique constraint lets them
-        // coexist.
+        // V43, V44 and V49 each seed a version 2, one per type: only a per-type unique constraint lets
+        // them coexist.
         assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM analysis_prompt WHERE version = 2", Integer.class))
-                .isEqualTo(2);
+                .isEqualTo(3);
     }
 
     @Test

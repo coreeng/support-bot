@@ -97,7 +97,7 @@ public final class StubDocumentationSource implements DocumentationSource {
 
     /** Pages of a source without product areas. */
     public static ContextAnswer.Pages pages(DocumentationPage... pages) {
-        return new ContextAnswer.Pages(List.of(pages), List.of(), List.of(), List.of(), null);
+        return new ContextAnswer.Pages(List.of(pages), List.of(), List.of(), List.of(), List.of(), null);
     }
 
     public static DistilledQuestion question(String text, String... tags) {

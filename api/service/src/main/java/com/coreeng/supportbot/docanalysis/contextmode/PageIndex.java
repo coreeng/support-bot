@@ -112,7 +112,7 @@ final class PageIndex {
         chosen.stream().sorted().forEach(area -> pages.addAll(areas.get(area)));
         List<String> notSupplied =
                 areas.keySet().stream().filter(area -> !chosen.contains(area)).toList();
-        return new ContextAnswer.Pages(pages, chosen, notSupplied, chosen, question);
+        return new ContextAnswer.Pages(pages, chosen, notSupplied, List.of(), chosen, question);
     }
 
     private static int tokens(List<DocumentationPage> pages) {

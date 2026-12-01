@@ -151,6 +151,7 @@ public class DocClassifier {
                         .forEach(page -> docs.part(InputTag.PAGE, "path", page.id(), page.text())))
                 .part(InputTag.AREAS_SUPPLIED, String.join("\n", pages.areasSupplied()))
                 .part(InputTag.AREAS_NOT_SUPPLIED, String.join("\n", pages.areasNotSupplied()))
+                .part(InputTag.PAGES_NOT_SUPPLIED, pages.pagesNotSuppliedText())
                 .part(InputTag.QUESTION, sourceQuestion == null ? "" : sourceQuestion.text())
                 .part(InputTag.THREAD, thread)
                 .instructions(prompt);

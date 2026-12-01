@@ -171,7 +171,7 @@ configMap:
     #   failure-retry-delay: 24h
     #   max-attempts: 3
     #   run-retry-delay: 15m
-    #   context-mode: whole # whole: every page with every ticket, must fit in max-input-tokens; routed: only the areas a model call picks
+    #   context-mode: whole # whole: every page with every ticket, must fit in max-input-tokens; routed: only the areas a model call picks; bm25 (experimental): the pages a keyword search ranks highest
     #   routed:
     #     max-areas-per-ticket: 2 # used when context-mode is routed
     #   source:

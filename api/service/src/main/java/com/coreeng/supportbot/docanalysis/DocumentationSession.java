@@ -11,7 +11,7 @@ public interface DocumentationSession {
      * failed attempt and carries on.
      *
      * @param thread the role-labelled thread, and nothing else about the ticket
-     * @param budget the most page text the answer may hold, in tokens as {@link TokenEstimator}
+     * @param budget the most the answer may hold, in tokens as {@link ContextAnswer.Pages#estimatedTokens()}
      *     counts them
      */
     ContextAnswer findContext(String thread, int budget);

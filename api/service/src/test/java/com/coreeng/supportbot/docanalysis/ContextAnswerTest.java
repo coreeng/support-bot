@@ -24,6 +24,7 @@ class ContextAnswerTest {
                 List.of("network", "deploy"),
                 List.of("storage"),
                 List.of(),
+                List.of(),
                 null);
 
         assertThat(answer.areasSupplied()).containsExactly("network", "deploy");
@@ -34,6 +35,7 @@ class ContextAnswerTest {
         ContextAnswer.Pages answer = new ContextAnswer.Pages(
                 List.of(page("index.md", null, "root"), page("deploy/a.md", "deploy", "a")),
                 List.of("deploy"),
+                List.of(),
                 List.of(),
                 List.of(),
                 null);
@@ -48,6 +50,7 @@ class ContextAnswerTest {
                         List.of("deploy", "network"),
                         List.of(),
                         List.of(),
+                        List.of(),
                         null))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("areasSupplied");
@@ -58,6 +61,7 @@ class ContextAnswerTest {
         assertThatThrownBy(() -> new ContextAnswer.Pages(
                         List.of(page("deploy/a.md", "deploy", "a"), page("network/b.md", "network", "b")),
                         List.of("deploy"),
+                        List.of(),
                         List.of(),
                         List.of(),
                         null))
@@ -72,6 +76,7 @@ class ContextAnswerTest {
                         List.of("deploy", "deploy"),
                         List.of(),
                         List.of(),
+                        List.of(),
                         null))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("repeat");
@@ -84,6 +89,7 @@ class ContextAnswerTest {
                         List.of("deploy"),
                         List.of("deploy"),
                         List.of(),
+                        List.of(),
                         null))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("both");
@@ -94,6 +100,7 @@ class ContextAnswerTest {
         ContextAnswer.Pages answer = new ContextAnswer.Pages(
                 List.of(page("deploy/a.md", "deploy", "a"), page("network/b.md", "network", "b")),
                 List.of("deploy", "network"),
+                List.of(),
                 List.of(),
                 List.of("network", "deploy"),
                 null);
@@ -110,10 +117,60 @@ class ContextAnswerTest {
                         List.of(page("deploy/a.md", "deploy", "a")),
                         List.of("deploy"),
                         List.of("network"),
+                        List.of(),
                         List.of(chosen.split(",")),
                         null))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining(message);
+    }
+
+    @Test
+    void rejectsAPageNotSuppliedThatIsAlsoSupplied() {
+        assertThatThrownBy(() -> new ContextAnswer.Pages(
+                        List.of(page("a.md", null, "a")),
+                        List.of(),
+                        List.of(),
+                        List.of("b.md", "a.md"),
+                        List.of(),
+                        null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("a.md");
+    }
+
+    @Test
+    void rejectsAPageNotSuppliedTwice() {
+        assertThatThrownBy(() -> new ContextAnswer.Pages(
+                        List.of(page("a.md", null, "a")),
+                        List.of(),
+                        List.of(),
+                        List.of("b.md", "b.md"),
+                        List.of(),
+                        null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("repeat");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {" ", "a\".md", "a<b.md", "a\nb.md"})
+    void rejectsAPageNotSuppliedThatCannotBeAPageId(String id) {
+        assertThatThrownBy(() -> new ContextAnswer.Pages(
+                        List.of(page("a.md", null, "a")), List.of(), List.of(), List.of(id), List.of(), null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("pagesNotSupplied");
+    }
+
+    @Test
+    void countsTheListOfPagesNotSuppliedWithThePageText() {
+        ContextAnswer.Pages answer = new ContextAnswer.Pages(
+                List.of(page("a.md", null, "x".repeat(35))),
+                List.of(),
+                List.of(),
+                List.of("bb.md", "cc.md"),
+                List.of(),
+                null);
+
+        assertThat(answer.pagesNotSuppliedText()).isEqualTo("bb.md\ncc.md");
+        assertThat(answer.estimatedTokens()).isEqualTo(10 + 4);
     }
 
     @Test
@@ -126,7 +183,7 @@ class ContextAnswerTest {
 
     @Test
     void rejectsPagesWithoutAPage() {
-        assertThatThrownBy(() -> new ContextAnswer.Pages(List.of(), List.of(), List.of(), List.of(), null))
+        assertThatThrownBy(() -> new ContextAnswer.Pages(List.of(), List.of(), List.of(), List.of(), List.of(), null))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("NothingCovers");
     }
@@ -141,7 +198,7 @@ class ContextAnswerTest {
     @Test
     void copiesItsLists() {
         List<DocumentationPage> pages = new ArrayList<>(List.of(page("a.md", null, "a")));
-        ContextAnswer.Pages answer = new ContextAnswer.Pages(pages, List.of(), List.of(), List.of(), null);
+        ContextAnswer.Pages answer = new ContextAnswer.Pages(pages, List.of(), List.of(), List.of(), List.of(), null);
 
         pages.add(page("b.md", null, "b"));
 
