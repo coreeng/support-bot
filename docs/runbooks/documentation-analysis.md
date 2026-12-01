@@ -58,8 +58,8 @@ repository to what the token or App can read; it needs no other permission for t
 
 ## Size, context and timeouts
 
-The GitHub source sends the **whole documentation with every ticket**
-(`documentation-analysis.source.github.context: whole`, the only value). Three limits follow:
+The bot sends the **whole documentation with every ticket**
+(`documentation-analysis.context-mode: whole`, the only context mode). Three limits follow:
 
 - **`target-input-tokens`** (`DOCUMENTATION_ANALYSIS_TARGET_INPUT_TOKENS`, default `150000`) is the
   bot's limit on one classification call: documentation, thread and prompt together. Sizes are
