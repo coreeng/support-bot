@@ -32,12 +32,9 @@ RUN service postgresql start && sleep 6 && \
         :service:jooqCodegen :service:build -Pversion="${P2P_VERSION}" --no-daemon
 
 ## Final stage
-FROM registry.access.redhat.com/ubi9/openjdk-25-runtime:1.24-5
+FROM registry.access.redhat.com/ubi9/openjdk-25-runtime:1.24-5.1795165358
 USER 0
 RUN microdnf update -y \
-        curl-minimal-7.76.1-44.el9_9.1 \
-        expat-2.5.0-9.el9_9.8 \
-        libcurl-minimal-7.76.1-44.el9_9.1 \
         sqlite-libs-3.34.1-12.el9_9 \
     && microdnf clean all
 USER 185
