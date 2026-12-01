@@ -579,9 +579,7 @@ class DocumentationCopyTest {
                 location().toString(),
                 maxCopyAge,
                 DataSize.ofBytes(1_000),
-                3,
-                "whole",
-                2);
+                3);
     }
 
     private Path location() {
