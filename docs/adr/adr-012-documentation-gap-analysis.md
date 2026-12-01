@@ -57,15 +57,6 @@ The first three are offered, as the Decision describes. The other two were rejec
   search on exact names such as error codes and settings. It could be added as another way to
   narrow if keyword search misses questions that are worded differently from the documentation.
 
-Offering fewer than three was also considered:
-
-- **Only the whole documentation, with no narrowing.** Simplest, but unusable once the
-  documentation no longer fits in one prompt.
-- **Always narrowing.** One fewer setting, but small documentation would pay for an extra call and
-  risk a wrong area for nothing.
-- **One way of narrowing only.** Fewer options, but neither has been measured against the other on
-  large documentation.
-
 ## Decision
 
 Classify each ticket against whole pages of the documentation: all of it when it fits in one
