@@ -135,7 +135,47 @@ made against, until one of those settings changes.
   makes up to two calls one after the other, the routing call and the classification, with no
   `LLM_REQUEST_DELAY` between them.
 - No cost or token figures have been measured for this feature yet. Watch the provider's usage
-  after enabling it.
+  after enabling it, and the bot's own counts (below).
+
+## Comparing cost between modes
+
+The API counts every model call documentation analysis makes, retried and failed calls included,
+and the tokens the provider reports for each, labelled by `mode` (`whole`, `routed` or `bm25`). It
+reports tokens, not money: multiply by the provider's prices yourself. A provider that returns no
+token usage reports calls only. The metrics are listed in
+[`api/service/docs/monitoring.md`](../../api/service/docs/monitoring.md#6-documentation-analysis-metrics).
+
+Results cannot hold a comparison: changing `context-mode` makes every earlier result stale, and
+each ticket's row is overwritten when it is classified again. The counters survive a change of
+mode, so run each mode for a period over a similar window, then compare the periods:
+
+```promql
+# Input tokens per analysed ticket, by mode
+sum by (mode) (increase(supportbot_doc_analysis_tokens_total{direction="input"}[7d]))
+  / sum by (mode) (increase(supportbot_doc_analysis_tickets_total[7d]))
+
+# Model calls per analysed ticket, by mode and call
+sum by (mode, call) (increase(supportbot_doc_analysis_model_calls_total[7d]))
+  / ignoring(call) group_left sum by (mode) (increase(supportbot_doc_analysis_tickets_total[7d]))
+
+# Share of tickets in each outcome, by mode
+sum by (mode, outcome) (increase(supportbot_doc_analysis_tickets_total[7d]))
+  / ignoring(outcome) group_left sum by (mode) (increase(supportbot_doc_analysis_tickets_total[7d]))
+```
+
+Choose a range that covers one mode's period only, and `offset` to look back at an earlier one.
+
+Each ticket also logs one line at `INFO` when its analysis ends, with no thread or page text:
+
+```
+Documentation analysis of ticket 42 ended: mode=routed outcome=correct pages_sent=12 estimated_tokens=48210 model_calls=2 input_tokens=51034 output_tokens=412
+```
+
+`input_tokens` and `output_tokens` are the provider's counts summed over all the ticket's calls, the
+routing call and retries included. `pages_sent` and `estimated_tokens` describe the last
+classification call, `0` when none was made; `estimated_tokens` is the bot's estimate of that call's
+input at 3.5 characters a token. For a ticket with a single classification call, comparing it with
+`input_tokens` shows how far the estimate is from the model's tokenizer.
 
 ## Run states
 
