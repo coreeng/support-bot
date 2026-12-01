@@ -68,6 +68,7 @@ public class DocClassifier {
     private final DocumentationAnalysisProps props;
     private final LlmProps llmProps;
     private final Clock clock;
+    private final DocAnalysisUsage usage;
 
     /**
      * @throws AnalysisPromptLoadException when no classification prompt is in use, which no ticket
@@ -156,13 +157,17 @@ public class DocClassifier {
                 .part(InputTag.THREAD, thread)
                 .instructions(prompt);
 
+        int pagesSent = pages.pages().size();
+        int estimatedTokens = TokenEstimator.estimate(input);
         ChatResponse response;
         try {
             response = chatModel.chat(request(input));
         } catch (RuntimeException e) {
+            usage.recordClassificationCall(source.mode(), pagesSent, estimatedTokens, null);
             log.warn("The classification call failed on ticket {}", ticketId, e);
             return new ClassificationOutcome.ProviderFailed(ticketId, promptId);
         }
+        usage.recordClassificationCall(source.mode(), pagesSent, estimatedTokens, response);
 
         Optional<ClassificationAnswer> parsed =
                 ClassificationAnswer.parse(response.aiMessage().text());

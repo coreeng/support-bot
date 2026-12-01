@@ -11,10 +11,12 @@ public final class StubDocumentationSource implements DocumentationSource {
 
     public static final String DEFAULT_VERSION = "stub-version-1";
     public static final String DEFAULT_FINGERPRINT = "stub-fingerprint-1";
+    public static final String DEFAULT_MODE = "stub";
 
     private @Nullable String unavailableReason;
     private String version = DEFAULT_VERSION;
     private String fingerprint = DEFAULT_FINGERPRINT;
+    private String mode = DEFAULT_MODE;
     private @Nullable SourceStatus status;
     private ContextAnswer defaultAnswer = new ContextAnswer.Failed("no_canned_answer", true);
     private final Map<String, ContextAnswer> answersByThread = new HashMap<>();
@@ -49,6 +51,11 @@ public final class StubDocumentationSource implements DocumentationSource {
 
     public StubDocumentationSource fingerprint(String fingerprint) {
         this.fingerprint = fingerprint;
+        return this;
+    }
+
+    public StubDocumentationSource mode(String mode) {
+        this.mode = mode;
         return this;
     }
 
@@ -89,6 +96,11 @@ public final class StubDocumentationSource implements DocumentationSource {
     @Override
     public String fingerprint() {
         return fingerprint;
+    }
+
+    @Override
+    public String mode() {
+        return mode;
     }
 
     public static DocumentationPage page(String id, @Nullable String area, String text) {

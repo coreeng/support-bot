@@ -7,6 +7,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.coreeng.supportbot.analysis.AnalysisPrompt;
 import com.coreeng.supportbot.analysis.AnalysisPromptType;
 import com.coreeng.supportbot.analysis.AnalysisService;
@@ -29,6 +32,9 @@ import dev.langchain4j.model.chat.request.ChatRequest;
 import dev.langchain4j.model.chat.request.ChatRequestParameters;
 import dev.langchain4j.model.chat.request.ResponseFormatType;
 import dev.langchain4j.model.chat.response.ChatResponse;
+import dev.langchain4j.model.output.TokenUsage;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -45,10 +51,13 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.slf4j.LoggerFactory;
 import org.springframework.util.unit.DataSize;
 
 class DocClassifierTest {
@@ -91,6 +100,10 @@ class DocClassifierTest {
     private final FakeChatModel model = new FakeChatModel();
     private final InMemoryDocAnalysisRepository repository = new InMemoryDocAnalysisRepository();
     private final ThreadService threadService = mock(ThreadService.class);
+    private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
+    private final DocAnalysisUsage usage = new DocAnalysisUsage(meterRegistry);
+    private final Logger usageLogger = (Logger) LoggerFactory.getLogger(DocAnalysisUsage.class);
+    private final ListAppender<ILoggingEvent> usageLogged = new ListAppender<>();
     private StubDocumentationSource source = StubDocumentationSource.answering(AREA_PAGES);
 
     @Test
@@ -459,6 +472,58 @@ class DocClassifierTest {
     }
 
     @Test
+    void countsTheClassificationCallUnderTheSourcesModeWithWhatItSentAndTheTokensReported() {
+        source.answer(WHOLE_PAGES).mode("bm25");
+        model.answer(json(answer("missing")));
+        model.tokenUsage = new TokenUsage(1_200, 80);
+
+        usage.startTicket();
+        ClassificationOutcome outcome = classify(THREAD);
+        usage.finishTicket(TICKET.ticketId(), "bm25", outcome);
+
+        assertThat(counted(DocAnalysisUsage.MODEL_CALLS, "mode", "bm25", "call", "classification"))
+                .isEqualTo(1);
+        assertThat(counted(DocAnalysisUsage.TOKENS, "mode", "bm25", "call", "classification", "direction", "input"))
+                .isEqualTo(1_200);
+        assertThat(counted(DocAnalysisUsage.TOKENS, "mode", "bm25", "call", "classification", "direction", "output"))
+                .isEqualTo(80);
+        assertThat(counted(DocAnalysisUsage.TICKETS, "mode", "bm25", "outcome", "missing"))
+                .isEqualTo(1);
+        assertThat(meterRegistry.find(DocAnalysisUsage.MODEL_CALLS).counters()).hasSize(1);
+        assertThat(usageLogged.list)
+                .singleElement()
+                .extracting(ILoggingEvent::getFormattedMessage)
+                .asString()
+                .contains(
+                        "pages_sent=2",
+                        "estimated_tokens=" + TokenEstimator.estimate(model.lastPrompt()),
+                        "model_calls=1",
+                        "input_tokens=1200",
+                        "output_tokens=80");
+    }
+
+    @Test
+    void countsAFailedClassificationCallWithNoTokens() {
+        model.failure = new RateLimitException("slow down");
+
+        classify(THREAD);
+
+        assertThat(counted(DocAnalysisUsage.MODEL_CALLS, "mode", "stub", "call", "classification"))
+                .isEqualTo(1);
+        assertThat(meterRegistry.find(DocAnalysisUsage.TOKENS).counters()).isEmpty();
+    }
+
+    @Test
+    void countsNoCallWhenTheSourceAnswersWithoutOne() {
+        source.answer(new ContextAnswer.NothingCovers(
+                "No page covers deploy keys.", question("How do I rotate a deploy key?", "deploy-key")));
+
+        classify(THREAD);
+
+        assertThat(meterRegistry.find(DocAnalysisUsage.MODEL_CALLS).counters()).isEmpty();
+    }
+
+    @Test
     void returnsAProviderErrorFromTheSourceUnsaved() {
         source.answer(ContextAnswer.Failed.providerError());
 
@@ -754,6 +819,17 @@ class DocClassifierTest {
         assertThat(seen).contains(DocClassification.CORRECT, DocClassification.MISSING);
     }
 
+    @BeforeEach
+    void captureUsageLogs() {
+        usageLogged.start();
+        usageLogger.addAppender(usageLogged);
+    }
+
+    @AfterEach
+    void releaseUsageLogs() {
+        usageLogger.detachAppender(usageLogged);
+    }
+
     private ClassificationOutcome classify(String thread) {
         return classifier().classify(session(), threadReturning(thread));
     }
@@ -785,7 +861,13 @@ class DocClassifierTest {
                 source,
                 props(maxInputTokens),
                 llmProps(),
-                Clock.fixed(NOW, ZoneOffset.UTC));
+                Clock.fixed(NOW, ZoneOffset.UTC),
+                usage);
+    }
+
+    private double counted(String name, String... tags) {
+        Counter counter = meterRegistry.find(name).tags(tags).counter();
+        return counter == null ? 0 : counter.count();
     }
 
     private static Map<String, Object> answer(String classification) {
@@ -873,6 +955,7 @@ class DocClassifierTest {
         private final List<ChatRequest> requests = new ArrayList<>();
         private String answer = "";
         private @Nullable RuntimeException failure;
+        private @Nullable TokenUsage tokenUsage;
 
         FakeChatModel(Capability... capabilities) {
             this.capabilities = Set.of(capabilities);
@@ -892,7 +975,10 @@ class DocClassifierTest {
             if (failure != null) {
                 throw failure;
             }
-            return ChatResponse.builder().aiMessage(AiMessage.from(answer)).build();
+            return ChatResponse.builder()
+                    .aiMessage(AiMessage.from(answer))
+                    .tokenUsage(tokenUsage)
+                    .build();
         }
 
         @Override

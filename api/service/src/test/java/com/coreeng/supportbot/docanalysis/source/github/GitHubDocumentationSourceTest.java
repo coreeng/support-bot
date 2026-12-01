@@ -225,6 +225,11 @@ class GitHubDocumentationSourceTest {
         assertThatThrownBy(source::fingerprint).isInstanceOf(AnalysisPromptLoadException.class);
     }
 
+    @Test
+    void reportsItsModesLabelAsItsMode() {
+        assertThat(source().mode()).isEqualTo("recording");
+    }
+
     private GitHubDocumentationSource source() {
         return source(settings(REPOSITORY, "main", "docs", List.of(".md")));
     }

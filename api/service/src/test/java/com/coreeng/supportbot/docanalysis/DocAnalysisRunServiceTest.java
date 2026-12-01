@@ -13,6 +13,9 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.coreeng.supportbot.analysis.AnalysisPromptLoadException;
 import com.coreeng.supportbot.config.DocumentationAnalysisProps;
 import com.coreeng.supportbot.config.LlmProps;
@@ -23,6 +26,8 @@ import com.coreeng.supportbot.docanalysis.DocAnalysisRunService.StartResult;
 import com.coreeng.supportbot.docanalysis.DocAnalysisRunState.Progress;
 import com.coreeng.supportbot.docanalysis.DocAnalysisRunState.StopReason;
 import com.coreeng.supportbot.ticket.TicketId;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -38,6 +43,7 @@ import java.util.stream.IntStream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.springframework.util.unit.DataSize;
 
 class DocAnalysisRunServiceTest {
@@ -61,6 +67,10 @@ class DocAnalysisRunServiceTest {
     private final Map<TicketId, List<ClassificationOutcome>> outcomes = new HashMap<>();
     private final List<TicketId> classified = new ArrayList<>();
     private StubDocumentationSource source = new StubDocumentationSource();
+    private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
+    private final DocAnalysisUsage usage = new DocAnalysisUsage(meterRegistry);
+    private final Logger usageLogger = (Logger) LoggerFactory.getLogger(DocAnalysisUsage.class);
+    private final ListAppender<ILoggingEvent> usageLogged = new ListAppender<>();
     private List<TicketToClassify> due = List.of();
 
     @BeforeEach
@@ -76,9 +86,63 @@ class DocAnalysisRunServiceTest {
         });
     }
 
+    @BeforeEach
+    void captureUsageLogs() {
+        usageLogged.start();
+        usageLogger.addAppender(usageLogged);
+    }
+
     @AfterEach
     void clearInterrupt() {
         Thread.interrupted();
+    }
+
+    @AfterEach
+    void releaseUsageLogs() {
+        usageLogger.detachAppender(usageLogged);
+    }
+
+    @Test
+    void countsEveryCallOfARetriedTicketAndLogsItsTotalsOnceWithTheSourcesCalls() {
+        due = tickets(1);
+        source.mode("routed");
+        List<ClassificationOutcome> queued = new ArrayList<>(List.of(providerFailed(1), result(id(1))));
+        doAnswer(invocation -> {
+                    usage.recordRoutingCall("routed", DocAnalysisUsageTest.response(300, 20));
+                    usage.recordClassificationCall(
+                            "routed", 2, 900, queued.size() == 2 ? null : DocAnalysisUsageTest.response(1_000, 50));
+                    return queued.removeFirst();
+                })
+                .when(classifier)
+                .classify(any(), any());
+
+        service().start(FROM, TO);
+
+        assertThat(counted(DocAnalysisUsage.MODEL_CALLS, "mode", "routed", "call", "routing"))
+                .isEqualTo(2);
+        assertThat(counted(DocAnalysisUsage.MODEL_CALLS, "mode", "routed", "call", "classification"))
+                .isEqualTo(2);
+        assertThat(counted(DocAnalysisUsage.TICKETS, "mode", "routed", "outcome", "missing"))
+                .isEqualTo(1);
+        assertThat(meterRegistry.find(DocAnalysisUsage.TICKETS).counters()).hasSize(1);
+        assertThat(usageLogged.list)
+                .extracting(ILoggingEvent::getFormattedMessage)
+                .containsExactly("Documentation analysis of ticket 1 ended: mode=routed outcome=missing"
+                        + " pages_sent=2 estimated_tokens=900 model_calls=4 input_tokens=1600 output_tokens=90");
+    }
+
+    @Test
+    void countsATicketTheProviderFailedOnEveryTryOnceAsAProviderError() {
+        due = tickets(1, 2);
+        alwaysProviderFailed(1);
+
+        service().start(FROM, TO);
+
+        assertThat(counted(DocAnalysisUsage.TICKETS, "mode", "stub", "outcome", "provider_error"))
+                .isEqualTo(1);
+        assertThat(counted(DocAnalysisUsage.TICKETS, "mode", "stub", "outcome", "missing"))
+                .isEqualTo(1);
+        assertThat(usageLogged.list).hasSize(2);
     }
 
     @Test
@@ -294,12 +358,18 @@ class DocAnalysisRunServiceTest {
                 llmProps(),
                 executor,
                 clock,
+                usage,
                 duration -> {
                     if (Thread.interrupted()) {
                         throw new InterruptedException();
                     }
                     waits.add(duration);
                 });
+    }
+
+    private double counted(String name, String... tags) {
+        Counter counter = meterRegistry.find(name).tags(tags).counter();
+        return counter == null ? 0 : counter.count();
     }
 
     private void outcomes(int ticket, ClassificationOutcome... queued) {
