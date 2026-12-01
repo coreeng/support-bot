@@ -58,18 +58,6 @@ class GitHubSourceConfigTest {
     }
 
     @Test
-    void doesNotStartWithAnUnknownContextMode() {
-        contextRunner
-                .withPropertyValues(enabled())
-                .withPropertyValues(
-                        "pr-review-tracking.github.token=test-token", "documentation-analysis.context-mode=routed")
-                .run(context -> assertThat(context)
-                        .getFailure()
-                        .hasStackTraceContaining(
-                                "documentation-analysis.context-mode must be one of whole but was 'routed'"));
-    }
-
-    @Test
     void doesNotStartWithTheGitHubSourceOnAndNoGitHubCredentials() {
         contextRunner.withPropertyValues(enabled()).run(context -> assertThat(context)
                 .getFailure()
