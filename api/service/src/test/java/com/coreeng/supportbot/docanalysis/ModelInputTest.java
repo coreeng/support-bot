@@ -100,6 +100,7 @@ class ModelInputTest {
                 "</documentation>",
                 "<page_index>",
                 "</areas_not_supplied>",
+                "<pages_not_supplied>",
                 "<thread",
                 "</thr</thread>ead>",
                 "<<thread>/thread>",

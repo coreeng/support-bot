@@ -11,6 +11,7 @@ public enum InputTag {
     PAGE,
     AREAS_SUPPLIED,
     AREAS_NOT_SUPPLIED,
+    PAGES_NOT_SUPPLIED,
     QUESTION,
     THREAD,
     PAGE_INDEX;

@@ -454,7 +454,7 @@ documentation-analysis:
   failure-retry-delay: ${DOCUMENTATION_ANALYSIS_FAILURE_RETRY_DELAY:24h} # Wait before a failed ticket is attempted again
   max-attempts: ${DOCUMENTATION_ANALYSIS_MAX_ATTEMPTS:3} # Failed attempts before a ticket waits for a prompt or setting change
   run-retry-delay: ${DOCUMENTATION_ANALYSIS_RUN_RETRY_DELAY:15m} # Wait before a run starts again after the provider stopped one
-  context-mode: ${DOCUMENTATION_ANALYSIS_CONTEXT_MODE:whole} # How pages are chosen for a ticket; whole: every page is sent with every ticket; routed: only the pages of the areas a model call picks
+  context-mode: ${DOCUMENTATION_ANALYSIS_CONTEXT_MODE:whole} # How pages are chosen for a ticket; whole: every page is sent with every ticket; routed: only the pages of the areas a model call picks; bm25 (experimental): the pages a keyword search ranks highest, as many as fit
   routed: # Validated only when context-mode=routed
     max-areas-per-ticket: 2 # Areas the model may pick for one ticket
   source:

@@ -117,6 +117,9 @@ dependencies {
 
     implementation("dev.cel:cel:0.11.1")
 
+    implementation("org.apache.lucene:lucene-core:10.6.0")
+    implementation("org.apache.lucene:lucene-analysis-common:10.6.0")
+
     implementation("com.google.cloud:spring-cloud-gcp-starter:5.10.0")
     implementation("com.google.apis:google-api-services-cloudidentity:v1-rev20241208-2.0.0")
 

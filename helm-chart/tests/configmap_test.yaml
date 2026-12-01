@@ -100,6 +100,16 @@ tests:
           path: data["application.yaml"]
           pattern: 'context-mode: routed'
 
+  - it: renders the documentation analysis config with the bm25 context mode
+    values:
+      - values/documentation-analysis.yaml
+    set:
+      configMap.config.documentation-analysis.context-mode: bm25
+    asserts:
+      - matchRegex:
+          path: data["application.yaml"]
+          pattern: 'context-mode: bm25'
+
   - it: rejects an unknown documentation analysis context mode
     set:
       configMap.config.documentation-analysis.context-mode: search

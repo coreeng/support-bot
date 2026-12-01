@@ -39,6 +39,7 @@ final class WholeContextMode implements ContextMode {
                         .toList(),
                 List.of(),
                 List.of(),
+                List.of(),
                 null);
         int tokens = whole.estimatedTokens();
         if (tokens > maxInputTokens) {
