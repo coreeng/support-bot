@@ -2,6 +2,7 @@ package com.coreeng.supportbot.docanalysis.source.github;
 
 import static com.coreeng.supportbot.docanalysis.source.github.TarGz.archive;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -14,6 +15,7 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import com.coreeng.supportbot.analysis.AnalysisPromptLoadException;
 import com.coreeng.supportbot.config.DocumentationAnalysisProps;
 import com.coreeng.supportbot.docanalysis.DocumentationPage;
 import com.coreeng.supportbot.docanalysis.OpenResult;
@@ -31,6 +33,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -209,6 +212,19 @@ class GitHubDocumentationSourceTest {
                 .doesNotHaveDuplicates();
     }
 
+    @Test
+    void asksItsModeForItsFingerprintEachTimeAndPassesOnItsFailure() {
+        GitHubDocumentationSource source = source();
+        String before = source.fingerprint();
+
+        mode.fingerprint("prompt v2");
+        String after = source.fingerprint();
+        mode.fingerprint(new AnalysisPromptLoadException("no prompt in use"));
+
+        assertThat(after).isNotEqualTo(before);
+        assertThatThrownBy(source::fingerprint).isInstanceOf(AnalysisPromptLoadException.class);
+    }
+
     private GitHubDocumentationSource source() {
         return source(settings(REPOSITORY, "main", "docs", List.of(".md")));
     }
@@ -261,7 +277,8 @@ class GitHubDocumentationSourceTest {
         record Opening(List<DocumentationPage> pages, String version, int targetInputTokens) {}
 
         private final String label;
-        private final String fingerprint;
+        private String fingerprint;
+        private @Nullable RuntimeException fingerprintFailure;
         private final List<Opening> openings = new ArrayList<>();
         private OpenResult answer = new OpenResult.Unavailable("no canned answer");
 
@@ -272,6 +289,14 @@ class GitHubDocumentationSourceTest {
 
         void answer(OpenResult result) {
             this.answer = result;
+        }
+
+        void fingerprint(String fingerprint) {
+            this.fingerprint = fingerprint;
+        }
+
+        void fingerprint(RuntimeException failure) {
+            this.fingerprintFailure = failure;
         }
 
         List<Opening> openings() {
@@ -290,6 +315,9 @@ class GitHubDocumentationSourceTest {
 
         @Override
         public String fingerprint() {
+            if (fingerprintFailure != null) {
+                throw fingerprintFailure;
+            }
             return fingerprint;
         }
 
