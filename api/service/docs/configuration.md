@@ -396,6 +396,7 @@ documentation-analysis:
   failure-retry-delay: ${DOCUMENTATION_ANALYSIS_FAILURE_RETRY_DELAY:24h} # Wait before a failed ticket is attempted again
   max-attempts: ${DOCUMENTATION_ANALYSIS_MAX_ATTEMPTS:3} # Failed attempts before a ticket waits for a prompt or setting change
   run-retry-delay: ${DOCUMENTATION_ANALYSIS_RUN_RETRY_DELAY:15m} # Wait before a run starts again after the provider stopped one
+  context-mode: ${DOCUMENTATION_ANALYSIS_CONTEXT_MODE:whole} # How pages are chosen for a ticket; whole: every page is sent with every ticket
   source:
     type: ${DOCUMENTATION_ANALYSIS_SOURCE_TYPE:github} # Which source supplies the documentation: github
     github: # Validated only when source.type=github; credentials come from pr-review-tracking.github
@@ -407,8 +408,6 @@ documentation-analysis:
       max-copy-age: 24h # Fetch again when the copy is older
       max-copy-size: 50MB # A fetch that keeps more than this fails
       max-files: 5000 # A fetch that keeps more files than this fails
-      context: ${DOCUMENTATION_ANALYSIS_SOURCE_GITHUB_CONTEXT:whole} # whole: every page is sent with every ticket
-      max-areas-per-ticket: 2
 ```
 
 For deployment versatility across different secret delivery mechanisms, you can base64-encode the PEM file into a single line before storing it:
@@ -728,12 +727,23 @@ feature is being built and has no page yet; these settings exist so that it can 
   be read as its type at all (`max-input-tokens: abc`, or `DOCUMENTATION_ANALYSIS_ENABLED` set to
   an empty string) still fails startup. When `enabled` is `true`, startup fails with a message
   naming the setting if a number or duration is not positive, `source.type` names no known source,
-  or the selected source lacks a setting it needs. This holds whether or not an LLM provider is set.
+  `context-mode` names no known context mode, or the selected source lacks a setting it needs.
+  This holds whether or not an LLM provider is set.
 - **Units.** Give durations and sizes with a unit (`24h`, `15m`, `50MB`); the Helm chart's schema
   refuses a bare number.
 - **Documentation source.** One source supplies the documentation, chosen by `source.type`. Each
   source has its settings under `source.<type>`, and only the selected one's are validated. The
   only source is `github`.
+
+### Context mode
+
+`context-mode` sets how pages are chosen for a ticket, whatever the source. Its only value, and the
+default, is `whole`: every page is sent with every ticket, in the order the source gives them, so
+the documentation as a whole has to fit in `max-input-tokens` with room left for the thread and the
+prompt. When it does not, the analysis reports the source as unavailable and classifies no ticket.
+A ticket whose thread takes the total over the limit fails with `context_too_large`. Any other
+value fails startup when the feature is enabled. Changing `context-mode` makes earlier results
+stale, so their tickets are classified again.
 
 ### GitHub source
 
@@ -742,17 +752,10 @@ Reads the documentation from one GitHub repository. It needs `repository` (`owne
 `..`; leave it empty or set it to `.` for documentation at the root. Each of `file-extensions`
 starts with `.`. `copy-location` is where the bot keeps its copy: an absolute path other than `/`.
 
-`context` sets how the source picks the documentation for a ticket. Its only value, and the
-default, is `whole`: every page is sent with every ticket, in path order, so the documentation as
-a whole has to fit in `max-input-tokens` with room left for the thread and the prompt. When it does
-not, the analysis reports the source as unavailable and classifies no ticket. A ticket whose
-thread takes the total over the limit fails with `context_too_large`. Any other value fails
-startup when the feature is enabled with this source. Changing `context` makes earlier results
-stale, so their tickets are classified again.
-
-A page's product area is the directory directly under `path` that holds it; pages directly in
-`path` have none, and the documentation need not be arranged in areas. A file whose path holds a
-quote, an angle bracket or a control character is left out, and a warning gives the count.
+Each file is a page, and the source gives its pages in path order. A page's product area is the
+directory directly under `path` that holds it; pages directly in `path` have none, and the
+documentation need not be arranged in areas. A file whose path holds a quote, an angle bracket or a
+control character is left out, and a warning gives the count.
 
 GitHub credentials are read from `pr-review-tracking.github`
 (see [PR review tracking](#pr-review-tracking)), whether or not PR tracking is enabled. When the
@@ -773,11 +776,11 @@ Set these on the **API**:
 | `DOCUMENTATION_ANALYSIS_FAILURE_RETRY_DELAY` | Wait before a failed ticket is attempted again. Default `24h`. |
 | `DOCUMENTATION_ANALYSIS_MAX_ATTEMPTS` | Failed attempts before a ticket waits for a prompt or setting change. Default `3`. |
 | `DOCUMENTATION_ANALYSIS_RUN_RETRY_DELAY` | Wait before a run starts again after the LLM provider stopped one. Default `15m`. |
+| `DOCUMENTATION_ANALYSIS_CONTEXT_MODE` | How pages are chosen for a ticket. Default `whole`, the only value: every page with every ticket, so the documentation has to fit in `max-input-tokens`. |
 | `DOCUMENTATION_ANALYSIS_SOURCE_TYPE` | The documentation source. Default `github`, the only one. |
 | `DOCUMENTATION_ANALYSIS_SOURCE_GITHUB_REPOSITORY` | The documentation repository, `owner/name`. Required with the GitHub source. |
 | `DOCUMENTATION_ANALYSIS_SOURCE_GITHUB_BRANCH` | The branch to read. Default `main`. |
 | `DOCUMENTATION_ANALYSIS_SOURCE_GITHUB_PATH` | The directory holding the documentation; empty or `.` for the repository root. Default `docs`. |
-| `DOCUMENTATION_ANALYSIS_SOURCE_GITHUB_CONTEXT` | How the source picks the documentation for a ticket. Default `whole`, the only value: every page with every ticket, so the documentation has to fit in `max-input-tokens`. |
 
 ## Single Sign-On (SSO)
 
