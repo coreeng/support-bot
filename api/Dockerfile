@@ -38,6 +38,7 @@ RUN microdnf update -y \
         curl-minimal-7.76.1-44.el9_9.1 \
         expat-2.5.0-9.el9_9.8 \
         libcurl-minimal-7.76.1-44.el9_9.1 \
+        sqlite-libs-3.34.1-12.el9_9 \
     && microdnf clean all
 USER 185
 ARG P2P_VERSION=dev
