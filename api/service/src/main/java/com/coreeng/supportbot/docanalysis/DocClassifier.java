@@ -192,8 +192,8 @@ public class DocClassifier {
 
     /**
      * The areas the ticket counts under, the one to count it under first: that of the first page it
-     * names, then, when the source chose among areas, the areas it supplied. Judged against the
-     * whole documentation, a ticket that names no page has no area.
+     * names, then the areas the context mode chose. A ticket that names no page, judged against
+     * pages no mode chose by area, has no area.
      */
     private static List<String> countedAreas(ContextAnswer.Pages pages, List<String> docPaths) {
         List<String> areas = new ArrayList<>();
@@ -205,9 +205,7 @@ public class DocClassifier {
                 }
             }
         }
-        if (!pages.areasNotSupplied().isEmpty()) {
-            pages.areasSupplied().stream().filter(area -> !areas.contains(area)).forEach(areas::add);
-        }
+        pages.areasChosen().stream().filter(area -> !areas.contains(area)).forEach(areas::add);
         return areas;
     }
 
