@@ -4,24 +4,23 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 
 import com.coreeng.supportbot.config.DocumentationAnalysisProps;
 import com.coreeng.supportbot.config.DocumentationSourceType;
-import com.coreeng.supportbot.docanalysis.ContextAnswer;
 import com.coreeng.supportbot.docanalysis.DocumentationPage;
 import com.coreeng.supportbot.docanalysis.DocumentationSource;
 import com.coreeng.supportbot.docanalysis.Fingerprint;
 import com.coreeng.supportbot.docanalysis.OpenResult;
 import com.coreeng.supportbot.docanalysis.SourceStatus;
+import com.coreeng.supportbot.docanalysis.contextmode.ContextMode;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Stream;
 import lombok.extern.slf4j.Slf4j;
 
-/** Answers from the copy of the documentation repository, returning every page for every thread. */
+/** Reads the pages from the copy of the documentation repository and hands them to the context mode. */
 @Slf4j
 final class GitHubDocumentationSource implements DocumentationSource {
 
@@ -31,17 +30,19 @@ final class GitHubDocumentationSource implements DocumentationSource {
             "The documentation holds no pages: no file under the configured path has a configured extension.";
 
     private final DocumentationCopy copy;
-    private final DocumentationAnalysisProps.GitHub settings;
+    private final ContextMode mode;
     private final int targetInputTokens;
     private final String fingerprint;
 
-    GitHubDocumentationSource(DocumentationCopy copy, DocumentationAnalysisProps.GitHub settings, int targetInputTokens) {
+    GitHubDocumentationSource(
+            DocumentationCopy copy, DocumentationAnalysisProps.GitHub settings, ContextMode mode, int targetInputTokens) {
         this.copy = copy;
-        this.settings = settings;
+        this.mode = mode;
         this.targetInputTokens = targetInputTokens;
         List<String> parts = new ArrayList<>(List.of(
                 DocumentationSourceType.GITHUB.configValue(),
-                settings.selectedContext().configValue(),
+                mode.label(),
+                mode.fingerprint(),
                 settings.repository(),
                 settings.branch(),
                 settings.path()));
@@ -66,25 +67,7 @@ final class GitHubDocumentationSource implements DocumentationSource {
         if (pages.isEmpty()) {
             return new OpenResult.Unavailable(NO_PAGES);
         }
-        ContextAnswer.Pages whole = new ContextAnswer.Pages(
-                pages,
-                pages.stream()
-                        .map(DocumentationPage::area)
-                        .filter(Objects::nonNull)
-                        .distinct()
-                        .sorted()
-                        .toList(),
-                List.of(),
-                null);
-        int tokens = whole.estimatedTokens();
-        if (tokens > targetInputTokens) {
-            return new OpenResult.Unavailable("The documentation is estimated at " + tokens
-                    + " tokens, more than documentation-analysis.target-input-tokens (" + targetInputTokens + ")."
-                    + " With documentation-analysis.source.github.context set to "
-                    + settings.selectedContext().configValue()
-                    + ", every page is sent with every ticket, so the documentation has to fit within that limit.");
-        }
-        return new OpenResult.Opened(new WholeDocumentationSession(held.commit(), whole));
+        return mode.open(pages, held.commit(), targetInputTokens);
     }
 
     @Override

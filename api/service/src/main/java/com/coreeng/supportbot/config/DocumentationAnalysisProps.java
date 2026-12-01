@@ -11,10 +11,10 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 import org.springframework.util.unit.DataSize;
 
 /**
- * Settings of the documentation analysis: the analysis's own at the top, each source's under
- * {@link Source}. While {@link #enabled()} is false the values are not checked, so settings the
- * feature does not use cannot block startup; a value that cannot be read as its type at all still
- * fails binding. The feature also needs an LLM provider.
+ * Settings of the documentation analysis: the analysis's own and the context mode at the top, each
+ * source's under {@link Source}. While {@link #enabled()} is false the values are not checked, so
+ * settings the feature does not use cannot block startup; a value that cannot be read as its type
+ * at all still fails binding. The feature also needs an LLM provider.
  */
 @ConfigurationProperties(prefix = DocumentationAnalysisProps.PREFIX)
 public record DocumentationAnalysisProps(
@@ -24,6 +24,7 @@ public record DocumentationAnalysisProps(
         @DefaultValue("24h") Duration failureRetryDelay,
         @DefaultValue("3") int maxAttempts,
         @DefaultValue("15m") Duration runRetryDelay,
+        @DefaultValue("whole") String contextMode,
         @DefaultValue Source source) {
 
     static final String PREFIX = "documentation-analysis";
@@ -36,7 +37,13 @@ public record DocumentationAnalysisProps(
             requirePositive(maxAttempts, "max-attempts");
             requirePositive(runRetryDelay, "run-retry-delay");
             source.validate();
+            ContextModeType.parse(contextMode);
         }
+    }
+
+    /** How pages are chosen for a thread. Fails when {@code contextMode} names no known mode. */
+    public ContextModeType selectedContextMode() {
+        return ContextModeType.parse(contextMode);
     }
 
     public record Source(
@@ -63,9 +70,7 @@ public record DocumentationAnalysisProps(
             @DefaultValue("/tmp/documentation-analysis") String copyLocation,
             @DefaultValue("24h") Duration maxCopyAge,
             @DefaultValue("50MB") DataSize maxCopySize,
-            @DefaultValue("5000") int maxFiles,
-            @DefaultValue("whole") String context,
-            @DefaultValue("2") int maxAreasPerTicket) {
+            @DefaultValue("5000") int maxFiles) {
 
         private static final String GITHUB_PREFIX = PREFIX + ".source.github.";
         private static final String WHEN_SELECTED = " when " + DocumentationSourceType.PROPERTY + "=github";
@@ -76,11 +81,6 @@ public record DocumentationAnalysisProps(
             path = normalisePath(path);
             fileExtensions = fileExtensions.stream().map(String::trim).toList();
             copyLocation = copyLocation.trim();
-        }
-
-        /** How the source finds context. Fails when {@code context} names no known way. */
-        public GitHubSourceContext selectedContext() {
-            return GitHubSourceContext.parse(context);
         }
 
         /**
@@ -132,8 +132,6 @@ public record DocumentationAnalysisProps(
                 throw new IllegalArgumentException(GITHUB_PREFIX + "max-copy-size must be positive");
             }
             requirePositive(maxFiles, "source.github.max-files");
-            selectedContext();
-            requirePositive(maxAreasPerTicket, "source.github.max-areas-per-ticket");
         }
     }
 

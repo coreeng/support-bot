@@ -15,11 +15,10 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import com.coreeng.supportbot.config.DocumentationAnalysisProps;
-import com.coreeng.supportbot.docanalysis.ContextAnswer;
 import com.coreeng.supportbot.docanalysis.DocumentationPage;
-import com.coreeng.supportbot.docanalysis.DocumentationSession;
 import com.coreeng.supportbot.docanalysis.OpenResult;
 import com.coreeng.supportbot.docanalysis.SourceStatus;
+import com.coreeng.supportbot.docanalysis.contextmode.ContextMode;
 import com.coreeng.supportbot.github.GitHubApiException;
 import com.coreeng.supportbot.github.GitHubClient;
 import java.io.ByteArrayInputStream;
@@ -30,6 +29,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -42,12 +42,12 @@ class GitHubDocumentationSourceTest {
 
     private static final String REPOSITORY = "example-org/docs";
     private static final Instant FETCHED_AT = Instant.parse("2026-11-02T09:00:00Z");
-    private static final String TEN_TOKENS = "x".repeat(35);
 
     @TempDir
     Path temp;
 
     private final GitHubClient gitHub = mock(GitHubClient.class);
+    private final RecordingMode mode = new RecordingMode("recording", "recording fingerprint");
     private final Logger sourceLogger = (Logger) LoggerFactory.getLogger(GitHubDocumentationSource.class);
     private final ListAppender<ILoggingEvent> logged = new ListAppender<>();
 
@@ -63,7 +63,7 @@ class GitHubDocumentationSourceTest {
     }
 
     @Test
-    void returnsEveryPageInPathOrderWithTheAreaOfItsTopLevelDirectory() {
+    void readsEveryPageInPathOrderWithTheAreaOfItsTopLevelDirectory() {
         headIs(
                 "c1",
                 archive()
@@ -73,79 +73,52 @@ class GitHubDocumentationSourceTest {
                         .file("docs/billing/refunds.md", "refunds")
                         .file("README.md", "not documentation"));
 
-        ContextAnswer answer = open(source()).findContext("[tenant] how do I pay?", 1_000);
+        source().open();
 
-        assertThat(answer).isInstanceOfSatisfying(ContextAnswer.Pages.class, pages -> {
-            assertThat(pages.pages())
-                    .containsExactly(
-                            new DocumentationPage("billing/invoices/overdue.md", "billing", "overdue"),
-                            new DocumentationPage("billing/refunds.md", "billing", "refunds"),
-                            new DocumentationPage("index.md", null, "welcome"),
-                            new DocumentationPage("network/ingress.md", "network", "ingress"));
-            assertThat(pages.areasSupplied()).containsExactly("billing", "network");
-            assertThat(pages.areasNotSupplied()).isEmpty();
-            assertThat(pages.question()).isNull();
-        });
+        assertThat(mode.onlyOpening().pages())
+                .containsExactly(
+                        new DocumentationPage("billing/invoices/overdue.md", "billing", "overdue"),
+                        new DocumentationPage("billing/refunds.md", "billing", "refunds"),
+                        new DocumentationPage("index.md", null, "welcome"),
+                        new DocumentationPage("network/ingress.md", "network", "ingress"));
     }
 
     @Test
-    void givesEveryThreadTheSameAnswerWithoutContactingGitHub() {
-        headIs("c1", archive().file("docs/b.md", "b").file("docs/a.md", "a"));
-        DocumentationSession session = open(source());
-        clearInvocations(gitHub);
+    void handsThePagesWithTheCommitAndTheInputLimitToItsModeAndAnswersWithTheModesResult() {
+        headIs("c1", archive().file("docs/a.md", "a"));
+        OpenResult modesResult = new OpenResult.Unavailable("the mode's reason");
+        mode.answer(modesResult);
 
-        ContextAnswer first = session.findContext("[tenant] how do I deploy?", 1_000);
-        ContextAnswer second = session.findContext("[tenant] what is a tenant?", 1_000);
+        OpenResult result = source(settings(REPOSITORY, "main", "docs", List.of(".md")), 1_234)
+                .open();
 
-        assertThat(second).isEqualTo(first);
-        verifyNoInteractions(gitHub);
+        assertThat(result).isSameAs(modesResult);
+        assertThat(mode.onlyOpening())
+                .isEqualTo(new RecordingMode.Opening(List.of(new DocumentationPage("a.md", null, "a")), "c1", 1_234));
     }
 
     @Test
-    void isAvailableWhenEveryPageSitsDirectlyInTheConfiguredPath() {
+    void givesNoAreaToPagesThatSitDirectlyInTheConfiguredPath() {
         headIs("c1", archive().file("docs/install.md", "install").file("docs/faq.md", "faq"));
 
-        ContextAnswer answer = open(source()).findContext("[tenant] how do I install it?", 1_000);
+        source().open();
 
-        assertThat(answer).isInstanceOfSatisfying(ContextAnswer.Pages.class, pages -> {
-            assertThat(pages.pages()).extracting(DocumentationPage::id).containsExactly("faq.md", "install.md");
-            assertThat(pages.pages()).extracting(DocumentationPage::area).containsOnlyNulls();
-            assertThat(pages.areasSupplied()).isEmpty();
-        });
+        assertThat(mode.onlyOpening().pages())
+                .containsExactly(
+                        new DocumentationPage("faq.md", null, "faq"),
+                        new DocumentationPage("install.md", null, "install"));
     }
 
     @Test
     void takesPageIdsRelativeToTheRepositoryRootWhenThePathIsEmpty() {
         headIs("c1", archive().file("guides/start.md", "start").file("index.md", "index"));
 
-        ContextAnswer answer = open(source(settings(REPOSITORY, "main", "", List.of(".md"))))
-                .findContext("[tenant] where do I start?", 1_000);
+        source(settings(REPOSITORY, "main", "", List.of(".md"))).open();
 
-        assertThat(answer).isInstanceOfSatisfying(ContextAnswer.Pages.class, pages -> assertThat(pages.pages())
+        assertThat(mode.onlyOpening().pages())
                 .containsExactly(
                         new DocumentationPage("guides/start.md", "guides", "start"),
-                        new DocumentationPage("index.md", null, "index")));
-    }
-
-    @Test
-    void failsWhenThePagesExceedTheBudgetAndTryingAgainCannotHelp() {
-        headIs("c1", archive().file("docs/a.md", TEN_TOKENS).file("docs/b.md", TEN_TOKENS));
-        DocumentationSession session = open(source());
-
-        assertThat(session.findContext("[tenant] question", 20)).isInstanceOf(ContextAnswer.Pages.class);
-        assertThat(session.findContext("[tenant] question", 19))
-                .isEqualTo(new ContextAnswer.Failed(ContextAnswer.Failed.CONTEXT_TOO_LARGE, false));
-    }
-
-    @Test
-    void isUnavailableWhenTheDocumentationAloneExceedsTheInputLimit() {
-        headIs("c1", archive().file("docs/a.md", TEN_TOKENS).file("docs/b.md", TEN_TOKENS));
-
-        assertThat(source(19).open())
-                .isInstanceOfSatisfying(OpenResult.Unavailable.class, unavailable -> assertThat(unavailable.reason())
-                        .contains("documentation-analysis.target-input-tokens")
-                        .contains("documentation-analysis.source.github.context"));
-        assertThat(source(20).open()).isInstanceOf(OpenResult.Opened.class);
+                        new DocumentationPage("index.md", null, "index"));
     }
 
     @Test
@@ -156,6 +129,7 @@ class GitHubDocumentationSourceTest {
         OpenResult result = source().open();
 
         assertThat(result).isEqualTo(new OpenResult.Unavailable(GitHubDocumentationSource.NO_COPY));
+        assertThat(mode.openings()).isEmpty();
     }
 
     @Test
@@ -163,6 +137,7 @@ class GitHubDocumentationSourceTest {
         headIs("c1", archive().file("README.md", "outside the path").file("docs/diagram.png", "not a page"));
 
         assertThat(source().open()).isEqualTo(new OpenResult.Unavailable(GitHubDocumentationSource.NO_PAGES));
+        assertThat(mode.openings()).isEmpty();
     }
 
     @Test
@@ -174,11 +149,10 @@ class GitHubDocumentationSourceTest {
                         .file("docs/say \"hi\".md", "quote")
                         .file("docs/a<b>.md", "angle brackets")
                         .file("docs/tab\there.md", "control character"));
-        ContextAnswer answer = open(source()).findContext("[tenant] question", 1_000);
 
-        assertThat(answer).isInstanceOfSatisfying(ContextAnswer.Pages.class, pages -> assertThat(pages.pages())
-                .extracting(DocumentationPage::id)
-                .containsExactly("kept.md"));
+        source().open();
+
+        assertThat(mode.onlyOpening().pages()).extracting(DocumentationPage::id).containsExactly("kept.md");
         assertThat(logged.list)
                 .filteredOn(event -> event.getLevel() == Level.WARN)
                 .singleElement()
@@ -186,18 +160,11 @@ class GitHubDocumentationSourceTest {
     }
 
     @Test
-    void reportsTheCommitAsTheVersion() {
-        headIs("c1", archive().file("docs/a.md", "a"));
-
-        assertThat(open(source()).version()).isEqualTo("c1");
-    }
-
-    @Test
     void reportsTheHeldCommitAndFetchTimeWithoutContactingGitHub() {
         GitHubDocumentationSource source = source();
         assertThat(source.status()).isEmpty();
         headIs("c1", archive().file("docs/a.md", "a"));
-        open(source);
+        source.open();
         clearInvocations(gitHub);
 
         assertThat(source.status()).contains(new SourceStatus("c1", FETCHED_AT));
@@ -210,7 +177,7 @@ class GitHubDocumentationSourceTest {
         GitHubDocumentationSource source = source();
         String before = source.fingerprint();
         headIs("c1", archive().file("docs/a.md", "a"));
-        open(source);
+        source.open();
 
         assertThat(source.fingerprint()).isEqualTo(before);
         assertThat(source().fingerprint()).isEqualTo(before);
@@ -231,18 +198,19 @@ class GitHubDocumentationSourceTest {
                 .doesNotHaveDuplicates();
     }
 
-    private DocumentationSession open(GitHubDocumentationSource source) {
-        OpenResult result = source.open();
-        assertThat(result).isInstanceOf(OpenResult.Opened.class);
-        return ((OpenResult.Opened) result).session();
+    @Test
+    void changesItsFingerprintWithTheModesLabelOrFingerprint() {
+        DocumentationAnalysisProps.GitHub settings = settings(REPOSITORY, "main", "docs", List.of(".md"));
+        String base = source(settings, new RecordingMode("first", "")).fingerprint();
+
+        assertThat(List.of(new RecordingMode("second", ""), new RecordingMode("first", "prompt v2")))
+                .extracting(changed -> source(settings, changed).fingerprint())
+                .doesNotContain(base)
+                .doesNotHaveDuplicates();
     }
 
     private GitHubDocumentationSource source() {
-        return source(1_000);
-    }
-
-    private GitHubDocumentationSource source(int targetInputTokens) {
-        return source(settings(REPOSITORY, "main", "docs", List.of(".md")), targetInputTokens);
+        return source(settings(REPOSITORY, "main", "docs", List.of(".md")));
     }
 
     private GitHubDocumentationSource source(DocumentationAnalysisProps.GitHub settings) {
@@ -250,8 +218,17 @@ class GitHubDocumentationSourceTest {
     }
 
     private GitHubDocumentationSource source(DocumentationAnalysisProps.GitHub settings, int targetInputTokens) {
+        return source(settings, mode, targetInputTokens);
+    }
+
+    private GitHubDocumentationSource source(DocumentationAnalysisProps.GitHub settings, ContextMode contextMode) {
+        return source(settings, contextMode, 1_000);
+    }
+
+    private GitHubDocumentationSource source(
+            DocumentationAnalysisProps.GitHub settings, ContextMode contextMode, int targetInputTokens) {
         DocumentationCopy copy = new DocumentationCopy(gitHub, settings, Clock.fixed(FETCHED_AT, ZoneOffset.UTC));
-        return new GitHubDocumentationSource(copy, settings, targetInputTokens);
+        return new GitHubDocumentationSource(copy, settings, contextMode, targetInputTokens);
     }
 
     private DocumentationAnalysisProps.GitHub settings(
@@ -264,9 +241,7 @@ class GitHubDocumentationSourceTest {
                 temp.resolve("documentation-analysis").toString(),
                 Duration.ofHours(24),
                 DataSize.ofKilobytes(100),
-                100,
-                "whole",
-                2);
+                100);
     }
 
     private void headIs(String commit, TarGz archive) {
@@ -279,5 +254,49 @@ class GitHubDocumentationSourceTest {
                 throw new UncheckedIOException(e);
             }
         });
+    }
+
+    private static final class RecordingMode implements ContextMode {
+
+        record Opening(List<DocumentationPage> pages, String version, int targetInputTokens) {}
+
+        private final String label;
+        private final String fingerprint;
+        private final List<Opening> openings = new ArrayList<>();
+        private OpenResult answer = new OpenResult.Unavailable("no canned answer");
+
+        RecordingMode(String label, String fingerprint) {
+            this.label = label;
+            this.fingerprint = fingerprint;
+        }
+
+        void answer(OpenResult result) {
+            this.answer = result;
+        }
+
+        List<Opening> openings() {
+            return List.copyOf(openings);
+        }
+
+        Opening onlyOpening() {
+            assertThat(openings).hasSize(1);
+            return openings.getFirst();
+        }
+
+        @Override
+        public String label() {
+            return label;
+        }
+
+        @Override
+        public String fingerprint() {
+            return fingerprint;
+        }
+
+        @Override
+        public OpenResult open(List<DocumentationPage> pages, String version, int targetInputTokens) {
+            openings.add(new Opening(pages, version, targetInputTokens));
+            return answer;
+        }
     }
 }
