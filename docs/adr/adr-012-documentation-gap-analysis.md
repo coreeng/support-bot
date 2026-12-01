@@ -38,7 +38,7 @@ before the classifying one.
 | Option | Extra model calls | Cost per ticket | Main risk |
 |---|---|---|---|
 | The whole documentation | None | Fixed, highest | Does not fit large documentation |
-| Narrowing by product area | One | Fixed | Wrong area; needs documentation arranged in areas |
+| Narrowing by area | One | Fixed | Wrong area; needs documentation arranged in areas |
 | Narrowing by keyword search | None | Fixed | Misses a page worded differently from the question |
 | An agent with tools | Several, varies | Unpredictable | Cost; must work on every LLM provider |
 | Embedding retrieval | None, plus embedding calls | Fixed | Weak on exact names; a second model |
@@ -65,8 +65,8 @@ ways to supply the pages, with a setting.
 
 - **The whole documentation by default.** One model call is given every page and the thread, and
   classifies the ticket.
-- **Narrowing by product area, for documentation too large to send whole.** A first model call
-  reads the thread and an index of the documentation's pages, and chooses the product areas the
+- **Narrowing by area, for documentation too large to send whole.** A first model call reads the
+  thread and an index of the documentation's pages, and chooses the areas of the documentation the
   question belongs to. The classifying call is then given the pages of those areas only.
 - **Narrowing by keyword search, as a second way to narrow.** The bot ranks every page against the
   thread with BM25, a keyword-ranking method, and gives the classifying call the best-ranked pages
