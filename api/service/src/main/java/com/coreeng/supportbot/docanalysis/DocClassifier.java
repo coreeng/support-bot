@@ -103,6 +103,7 @@ public class DocClassifier {
     private final DocumentationAnalysisProps props;
     private final LlmProps llmProps;
     private final Clock clock;
+    private final DocAnalysisUsage usage;
 
     /**
      * @throws AnalysisPromptLoadException when a prompt the analysis sends is not in use, which no
@@ -207,7 +208,9 @@ public class DocClassifier {
                 .instructions(prompt);
         // The budget counted the thread, the prompt and the pages. The lists and tags around them may
         // take the call a little over the target, which is not a hard limit.
+        int estimatedTokens = TokenEstimator.estimate(input);
 
+        int pagesSent = pages.pages().size();
         ChatResponse response;
         try {
             response = model.chatModel().chat(request(input));
@@ -220,9 +223,11 @@ public class DocClassifier {
             return failed(ticketId, promptId, PROVIDER_REJECTED, true);
         } catch (RuntimeException e) {
             rethrowIfInterrupted(e);
+            usage.recordClassificationCall(source.mode(), pagesSent, estimatedTokens, null);
             log.warn("The classification call failed on ticket {}", ticketId, e);
             return new ClassificationOutcome.ProviderFailed(ticketId, promptId);
         }
+        usage.recordClassificationCall(source.mode(), pagesSent, estimatedTokens, response);
 
         Optional<ClassificationAnswer> parsed =
                 ClassificationAnswer.parse(response.aiMessage().text());

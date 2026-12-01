@@ -79,6 +79,7 @@ public class DocAnalysisRunService {
     private final LlmProps llmProps;
     private final Executor executor;
     private final Clock clock;
+    private final DocAnalysisUsage usage;
     private final Sleeper sleeper;
 
     private final AtomicReference<DocAnalysisRunState> state = new AtomicReference<>(DocAnalysisRunState.IDLE);
@@ -102,7 +103,8 @@ public class DocAnalysisRunService {
             DocumentationAnalysisProps props,
             LlmProps llmProps,
             @Qualifier("docAnalysisTaskExecutor") Executor executor,
-            Clock clock) {
+            Clock clock,
+            DocAnalysisUsage usage) {
         this(
                 asyncJobRepository,
                 repository,
@@ -113,6 +115,7 @@ public class DocAnalysisRunService {
                 llmProps,
                 executor,
                 clock,
+                usage,
                 Sleeper.THREAD);
     }
 
@@ -126,6 +129,7 @@ public class DocAnalysisRunService {
             LlmProps llmProps,
             Executor executor,
             Clock clock,
+            DocAnalysisUsage usage,
             Sleeper sleeper) {
         this.asyncJobRepository = asyncJobRepository;
         this.repository = repository;
@@ -136,6 +140,7 @@ public class DocAnalysisRunService {
         this.llmProps = llmProps;
         this.executor = executor;
         this.clock = clock;
+        this.usage = usage;
         this.sleeper = sleeper;
     }
 
@@ -305,12 +310,14 @@ public class DocAnalysisRunService {
             if (done > 0) {
                 sleeper.sleep(llmProps.requestDelay());
             }
+            usage.startTicket();
             ClassificationOutcome outcome;
             try {
                 outcome = classifyRetrying(session, ticket, retries);
             } finally {
                 session.ticketDone();
             }
+            usage.finishTicket(ticket.ticketId(), source.mode(), outcome);
             if (outcome instanceof ClassificationOutcome.ThreadFetchFailed) {
                 threadFetchFailures++;
                 threadsLeftUnfetched = true;

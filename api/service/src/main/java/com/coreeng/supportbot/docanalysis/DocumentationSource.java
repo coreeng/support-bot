@@ -27,6 +27,7 @@ public interface DocumentationSource {
      * How the source supplies documentation, as a short fixed label: for a source of pages, the value
      * of {@code documentation-analysis.context-mode} that selected its context mode. One of a small
      * set and never free text, so it can be shown and labelled with as it is.
+     * Metrics are labelled with it too.
      */
     String mode();
 }
