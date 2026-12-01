@@ -45,6 +45,7 @@ final class WholeContextMode implements ContextMode {
                         .sorted()
                         .toList(),
                 List.of(),
+                List.of(),
                 null);
         int tokens = whole.estimatedTokens();
         if (tokens > targetInputTokens - THREAD_AND_PROMPT_RESERVE) {
