@@ -30,24 +30,16 @@ final class GitHubDocumentationSource implements DocumentationSource {
             "The documentation holds no pages: no file under the configured path has a configured extension.";
 
     private final DocumentationCopy copy;
+    private final DocumentationAnalysisProps.GitHub settings;
     private final ContextMode mode;
     private final int maxInputTokens;
-    private final String fingerprint;
 
     GitHubDocumentationSource(
             DocumentationCopy copy, DocumentationAnalysisProps.GitHub settings, ContextMode mode, int maxInputTokens) {
         this.copy = copy;
+        this.settings = settings;
         this.mode = mode;
         this.maxInputTokens = maxInputTokens;
-        List<String> parts = new ArrayList<>(List.of(
-                DocumentationSourceType.GITHUB.configValue(),
-                mode.label(),
-                mode.fingerprint(),
-                settings.repository(),
-                settings.branch(),
-                settings.path()));
-        parts.addAll(settings.fileExtensions());
-        this.fingerprint = Fingerprint.of(parts);
     }
 
     @Override
@@ -77,7 +69,15 @@ final class GitHubDocumentationSource implements DocumentationSource {
 
     @Override
     public String fingerprint() {
-        return fingerprint;
+        List<String> parts = new ArrayList<>(List.of(
+                DocumentationSourceType.GITHUB.configValue(),
+                mode.label(),
+                mode.fingerprint(),
+                settings.repository(),
+                settings.branch(),
+                settings.path()));
+        parts.addAll(settings.fileExtensions());
+        return Fingerprint.of(parts);
     }
 
     private static List<DocumentationPage> readPages(Path directory) throws IOException {
