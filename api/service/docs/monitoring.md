@@ -10,6 +10,7 @@ The Support Bot exposes metrics in **Prometheus format** via Spring Boot Actuato
 - Track notification processing throughput and latency
 - Detect errors and failures in Slack API calls
 - Set up alerts for degraded performance or outages
+- Compare what documentation analysis spends on the LLM provider in each mode
 
 ## Metrics Endpoint
 
@@ -151,3 +152,41 @@ The bot caches the results of some API calls to reduce a load on Slack.
 
 - `cache`: Cache name
 - `result`: `hit` or `miss` (for `cache_gets_total`)
+
+---
+
+### 6. Documentation Analysis Metrics
+
+These metrics count what [documentation analysis](../../../docs/runbooks/documentation-analysis.md) spends on
+the LLM provider. They exist only when the feature is enabled.
+
+| Metric                                      | Type    | Description                                                        |
+|---------------------------------------------|---------|--------------------------------------------------------------------|
+| `supportbot_doc_analysis_tickets_total`     | Counter | Tickets whose analysis ended, with a result or a failed attempt    |
+| `supportbot_doc_analysis_model_calls_total` | Counter | Model calls made, each retried call and each failed call included  |
+| `supportbot_doc_analysis_tokens_total`      | Counter | Tokens the provider reported for those calls                       |
+
+**Labels:**
+
+| Label       | Values                                                                                      | Description                                              |
+|-------------|---------------------------------------------------------------------------------------------|----------------------------------------------------------|
+| `mode`      | `whole`, `routed`                                                                           | The context mode (`documentation-analysis.context-mode`) |
+| `outcome`   | `correct`, `missing`, `incorrect`, `not_applicable`, `failed`, `provider_error`             | (tickets only) How the ticket's analysis ended           |
+| `call`      | `routing`, `classification`                                                                 | (calls and tokens) Which model call                      |
+| `direction` | `input`, `output`                                                                           | (tokens only) Tokens sent or generated                   |
+
+`failed` is a failed attempt saved with its reason code; `provider_error` is a ticket whose model call
+failed on every retry.
+
+> **Note**: The bot reports tokens, not money. A call that fails, or a provider that returns no token
+> usage, counts as a call with no tokens, so with such a provider these metrics report calls only.
+
+Each ticket's analysis also logs one line at `INFO` with its totals, the provider's tokens summed over all
+of the ticket's calls:
+
+```
+Documentation analysis of ticket 42 ended: mode=routed outcome=correct pages_sent=12 estimated_tokens=48210 model_calls=2 input_tokens=51034 output_tokens=412
+```
+
+`pages_sent` and `estimated_tokens` describe the last classification call (`0` when none was made);
+`estimated_tokens` is the bot's own estimate of that call's input, for comparison with `input_tokens`.
