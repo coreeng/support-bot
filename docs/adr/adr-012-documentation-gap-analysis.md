@@ -43,7 +43,8 @@ before the classifying one.
 | An agent with tools | Several, varies | Unpredictable | Cost; must work on every LLM provider |
 | Embedding retrieval | None, plus embedding calls | Fixed | Weak on exact names; a second model |
 
-The first three are offered, as the Decision describes. The other two were rejected for now:
+All of the first three are built. Each installation of the bot chooses one of them with a
+setting, as the Decision describes. The other two were rejected for now:
 
 - **An agent with tools.** The model asks the bot to search and read the documentation, over
   several calls, until it has seen enough. It works at any size and reads only what it needs.
