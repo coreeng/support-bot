@@ -356,6 +356,7 @@ class DocAnalysisRunServiceTest {
                 FAILURE_RETRY_DELAY,
                 MAX_ATTEMPTS,
                 RUN_RETRY_DELAY,
+                "whole",
                 new DocumentationAnalysisProps.Source(
                         "github",
                         new DocumentationAnalysisProps.GitHub(
@@ -366,9 +367,7 @@ class DocAnalysisRunServiceTest {
                                 "/tmp/documentation-analysis",
                                 Duration.ofHours(24),
                                 DataSize.ofMegabytes(50),
-                                5000,
-                                "whole",
-                                2)));
+                                5000)));
     }
 
     static LlmProps llmProps() {
