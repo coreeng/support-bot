@@ -396,7 +396,9 @@ documentation-analysis:
   failure-retry-delay: ${DOCUMENTATION_ANALYSIS_FAILURE_RETRY_DELAY:24h} # Wait before a failed ticket is attempted again
   max-attempts: ${DOCUMENTATION_ANALYSIS_MAX_ATTEMPTS:3} # Failed attempts before a ticket waits for a prompt or setting change
   run-retry-delay: ${DOCUMENTATION_ANALYSIS_RUN_RETRY_DELAY:15m} # Wait before a run starts again after the provider stopped one
-  context-mode: ${DOCUMENTATION_ANALYSIS_CONTEXT_MODE:whole} # How pages are chosen for a ticket; whole: every page is sent with every ticket
+  context-mode: ${DOCUMENTATION_ANALYSIS_CONTEXT_MODE:whole} # How pages are chosen for a ticket; whole: every page with every ticket, when the documentation fits in max-input-tokens; routed: only the pages of the areas a model call picks, when it does not
+  routed: # Validated only when context-mode=routed
+    max-areas-per-ticket: 2 # Areas the model may pick for one ticket
   source:
     type: ${DOCUMENTATION_ANALYSIS_SOURCE_TYPE:github} # Which source supplies the documentation: github
     github: # Validated only when source.type=github; credentials come from pr-review-tracking.github
@@ -732,8 +734,9 @@ permission, timeouts, rate limits, run states and failure codes are in the
   be read as its type at all (`max-input-tokens: abc`, or `DOCUMENTATION_ANALYSIS_ENABLED` set to
   an empty string) still fails startup. When `enabled` is `true`, startup fails with a message
   naming the setting if a number or duration is not positive, `source.type` names no known source,
-  `context-mode` names no known context mode, or the selected source lacks a setting it needs.
-  This holds whether or not an LLM provider is set.
+  `context-mode` names no known context mode, or the selected source or context mode lacks a
+  setting it needs. A context mode's own settings sit under its name, such as `routed`, and are
+  checked only when it is selected. This holds whether or not an LLM provider is set.
 - **Units.** Give durations and sizes with a unit (`24h`, `15m`, `50MB`); the Helm chart's schema
   refuses a bare number.
 - **Documentation source.** One source supplies the documentation, chosen by `source.type`. Each
@@ -747,13 +750,35 @@ permission, timeouts, rate limits, run states and failure codes are in the
 
 ### Context mode
 
-`context-mode` sets how pages are chosen for a ticket, whatever the source. Its only value, and the
-default, is `whole`: every page is sent with every ticket, in the order the source gives them, so
-the documentation as a whole has to fit in `max-input-tokens` with room left for the thread and the
-prompt. When it does not, the analysis reports the source as unavailable and classifies no ticket.
-A ticket whose thread takes the total over the limit fails with `context_too_large`. Any other
-value fails startup when the feature is enabled. Changing `context-mode` makes earlier results
-stale, so their tickets are classified again.
+`context-mode` sets how pages are chosen for a ticket, whatever the source. Any value other than
+`whole` or `routed` fails startup when the feature is enabled. Changing `context-mode` makes earlier
+results stale, so their tickets are classified again.
+
+- **`whole`**, the default: every page is sent with every ticket, in the order the source gives
+  them, with no extra model call. Use it when the documentation fits in `max-input-tokens` with
+  room left for the thread and the prompt. When it does not, the analysis reports the source as
+  unavailable and classifies no ticket; switch to `routed`. A ticket whose thread takes the total
+  over the limit fails with `context_too_large`.
+- **`routed`**: for documentation too large to send whole. Each ticket first gets a routing call to
+  the model, given an index of the pages and the thread. It states the question, tags it, decides
+  whether it is a documentation question at all, and picks up to `routed.max-areas-per-ticket`
+  (default `2`) areas, most likely first. Only the pages of those areas and the pages that belong
+  to no area are sent to the classification. A ticket that is not a documentation question, or
+  that no area covers, is saved as `not_applicable` or `missing` without the classification call.
+  The routing prompt is stored in `analysis_prompt` with the type `documentation_routing`;
+  changing it or `routed.max-areas-per-ticket` makes earlier results stale.
+
+With `routed` the documentation has to be arranged in areas. Each source decides how its pages are
+grouped into areas, as its section below describes. Then:
+
+- the source is unavailable when no page belongs to an area, or when the pages that belong to no
+  area are alone over `max-input-tokens`, since they are sent with every ticket;
+- an area that, with those pages, is over `max-input-tokens` is logged as a warning when a run
+  starts, since its tickets will fail with `area_too_large`;
+- the index lists each page of an area by its path, with the `title` and `description` of its YAML
+  frontmatter. A page without frontmatter, or without a `title` in it, is listed by its first
+  Markdown heading. Frontmatter that is not valid YAML is ignored for that page, and a warning
+  gives the count.
 
 ### GitHub source
 
@@ -762,10 +787,12 @@ Reads the documentation from one GitHub repository. It needs `repository` (`owne
 `..`; leave it empty or set it to `.` for documentation at the root. Each of `file-extensions`
 starts with `.`. `copy-location` is where the bot keeps its copy: an absolute path other than `/`.
 
-Each file is a page, and the source gives its pages in path order. A page's product area is the
-directory directly under `path` that holds it; pages directly in `path` have none, and the
-documentation need not be arranged in areas. A file whose path holds a quote, an angle bracket or a
-control character is left out, and a warning gives the count.
+Each file is a page, and the source gives its pages in path order. A page's area is the directory
+directly under `path` that holds it; pages directly in `path` belong to no area. With
+`context-mode: whole` the documentation need not be arranged in areas. With `routed` it must be:
+put the pages in directories under `path`, one for each area, and keep few pages directly in
+`path`, since those are sent with every ticket. A file whose path holds a quote, an angle bracket
+or a control character is left out, and a warning gives the count.
 
 GitHub credentials are read from `pr-review-tracking.github`
 (see [PR review tracking](#pr-review-tracking)), whether or not PR tracking is enabled. When the
@@ -786,7 +813,7 @@ Set these on the **API**:
 | `DOCUMENTATION_ANALYSIS_FAILURE_RETRY_DELAY` | Wait before a failed ticket is attempted again. Default `24h`. |
 | `DOCUMENTATION_ANALYSIS_MAX_ATTEMPTS` | Failed attempts before a ticket waits for a prompt or setting change. Default `3`. |
 | `DOCUMENTATION_ANALYSIS_RUN_RETRY_DELAY` | Wait before a run starts again after the LLM provider stopped one. Default `15m`. |
-| `DOCUMENTATION_ANALYSIS_CONTEXT_MODE` | How pages are chosen for a ticket. Default `whole`, the only value: every page with every ticket, so the documentation has to fit in `max-input-tokens`. |
+| `DOCUMENTATION_ANALYSIS_CONTEXT_MODE` | How pages are chosen for a ticket. Default `whole`: every page with every ticket, for documentation that fits in `max-input-tokens`. `routed`: only the pages of the areas a routing call picks for each ticket, for documentation that does not. |
 | `DOCUMENTATION_ANALYSIS_SOURCE_TYPE` | The documentation source. Default `github`, the only one. |
 | `DOCUMENTATION_ANALYSIS_SOURCE_GITHUB_REPOSITORY` | The documentation repository, `owner/name`. Required with the GitHub source. |
 | `DOCUMENTATION_ANALYSIS_SOURCE_GITHUB_BRANCH` | The branch to read. Default `main`. |
