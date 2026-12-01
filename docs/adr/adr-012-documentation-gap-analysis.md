@@ -21,9 +21,8 @@ ticket one of four classifications:
 To make the comparison, a model has to be shown the documentation that matters for a ticket. How
 it gets that documentation is the main decision, and two things shape it:
 
-- **Documentation varies in size.** Some fits in one prompt. A large repository used to size this
-  feature does not: it has about 480 pages, roughly 550–650k tokens, in about 20 product areas. A
-  product area is a top-level section of the documentation.
+- **Documentation varies in size.** Some fits in one prompt. A large repository does not, so
+  other ways of supplying it have to be considered.
 - **Where the documentation comes from is expected to change.** A GitHub repository is the first
   source. A later one may be an MCP server that searches rather than a set of files.
 
@@ -77,7 +76,8 @@ ways to supply the pages, with a setting.
   classifies the ticket.
 - **Narrowing by product area, for documentation too large to send whole.** A first model call
   reads the thread and an index of the documentation's pages, and chooses the product areas the
-  question belongs to. The classifying call is then given the pages of those areas only.
+  question belongs to. A product area is a top-level section of the documentation. The classifying
+  call is then given the pages of those areas only.
 - **Narrowing by keyword search, as a second way to narrow.** The bot ranks every page against the
   thread with BM25, a keyword-ranking method, and gives the classifying call the best-ranked pages
   that fit in one prompt. No model call chooses the pages. The ranking is worked out in memory,
