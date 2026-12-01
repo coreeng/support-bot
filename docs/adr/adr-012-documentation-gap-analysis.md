@@ -62,7 +62,8 @@ setting, as the Decision describes. The other two were rejected for now:
 
 Classify each ticket against whole pages of the documentation: all of it when it fits in one
 prompt, and the pages the ticket is about when it does not. An installation chooses one of three
-ways to supply the pages, with a setting.
+ways to supply the pages, with a setting. Each way is a context mode. A context mode works on the
+pages of any source that holds pages, so it is not tied to GitHub.
 
 - **The whole documentation by default.** One model call is given every page and the thread, and
   classifies the ticket.
