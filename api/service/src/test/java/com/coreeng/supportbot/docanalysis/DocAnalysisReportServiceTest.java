@@ -13,6 +13,7 @@ import com.coreeng.supportbot.config.SlackTicketsProps;
 import com.coreeng.supportbot.docanalysis.DocAnalysisReport.RunStatus;
 import com.coreeng.supportbot.docanalysis.DocAnalysisRunState.StopReason;
 import com.coreeng.supportbot.ticket.TicketId;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -58,6 +59,7 @@ class DocAnalysisReportServiceTest {
                 DocAnalysisRunServiceTest.llmProps(),
                 Runnable::run,
                 clock,
+                new DocAnalysisUsage(new SimpleMeterRegistry()),
                 duration -> {});
         reports = new DocAnalysisReportService(runService, classifier, repository, source, channels);
     }

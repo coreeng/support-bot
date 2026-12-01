@@ -16,6 +16,7 @@ import com.coreeng.supportbot.analysis.AnalysisService;
 import com.coreeng.supportbot.analysis.llm.StubChatModel;
 import com.coreeng.supportbot.docanalysis.ContextAnswer;
 import com.coreeng.supportbot.docanalysis.DistilledQuestion;
+import com.coreeng.supportbot.docanalysis.DocAnalysisUsage;
 import com.coreeng.supportbot.docanalysis.DocumentationPage;
 import com.coreeng.supportbot.docanalysis.DocumentationSession;
 import com.coreeng.supportbot.docanalysis.OpenResult;
@@ -30,6 +31,9 @@ import dev.langchain4j.model.chat.request.ChatRequest;
 import dev.langchain4j.model.chat.request.ResponseFormat;
 import dev.langchain4j.model.chat.request.json.JsonObjectSchema;
 import dev.langchain4j.model.chat.response.ChatResponse;
+import dev.langchain4j.model.output.TokenUsage;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -65,6 +69,7 @@ class RoutedContextModeTest {
 
     private final AnalysisService analysisService = mock(AnalysisService.class);
     private FakeChatModel model = new FakeChatModel();
+    private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
     private final Logger modeLogger = (Logger) LoggerFactory.getLogger(RoutedContextMode.class);
     private final ListAppender<ILoggingEvent> logged = new ListAppender<>();
 
@@ -333,6 +338,47 @@ class RoutedContextModeTest {
         assertThat(answer).isEqualTo(ContextAnswer.Failed.providerError());
     }
 
+    @Test
+    void countsTheRoutingCallUnderTheRoutedModeWithTheTokensReported() {
+        model.answer(routing(true, "billing"));
+        model.tokenUsage = new TokenUsage(300, 20);
+
+        open(AREAS, LIMIT).findContext("[tenant] how do I pay?", 1_000);
+
+        assertThat(counted("supportbot_doc_analysis_model_calls_total", "mode", "routed", "call", "routing"))
+                .isEqualTo(1);
+        assertThat(counted(
+                        "supportbot_doc_analysis_tokens_total",
+                        "mode",
+                        "routed",
+                        "call",
+                        "routing",
+                        "direction",
+                        "input"))
+                .isEqualTo(300);
+        assertThat(counted(
+                        "supportbot_doc_analysis_tokens_total",
+                        "mode",
+                        "routed",
+                        "call",
+                        "routing",
+                        "direction",
+                        "output"))
+                .isEqualTo(20);
+    }
+
+    @Test
+    void countsAFailedRoutingCallWithNoTokens() {
+        model.fail(new RateLimitException("slow down"));
+
+        open(AREAS, LIMIT).findContext("[tenant] how do I pay?", 1_000);
+
+        assertThat(counted("supportbot_doc_analysis_model_calls_total", "mode", "routed", "call", "routing"))
+                .isEqualTo(1);
+        assertThat(meterRegistry.find("supportbot_doc_analysis_tokens_total").counters())
+                .isEmpty();
+    }
+
     @ParameterizedTest
     @ValueSource(
             strings = {
@@ -426,7 +472,8 @@ class RoutedContextModeTest {
 
     @Test
     void canBeRunLocallyOnTheStubModel() {
-        RoutedContextMode mode = new RoutedContextMode(new StubChatModel(), analysisService, props(2));
+        RoutedContextMode mode = new RoutedContextMode(
+                new StubChatModel(), analysisService, new DocAnalysisUsage(meterRegistry), props(2));
         OpenResult opened = mode.open(ONLY_AREAS, "v1", LIMIT);
         assertThat(opened).isInstanceOf(OpenResult.Opened.class);
         DocumentationSession session = ((OpenResult.Opened) opened).session();
@@ -505,7 +552,13 @@ class RoutedContextModeTest {
     }
 
     private RoutedContextMode mode(int maxAreasPerTicket) {
-        return new RoutedContextMode(model, analysisService, props(maxAreasPerTicket));
+        return new RoutedContextMode(
+                model, analysisService, new DocAnalysisUsage(meterRegistry), props(maxAreasPerTicket));
+    }
+
+    private double counted(String name, String... tags) {
+        Counter counter = meterRegistry.find(name).tags(tags).counter();
+        return counter == null ? 0 : counter.count();
     }
 
     private static RoutedContextModeProps props(int maxAreasPerTicket) {
@@ -537,6 +590,7 @@ class RoutedContextModeTest {
         private final List<ChatRequest> requests = new ArrayList<>();
         private String answer = "";
         private @Nullable RuntimeException failure;
+        private @Nullable TokenUsage tokenUsage;
 
         FakeChatModel(Capability... capabilities) {
             this.capabilities = Set.of(capabilities);
@@ -560,7 +614,10 @@ class RoutedContextModeTest {
             if (failure != null) {
                 throw failure;
             }
-            return ChatResponse.builder().aiMessage(AiMessage.from(answer)).build();
+            return ChatResponse.builder()
+                    .aiMessage(AiMessage.from(answer))
+                    .tokenUsage(tokenUsage)
+                    .build();
         }
 
         @Override
