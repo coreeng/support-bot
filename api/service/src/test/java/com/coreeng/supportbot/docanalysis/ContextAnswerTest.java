@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class ContextAnswerTest {
@@ -22,6 +23,7 @@ class ContextAnswerTest {
                         page("network/b.md", "network", "b")),
                 List.of("network", "deploy"),
                 List.of("storage"),
+                List.of(),
                 null);
 
         assertThat(answer.areasSupplied()).containsExactly("network", "deploy");
@@ -33,6 +35,7 @@ class ContextAnswerTest {
                 List.of(page("index.md", null, "root"), page("deploy/a.md", "deploy", "a")),
                 List.of("deploy"),
                 List.of(),
+                List.of(),
                 null);
 
         assertThat(answer.pages()).hasSize(2);
@@ -41,7 +44,11 @@ class ContextAnswerTest {
     @Test
     void rejectsASuppliedAreaWithoutPages() {
         assertThatThrownBy(() -> new ContextAnswer.Pages(
-                        List.of(page("deploy/a.md", "deploy", "a")), List.of("deploy", "network"), List.of(), null))
+                        List.of(page("deploy/a.md", "deploy", "a")),
+                        List.of("deploy", "network"),
+                        List.of(),
+                        List.of(),
+                        null))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("areasSupplied");
     }
@@ -52,6 +59,7 @@ class ContextAnswerTest {
                         List.of(page("deploy/a.md", "deploy", "a"), page("network/b.md", "network", "b")),
                         List.of("deploy"),
                         List.of(),
+                        List.of(),
                         null))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("areasSupplied");
@@ -60,7 +68,11 @@ class ContextAnswerTest {
     @Test
     void rejectsAnAreaSuppliedTwice() {
         assertThatThrownBy(() -> new ContextAnswer.Pages(
-                        List.of(page("deploy/a.md", "deploy", "a")), List.of("deploy", "deploy"), List.of(), null))
+                        List.of(page("deploy/a.md", "deploy", "a")),
+                        List.of("deploy", "deploy"),
+                        List.of(),
+                        List.of(),
+                        null))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("repeat");
     }
@@ -68,9 +80,40 @@ class ContextAnswerTest {
     @Test
     void rejectsAnAreaThatIsBothSuppliedAndNotSupplied() {
         assertThatThrownBy(() -> new ContextAnswer.Pages(
-                        List.of(page("deploy/a.md", "deploy", "a")), List.of("deploy"), List.of("deploy"), null))
+                        List.of(page("deploy/a.md", "deploy", "a")),
+                        List.of("deploy"),
+                        List.of("deploy"),
+                        List.of(),
+                        null))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("both");
+    }
+
+    @Test
+    void keepsTheOrderTheModeChoseTheAreasIn() {
+        ContextAnswer.Pages answer = new ContextAnswer.Pages(
+                List.of(page("deploy/a.md", "deploy", "a"), page("network/b.md", "network", "b")),
+                List.of("deploy", "network"),
+                List.of(),
+                List.of("network", "deploy"),
+                null);
+
+        assertThat(answer.areasChosen()).containsExactly("network", "deploy");
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            value = {"' ' | blank", "deploy,deploy | repeat", "network | not supplied"})
+    void rejectsAChosenAreaThatIsBlankRepeatedOrNotSupplied(String chosen, String message) {
+        assertThatThrownBy(() -> new ContextAnswer.Pages(
+                        List.of(page("deploy/a.md", "deploy", "a")),
+                        List.of("deploy"),
+                        List.of("network"),
+                        List.of(chosen.split(",")),
+                        null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining(message);
     }
 
     @Test
@@ -84,7 +127,7 @@ class ContextAnswerTest {
 
     @Test
     void rejectsPagesWithoutAPage() {
-        assertThatThrownBy(() -> new ContextAnswer.Pages(List.of(), List.of(), List.of(), null))
+        assertThatThrownBy(() -> new ContextAnswer.Pages(List.of(), List.of(), List.of(), List.of(), null))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("NothingCovers");
     }
@@ -99,7 +142,7 @@ class ContextAnswerTest {
     @Test
     void copiesItsLists() {
         List<DocumentationPage> pages = new ArrayList<>(List.of(page("a.md", null, "a")));
-        ContextAnswer.Pages answer = new ContextAnswer.Pages(pages, List.of(), List.of(), null);
+        ContextAnswer.Pages answer = new ContextAnswer.Pages(pages, List.of(), List.of(), List.of(), null);
 
         pages.add(page("b.md", null, "b"));
 
