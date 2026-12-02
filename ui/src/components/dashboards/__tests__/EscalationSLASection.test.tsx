@@ -41,10 +41,6 @@ jest.mock("../../ui/single-select-filter", () => ({
   ),
 }));
 
-jest.mock("../EscalationLifecycle", () => ({
-  EscalationLifecycle: ({ data }: { data: unknown[] | undefined }) => <div data-testid="lifecycle">Stages: {data?.length ?? 0}</div>,
-}));
-
 jest.mock("../RefreshButton", () => ({
   RefreshButton: ({ onRefresh, isRefreshing }: { onRefresh: () => void; isRefreshing: boolean }) => (
     <button data-testid="refresh-button" onClick={onRefresh} disabled={isRefreshing}>
@@ -140,7 +136,7 @@ describe("EscalationSLASection", () => {
     expect(screen.getByText("Rates: 25,50,gap")).toBeInTheDocument();
   });
 
-  it("leads with the escalated vs not-escalated resolution comparison", () => {
+  it("shows the escalated vs not-escalated resolution comparison", () => {
     renderSection();
 
     expect(screen.getByText("Resolution: Escalated vs Not Escalated")).toBeInTheDocument();
@@ -163,44 +159,33 @@ describe("EscalationSLASection", () => {
     expect(screen.getByText("Escalations by Receiving Team")).toBeInTheDocument();
 
     const teamARow = screen.getByText("Team A").closest("tr") as HTMLElement;
-    expect(within(teamARow).getByText("1.5h")).toBeInTheDocument();
-    expect(within(teamARow).getByText("2.5h")).toBeInTheDocument();
+    expect(within(teamARow).getByText(/1\.5h/)).toBeInTheDocument();
+    expect(within(teamARow).getByText(/2\.5h/)).toBeInTheDocument();
 
     const teamBRow = screen.getByText("team-b").closest("tr") as HTMLElement;
-    expect(within(teamBRow).getAllByText("—")).toHaveLength(5);
+    expect(within(teamBRow).getAllByText("—")).toHaveLength(3);
   });
 
-  it("adds ack columns per receiving team", () => {
+  it("shows the acknowledged share and ack time per receiving team", () => {
     renderSection();
 
     const teamARow = screen.getByText("Team A").closest("tr") as HTMLElement;
-    expect(within(teamARow).getByText("20m")).toBeInTheDocument();
-    expect(within(teamARow).getByText("45m")).toBeInTheDocument();
     expect(within(teamARow).getByText("50.0%")).toBeInTheDocument();
-    expect(screen.getByText(/The ack columns cover manual escalations only/)).toBeInTheDocument();
+    expect(within(teamARow).getByText(/20m/)).toBeInTheDocument();
+    expect(within(teamARow).getByText(/45m/)).toBeInTheDocument();
+    expect(screen.getByText(/Acknowledgement covers manual escalations only/)).toBeInTheDocument();
   });
 
-  it("shows time to acknowledge, the acknowledged share and the lifecycle", () => {
+  it("leads with the escalation journey, from the rate to acknowledged-to-resolved", () => {
     renderSection();
 
-    expect(screen.getByText("Time to Acknowledge")).toBeInTheDocument();
-    expect(screen.getByText("15m")).toBeInTheDocument();
-    expect(screen.getByText("1.3h")).toBeInTheDocument();
-    expect(screen.getByText("75.0%")).toBeInTheDocument();
-    expect(
-      screen.getByText("3 of 4 manual escalations opened in this range were acknowledged by the escalated team, 1 resolved without an ack")
-    ).toBeInTheDocument();
-    expect(screen.getByTestId("lifecycle")).toHaveTextContent("Stages: 3");
-  });
-
-  it("shows dashes for ack time when nothing is acknowledged", () => {
-    renderSection({ escalationAckPercentiles: { acknowledged: 0, total: 1, resolvedWithoutAck: 0, p50: 0, p90: 0 } });
-
-    const card = screen.getByText("Time to Acknowledge").closest("div.bg-card") as HTMLElement;
-    expect(within(card).getAllByText("—")).toHaveLength(2);
-    expect(
-      screen.getByText("0 of 1 manual escalation opened in this range were acknowledged by the escalated team, 0 resolved without an ack")
-    ).toBeInTheDocument();
+    const tile = (label: string) => screen.getByText(label, { selector: "p" }).closest("div.bg-card") as HTMLElement;
+    expect(within(tile("Escalation rate")).getByText("40.0%")).toBeInTheDocument();
+    expect(within(tile("Time to escalate")).getByText("30m")).toBeInTheDocument();
+    expect(within(tile("Time to escalate")).getByText("P90 54m")).toBeInTheDocument();
+    expect(within(tile("Time to acknowledge")).getByText("15m")).toBeInTheDocument();
+    expect(within(tile("Time to acknowledge")).getByText("P90 1.3h")).toBeInTheDocument();
+    expect(within(tile("Acknowledged to resolved")).getByText("3.0h")).toBeInTheDocument();
   });
 
   it("ranks topics in the order the API returns them, labelled from the registry", () => {
@@ -237,13 +222,9 @@ describe("EscalationSLASection", () => {
     expect(screen.getByText("0 of 0 tickets opened in this range were escalated, manually or automatically")).toBeInTheDocument();
   });
 
-  it("shows time before escalating and the rate by requesting team", () => {
+  it("shows the rate by requesting team", () => {
     renderSection();
 
-    expect(screen.getByText("Time Before Escalating")).toBeInTheDocument();
-    expect(screen.getByText("From a ticket opening to its first manual escalation")).toBeInTheDocument();
-    expect(screen.getByText("30m")).toBeInTheDocument();
-    expect(screen.getByText("54m")).toBeInTheDocument();
     const tenantRow = screen.getByText("Tenant Team A").closest("tr") as HTMLElement;
     expect(within(tenantRow).getByText("25.0%")).toBeInTheDocument();
   });

@@ -12,14 +12,31 @@ import type {
   TeamEscalationRate,
   TimeBeforeEscalation,
 } from "@/lib/types/dashboard";
-import { formatDuration, formatOptionalDuration, formatPercent, formatTicketCount } from "@/lib/utils";
-import { EscalationLifecycle } from "./EscalationLifecycle";
+import { formatDuration, formatOptionalDuration, formatPercent } from "@/lib/utils";
+import { EscalationJourney } from "./EscalationJourney";
 import { EscalationRateByTeam } from "./EscalationRateByTeam";
-import { MetricCard } from "./MetricCard";
-import { PercentileCard } from "./PercentileCard";
 import { RefreshButton } from "./RefreshButton";
 import { ResolutionComparison } from "./ResolutionComparison";
 import { TimeSeriesChart } from "./TimeSeriesChart";
+
+/** A table cell's duration: P50, with P90 underneath. */
+function MedianWithin({ p50, p90 }: { p50: number | null; p90: number | null }) {
+  if (p50 == null) {
+    return <span className="font-mono text-sm tabular-nums">—</span>;
+  }
+  return (
+    <div className="font-mono text-sm tabular-nums">
+      <div>
+        <span className="text-muted-foreground">P50</span> {formatDuration(p50)}
+      </div>
+      {p90 != null && (
+        <div>
+          <span className="text-muted-foreground">P90</span> {formatDuration(p90)}
+        </div>
+      )}
+    </div>
+  );
+}
 
 interface EscalationSLASectionProps {
   escalationRate: EscalationRate | undefined;
@@ -53,14 +70,6 @@ export function EscalationSLASection({
 }: EscalationSLASectionProps) {
   const { data: escalationTeams } = useEscalationTeams();
   const { data: registry } = useRegistry();
-
-  const escalationCount = timeBeforeEscalation?.escalations ?? 0;
-  const waitValue = (seconds: number | undefined) => (escalationCount > 0 && seconds != null ? formatDuration(seconds) : "—");
-
-  const acknowledgedCount = escalationAckPercentiles?.acknowledged ?? 0;
-  const manualCount = escalationAckPercentiles?.total ?? 0;
-  const resolvedWithoutAckCount = escalationAckPercentiles?.resolvedWithoutAck ?? 0;
-  const ackValue = (seconds: number | undefined) => (acknowledgedCount > 0 && seconds != null ? formatDuration(seconds) : "—");
 
   const teamLabel = (code: string) => escalationTeams?.find((t) => t.name === code)?.label || code;
   const knownTeamOptions = (escalationTeams ?? []).map((t) => ({ value: t.name, label: t.label || t.name }));
@@ -104,47 +113,19 @@ export function EscalationSLASection({
         </div>
       </div>
 
-      <div className="mb-6 grid grid-cols-1 gap-6 lg:grid-cols-3">
-        <div className="lg:col-span-2">
-          <ResolutionComparison data={resolutionEscalatedVsNot} />
-        </div>
-        <div className="flex flex-col gap-6">
-          <MetricCard
-            title="Escalation Rate"
-            value={totalTickets > 0 ? formatPercent(totalEscalated / totalTickets) : "—"}
-            description={`${totalEscalated} of ${formatTicketCount(totalTickets)} opened in this range ${totalEscalated === 1 ? "was" : "were"} ${escalatedWording}${escalationTeam ? "" : ", manually or automatically"}`}
-            colorScheme="orange"
-          />
-          <PercentileCard
-            title="Time Before Escalating"
-            description="From a ticket opening to its first manual escalation"
-            p50={waitValue(timeBeforeEscalation?.p50)}
-            p90={waitValue(timeBeforeEscalation?.p90)}
-          />
-        </div>
-      </div>
-
-      <div className="mb-6 grid grid-cols-1 gap-6 lg:grid-cols-3">
-        <div className="lg:col-span-2">
-          <EscalationLifecycle data={escalationLifecycle} />
-        </div>
-        <div className="flex flex-col gap-6">
-          <PercentileCard
-            title="Time to Acknowledge"
-            description="From a manual escalation to the escalated team's first reply or reaction"
-            p50={ackValue(escalationAckPercentiles?.p50)}
-            p90={ackValue(escalationAckPercentiles?.p90)}
-          />
-          <MetricCard
-            title="Acknowledged"
-            value={manualCount > 0 ? formatPercent(acknowledgedCount / manualCount) : "—"}
-            description={`${acknowledgedCount} of ${manualCount} manual ${manualCount === 1 ? "escalation" : "escalations"} opened in this range ${acknowledgedCount === 1 ? "was" : "were"} acknowledged by the escalated team, ${resolvedWithoutAckCount} resolved without an ack`}
-            colorScheme="blue"
-          />
-        </div>
-      </div>
-
       <div className="mb-6">
+        <EscalationJourney
+          tickets={totalTickets}
+          escalatedTickets={totalEscalated}
+          escalatedWording={escalatedWording}
+          allTeams={!escalationTeam}
+          timeBeforeEscalation={timeBeforeEscalation}
+          ackPercentiles={escalationAckPercentiles}
+          lifecycle={escalationLifecycle}
+        />
+      </div>
+
+      <div className="mb-6 grid grid-cols-1 gap-6 xl:grid-cols-2">
         <TimeSeriesChart
           title={`Escalation Rate Over Time (${escalationRate?.granularity === "WEEK" ? "weekly" : "daily"})`}
           data={rateChartData}
@@ -157,15 +138,14 @@ export function EscalationSLASection({
             name,
           ]}
         />
+        <ResolutionComparison data={resolutionEscalatedVsNot} />
       </div>
 
-      <div className="mb-6 grid grid-cols-1 gap-6 xl:grid-cols-2">
-        <EscalationRateByTeam data={escalationRateByTeam} />
-
+      <div className="mb-6">
         <div className="bg-card rounded-xl border p-6">
           <h2 className="text-foreground text-base font-semibold">Escalations by Receiving Team</h2>
           <p className="text-muted-foreground mb-4 text-sm">
-            Escalations opened in this range, by the team they were escalated to. The ack columns cover manual escalations only.
+            Escalations opened in this range, by the team they were escalated to. Acknowledgement covers manual escalations only.
           </p>
           <div className="overflow-hidden rounded-lg border">
             <Table>
@@ -174,11 +154,9 @@ export function EscalationSLASection({
                   <TableHead>Team</TableHead>
                   <TableHead className="text-right">Escalations</TableHead>
                   <TableHead className="text-right">Open</TableHead>
-                  <TableHead className="text-right">Resolution P50</TableHead>
-                  <TableHead className="text-right">Resolution P90</TableHead>
-                  <TableHead className="text-right">Ack P50</TableHead>
-                  <TableHead className="text-right">Ack P90</TableHead>
                   <TableHead className="text-right">Acknowledged</TableHead>
+                  <TableHead className="text-right">Time to acknowledge</TableHead>
+                  <TableHead className="text-right">Resolution time</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -189,21 +167,19 @@ export function EscalationSLASection({
                       <TableCell className="text-right font-mono text-sm tabular-nums">{row.escalations}</TableCell>
                       <TableCell className="text-right font-mono text-sm tabular-nums">{row.open}</TableCell>
                       <TableCell className="text-right font-mono text-sm tabular-nums">
-                        {formatOptionalDuration(row.resolutionP50)}
-                      </TableCell>
-                      <TableCell className="text-right font-mono text-sm tabular-nums">
-                        {formatOptionalDuration(row.resolutionP90)}
-                      </TableCell>
-                      <TableCell className="text-right font-mono text-sm tabular-nums">{formatOptionalDuration(row.ackP50)}</TableCell>
-                      <TableCell className="text-right font-mono text-sm tabular-nums">{formatOptionalDuration(row.ackP90)}</TableCell>
-                      <TableCell className="text-right font-mono text-sm tabular-nums">
                         {row.acknowledgedPct == null ? "—" : formatPercent(row.acknowledgedPct)}
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <MedianWithin p50={row.ackP50} p90={row.ackP90} />
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <MedianWithin p50={row.resolutionP50} p90={row.resolutionP90} />
                       </TableCell>
                     </TableRow>
                   ))
                 ) : (
                   <TableRow>
-                    <TableCell colSpan={8} className="text-muted-foreground p-16 text-center text-sm">
+                    <TableCell colSpan={6} className="text-muted-foreground p-16 text-center text-sm">
                       No escalations in this range
                     </TableCell>
                   </TableRow>
@@ -214,7 +190,9 @@ export function EscalationSLASection({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-6">
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+        <EscalationRateByTeam data={escalationRateByTeam} />
+
         <div className="bg-card rounded-xl border p-6">
           <h2 className="text-foreground text-base font-semibold">Most-Escalated Topics</h2>
           <p className="text-muted-foreground mb-4 text-sm">

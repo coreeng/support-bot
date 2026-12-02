@@ -40,11 +40,10 @@ Record the escalated team's first response to each manual escalation, then show 
 All of these cover manual escalations opened in the selected window, measured in business time as the other
 escalation panels are.
 
-- **Ack time:** P50 and P90 from escalation to acknowledgement, with the share acknowledged.
-- **Lifecycle:** P50 and P90 for each stage, namely ticket opened to escalated, escalated to acknowledged, and
-  acknowledged to resolved. Each stage uses only the escalations where both of its ends exist, so the stages are not
-  meant to add up.
-- **Escalations by Receiving Team** gains ack P50, ack P90 and the share acknowledged per team.
+- **Escalation journey:** a row of tiles read left to right: escalation rate, time to escalate, time to acknowledge
+  (with the share acknowledged), and acknowledged to resolved. Each time shows P50, with P90 underneath. Each step
+  uses only the escalations where both of its ends exist, so the steps are not meant to add up.
+- **Escalations by Receiving Team** gains the share acknowledged and the time to acknowledge (P50 and P90) per team.
 
 ### Receiving-team filter
 
