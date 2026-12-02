@@ -5,8 +5,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { getDateRangeFromFilter, PRESET_DAYS } from "@/lib/dateRange";
 import {
+  useEscalationAckPercentiles,
+  useEscalationLifecycle,
   useEscalationRate,
   useEscalationRateByTeam,
+  useEscalationTeams,
   useEscalationTeamScorecard,
   useEscalationTopics,
   useFirstResponseDurationDistribution,
@@ -49,7 +52,7 @@ export default function DashboardsPage() {
   // Persist active section, date filter mode, and custom date range in the URL.
   // Validators guard against invalid URL values and auto-correct the URL.
   const [params, setParams] = useUrlParams(
-    { section: "response", dateFilter: "lastWeek", dateFrom: "", dateTo: "" },
+    { section: "response", dateFilter: "lastWeek", dateFrom: "", dateTo: "", escalationTeam: "" },
     {
       section: enumValidator(["response", "resolution", "escalation", "weekly"] as const, "response"),
       dateFilter: enumValidator(["lastWeek", "last2Weeks", "lastMonth", "lastYear", "custom"] as const, "lastWeek"),
@@ -146,37 +149,59 @@ export default function DashboardsPage() {
   } = useIncomingVsResolvedRate(activeSection === "resolution" && isDateRangeValid, dateRange.from, dateRange.to, { granularity: "AUTO" });
 
   const isEscalationActive = activeSection === "escalation" && isDateRangeValid;
+
+  // The receiving team the Escalation section is narrowed to; a code that isn't a configured team is dropped.
+  const { data: escalationTeams } = useEscalationTeams(activeSection === "escalation");
+  const isKnownEscalationTeam = !escalationTeams || escalationTeams.some((t) => t.name === params.escalationTeam);
+  const escalationTeam = params.escalationTeam && isKnownEscalationTeam ? params.escalationTeam : undefined;
+  useEffect(() => {
+    if (params.escalationTeam && !isKnownEscalationTeam) {
+      setParams({ escalationTeam: "" });
+    }
+  }, [params.escalationTeam, isKnownEscalationTeam, setParams]);
   const {
     data: escalationRate,
     refetch: refetchEscRate,
     isFetching: isFetchingEscRate,
-  } = useEscalationRate(isEscalationActive, dateRange.from, dateRange.to);
+  } = useEscalationRate(isEscalationActive, dateRange.from, dateRange.to, escalationTeam);
   const {
     data: resolutionEscalatedVsNot,
     refetch: refetchResEscVsNot,
     isFetching: isFetchingResEscVsNot,
-  } = useResolutionEscalatedVsNot(isEscalationActive, dateRange.from, dateRange.to);
+  } = useResolutionEscalatedVsNot(isEscalationActive, dateRange.from, dateRange.to, escalationTeam);
   const {
     data: escalationTeamScorecard,
     refetch: refetchEscScorecard,
     isFetching: isFetchingEscScorecard,
-  } = useEscalationTeamScorecard(isEscalationActive, dateRange.from, dateRange.to);
+  } = useEscalationTeamScorecard(isEscalationActive, dateRange.from, dateRange.to, escalationTeam);
   const {
     data: escalationTopics,
     refetch: refetchEscTopics,
     isFetching: isFetchingEscTopics,
-  } = useEscalationTopics(isEscalationActive, dateRange.from, dateRange.to);
+  } = useEscalationTopics(isEscalationActive, dateRange.from, dateRange.to, escalationTeam);
   const {
     data: timeBeforeEscalation,
     refetch: refetchTimeBeforeEsc,
     isFetching: isFetchingTimeBeforeEsc,
-  } = useTimeBeforeEscalation(isEscalationActive, dateRange.from, dateRange.to);
+  } = useTimeBeforeEscalation(isEscalationActive, dateRange.from, dateRange.to, escalationTeam);
   const {
     data: escalationRateByTeam,
     refetch: refetchEscRateByTeam,
     isFetching: isFetchingEscRateByTeam,
-  } = useEscalationRateByTeam(isEscalationActive, dateRange.from, dateRange.to);
+  } = useEscalationRateByTeam(isEscalationActive, dateRange.from, dateRange.to, escalationTeam);
+  const {
+    data: escalationAckPercentiles,
+    refetch: refetchEscAck,
+    isFetching: isFetchingEscAck,
+  } = useEscalationAckPercentiles(isEscalationActive, dateRange.from, dateRange.to, escalationTeam);
+  const {
+    data: escalationLifecycle,
+    refetch: refetchEscLifecycle,
+    isFetching: isFetchingEscLifecycle,
+  } = useEscalationLifecycle(isEscalationActive, dateRange.from, dateRange.to, escalationTeam);
   const isRefreshingEscalationSla =
+    isFetchingEscAck ||
+    isFetchingEscLifecycle ||
     isFetchingEscRate ||
     isFetchingResEscVsNot ||
     isFetchingEscScorecard ||
@@ -322,6 +347,10 @@ export default function DashboardsPage() {
               escalationTopics={escalationTopics}
               timeBeforeEscalation={timeBeforeEscalation}
               escalationRateByTeam={escalationRateByTeam}
+              escalationAckPercentiles={escalationAckPercentiles}
+              escalationLifecycle={escalationLifecycle}
+              escalationTeam={escalationTeam}
+              onEscalationTeamChange={(team) => setParams({ escalationTeam: team ?? "" })}
               isRefreshing={isRefreshingEscalationSla}
               onRefresh={() => {
                 refetchEscRate();
@@ -330,6 +359,8 @@ export default function DashboardsPage() {
                 refetchEscTopics();
                 refetchTimeBeforeEsc();
                 refetchEscRateByTeam();
+                refetchEscAck();
+                refetchEscLifecycle();
               }}
             />
           )}

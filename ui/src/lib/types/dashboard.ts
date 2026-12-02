@@ -75,6 +75,11 @@ export interface EscalationTeamScorecardRow {
   open: number;
   resolutionP50: number | null;
   resolutionP90: number | null;
+  /** Manual escalations only; null when none is acknowledged. */
+  ackP50: number | null;
+  ackP90: number | null;
+  /** Share of the team's tracked manual escalations that were acknowledged, in [0, 1]; null when it has none. */
+  acknowledgedPct: number | null;
 }
 
 /** Escalation tag ranked by total seconds spent in escalation (resolved escalations only). */
@@ -93,6 +98,26 @@ export interface TimeBeforeEscalation {
   escalations: number;
   p50: number;
   p90: number;
+}
+
+/** Seconds from a manual escalation opening to the escalated team's first response; percentiles are 0 when none is acknowledged. */
+export interface EscalationAckPercentiles {
+  acknowledged: number;
+  total: number;
+  /** Resolved with no acknowledgement. */
+  resolvedWithoutAck: number;
+  p50: number;
+  p90: number;
+}
+
+export type LifecycleStageName = "before_escalation" | "awaiting_ack" | "ack_to_resolved";
+
+/** One stage of a manual escalation's life; `escalations` counts those where both ends of the stage exist. */
+export interface LifecycleStage {
+  stage: LifecycleStageName;
+  escalations: number;
+  p50: number | null;
+  p90: number | null;
 }
 
 /** Share of a requesting team's tickets opened in the range that were escalated. `rate` is a fraction in [0, 1]. */

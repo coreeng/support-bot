@@ -8,9 +8,12 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.jooq.DSLContext;
+import org.jooq.impl.DSL;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -552,8 +555,25 @@ public class JdbcDashboardRepository implements DashboardRepository {
                     ORDER BY o.date DESC, o.id DESC LIMIT 1)
                 ORDER BY tl.id LIMIT 1)))""";
 
+    /** The escalation lifecycle stages, in order. */
+    private static final List<String> LIFECYCLE_STAGES =
+            List.of("before_escalation", "awaiting_ack", "ack_to_resolved");
+
+    /** The zone whose working hours business durations count. */
+    private static final String BUSINESS_ZONE = "'Europe/London'";
+
+    /**
+     * Business seconds from a manual escalation opening to its acknowledgement; null when it is not manual, not
+     * acknowledged, or acknowledged before it opened.
+     */
+    private static final String ACK_SECONDS = """
+            CASE WHEN ed.source = 'manual' AND ed.ack_ts IS NOT NULL AND ed.ack_ts >= ed.open_ts
+                THEN EXTRACT(EPOCH FROM business_time_between(
+                    ed.open_ts::timestamptz, ed.ack_ts::timestamptz, %s))
+            END""".formatted(BUSINESS_ZONE);
+
     @Override
-    public EscalationRate getEscalationRate(LocalDate dateFrom, LocalDate dateTo) {
+    public EscalationRate getEscalationRate(LocalDate dateFrom, LocalDate dateTo, @Nullable String escalationTeam) {
         Granularity granularity = Granularity.dayOrWeekForRange(dateFrom, dateTo);
         String unit = granularity.unit();
         boolean bounded = dateFrom != null && dateTo != null;
@@ -561,13 +581,14 @@ public class JdbcDashboardRepository implements DashboardRepository {
         // A bounded window fills every bucket in it; an unbounded one spans the buckets that have tickets.
         String seriesStart = bounded ? sqlBucketOf(unit, dateFrom) : "(SELECT MIN(bucket) FROM counts)";
         String seriesEnd = bounded ? sqlBucketOf(unit, dateTo) : "(SELECT MAX(bucket) FROM counts)";
+        String escalatedExpression = escalatedTo(escalationTeam);
 
         // Of the tickets opened in a bucket, how many were ever escalated; buckets with no tickets are 0.
         String sql = """
             WITH cohort AS (
                 SELECT
                     date_trunc('%1$s', td.first_open_ts::timestamptz) AS bucket,
-                    EXISTS (SELECT 1 FROM escalation e WHERE e.ticket_id = td.ticket_id) AS escalated
+                    %5$s AS escalated
                 FROM aggregated_ticket_data td
                 WHERE td.ticket_id IS NOT NULL
                   AND td.first_open_ts IS NOT NULL
@@ -591,7 +612,7 @@ public class JdbcDashboardRepository implements DashboardRepository {
             FROM series s
             LEFT JOIN counts c ON c.bucket = s.bucket
             ORDER BY s.bucket
-            """.formatted(unit, dateFilter, seriesStart, seriesEnd);
+            """.formatted(unit, dateFilter, seriesStart, seriesEnd, escalatedExpression);
 
         List<EscalationRatePoint> points = dsl.resultQuery(sql).fetch(r -> {
             long tickets = nullToZero(r.get("tickets", Long.class));
@@ -612,21 +633,27 @@ public class JdbcDashboardRepository implements DashboardRepository {
     }
 
     @Override
-    public List<ResolutionByEscalation> getResolutionEscalatedVsNot(LocalDate dateFrom, LocalDate dateTo) {
+    public List<ResolutionByEscalation> getResolutionEscalatedVsNot(
+            LocalDate dateFrom, LocalDate dateTo, @Nullable String escalationTeam) {
         String dateFilter = buildDateFilter(dateFrom, dateTo, "td.first_open_ts");
 
-        // Both groups end at the ticket's close, which is logged at its last interaction.
+        // Both groups end at the ticket's close, which is logged at its last interaction. With a team chosen,
+        // "escalated" means escalated to it, and tickets escalated only to other teams are left out.
+        String otherTeamsOnly = escalationTeam == null
+                ? ""
+                : "AND (" + escalatedTo(escalationTeam) + " OR NOT " + escalatedTo(null) + ")";
         String sql = """
             WITH tickets AS (
                 SELECT
                     td.first_open_ts::timestamptz AS opened_at,
                     td.last_closed_ts::timestamptz AS resolved_at,
-                    EXISTS (SELECT 1 FROM escalation e WHERE e.ticket_id = td.ticket_id) AS escalated
+                    %2$s AS escalated
                 FROM aggregated_ticket_data td
                 WHERE td.status = 'closed'
                   AND td.last_closed_ts IS NOT NULL
                   AND td.first_open_ts IS NOT NULL
-                  %s
+                  %1$s
+                  %3$s
             ),
             durations AS (
                 SELECT
@@ -644,7 +671,7 @@ public class JdbcDashboardRepository implements DashboardRepository {
             WHERE duration IS NOT NULL
             GROUP BY escalated
             ORDER BY escalated DESC
-            """.formatted(dateFilter);
+            """.formatted(dateFilter, escalatedTo(escalationTeam), otherTeamsOnly);
 
         return dsl.resultQuery(sql)
                 .fetch(r -> new ResolutionByEscalation(
@@ -655,18 +682,21 @@ public class JdbcDashboardRepository implements DashboardRepository {
     }
 
     @Override
-    public List<TeamScorecard> getEscalationTeamScorecard(LocalDate dateFrom, LocalDate dateTo) {
-        String dateFilter = buildDateFilter(dateFrom, dateTo, "ed.open_ts");
+    public List<TeamScorecard> getEscalationTeamScorecard(
+            LocalDate dateFrom, LocalDate dateTo, @Nullable String escalationTeam) {
+        String dateFilter = buildDateFilter(dateFrom, dateTo, "ed.open_ts") + teamFilter(escalationTeam, "ed.team_id");
 
-        // Unresolved escalations count towards the totals but not the percentiles.
+        // Unresolved escalations count towards the totals but not the percentiles; acks cover manual escalations only.
         String sql = """
             WITH esc AS (
                 SELECT
                     ed.team_id,
                     ed.status,
                     CASE WHEN ed.resolved_ts IS NOT NULL
-                        THEN EXTRACT(EPOCH FROM business_time_between(ed.open_ts, %1$s, 'Europe/London'))
-                    END AS resolution
+                        THEN EXTRACT(EPOCH FROM business_time_between(ed.open_ts, %1$s, %3$s))
+                    END AS resolution,
+                    ed.source = 'manual' AND ed.ack_tracked AS tracked,
+                    %4$s AS ack
                 FROM aggregated_escalation_data ed
                 WHERE ed.open_ts IS NOT NULL
                   %2$s
@@ -676,24 +706,35 @@ public class JdbcDashboardRepository implements DashboardRepository {
                 COUNT(*) AS escalations,
                 COUNT(*) FILTER (WHERE status = 'opened') AS open_escalations,
                 percentile_cont(0.5) WITHIN GROUP (ORDER BY resolution) AS resolution_p50,
-                percentile_cont(0.9) WITHIN GROUP (ORDER BY resolution) AS resolution_p90
+                percentile_cont(0.9) WITHIN GROUP (ORDER BY resolution) AS resolution_p90,
+                COUNT(*) FILTER (WHERE tracked) AS tracked_escalations,
+                COUNT(ack) AS acknowledged,
+                percentile_cont(0.5) WITHIN GROUP (ORDER BY ack) AS ack_p50,
+                percentile_cont(0.9) WITHIN GROUP (ORDER BY ack) AS ack_p90
             FROM esc
             GROUP BY team_id
             ORDER BY escalations DESC, team
-            """.formatted(ESCALATION_END, dateFilter);
+            """.formatted(ESCALATION_END, dateFilter, BUSINESS_ZONE, ACK_SECONDS);
 
-        return dsl.resultQuery(sql)
-                .fetch(r -> new TeamScorecard(
-                        r.get("team", String.class),
-                        nullToZero(r.get("escalations", Long.class)),
-                        nullToZero(r.get("open_escalations", Long.class)),
-                        r.get("resolution_p50", Double.class),
-                        r.get("resolution_p90", Double.class)));
+        return dsl.resultQuery(sql).fetch(r -> {
+            long tracked = nullToZero(r.get("tracked_escalations", Long.class));
+            long acknowledged = nullToZero(r.get("acknowledged", Long.class));
+            return new TeamScorecard(
+                    r.get("team", String.class),
+                    nullToZero(r.get("escalations", Long.class)),
+                    nullToZero(r.get("open_escalations", Long.class)),
+                    r.get("resolution_p50", Double.class),
+                    r.get("resolution_p90", Double.class),
+                    r.get("ack_p50", Double.class),
+                    r.get("ack_p90", Double.class),
+                    tracked == 0 ? null : (double) acknowledged / tracked);
+        });
     }
 
     @Override
-    public List<EscalationTopic> getEscalationTopics(LocalDate dateFrom, LocalDate dateTo) {
-        String dateFilter = buildDateFilter(dateFrom, dateTo, "ed.open_ts");
+    public List<EscalationTopic> getEscalationTopics(
+            LocalDate dateFrom, LocalDate dateTo, @Nullable String escalationTeam) {
+        String dateFilter = buildDateFilter(dateFrom, dateTo, "ed.open_ts") + teamFilter(escalationTeam, "ed.team_id");
 
         // Every column covers resolved escalations; the wait, only the manual ones among them.
         String sql = """
@@ -741,10 +782,13 @@ public class JdbcDashboardRepository implements DashboardRepository {
     }
 
     @Override
-    public TimeBeforeEscalation getTimeBeforeEscalation(LocalDate dateFrom, LocalDate dateTo) {
-        String dateFilter = buildDateFilter(dateFrom, dateTo, "td.first_open_ts");
+    public TimeBeforeEscalation getTimeBeforeEscalation(
+            LocalDate dateFrom, LocalDate dateTo, @Nullable String escalationTeam) {
+        String dateFilter =
+                buildDateFilter(dateFrom, dateTo, "td.first_open_ts") + teamFilter(escalationTeam, "ed.team_id");
 
-        // Wait from ticket opening to its first manual escalation, for tickets opened in the window.
+        // Wait from ticket opening to its first manual escalation (to the team, if one is chosen), for tickets opened
+        // in the window.
         String sql = """
             WITH first_escalation AS (
                 SELECT DISTINCT ON (ed.ticket_id) td.first_open_ts, ed.open_ts
@@ -782,7 +826,97 @@ public class JdbcDashboardRepository implements DashboardRepository {
     }
 
     @Override
-    public List<TeamEscalationRate> getEscalationRateByTeam(LocalDate dateFrom, LocalDate dateTo) {
+    public EscalationAckPercentiles getEscalationAckPercentiles(
+            LocalDate dateFrom, LocalDate dateTo, @Nullable String escalationTeam) {
+        String dateFilter = buildDateFilter(dateFrom, dateTo, "ed.open_ts") + teamFilter(escalationTeam, "ed.team_id");
+
+        // Tracked manual escalations opened in the window; those not acknowledged count towards the total only.
+        String sql = """
+            WITH acks AS (
+                SELECT %1$s AS ack, ed.resolved_ts IS NOT NULL AS resolved
+                FROM aggregated_escalation_data ed
+                WHERE ed.open_ts IS NOT NULL
+                  AND ed.source = 'manual'
+                  AND ed.ack_tracked
+                  %2$s
+            )
+            SELECT
+                COUNT(*) AS total,
+                COUNT(ack) AS acknowledged,
+                COUNT(*) FILTER (WHERE resolved AND ack IS NULL) AS resolved_without_ack,
+                percentile_cont(0.5) WITHIN GROUP (ORDER BY ack) AS p50,
+                percentile_cont(0.9) WITHIN GROUP (ORDER BY ack) AS p90
+            FROM acks
+            """.formatted(ACK_SECONDS, dateFilter);
+
+        var result = dsl.resultQuery(sql).fetchOne();
+        if (result == null) {
+            return new EscalationAckPercentiles(0, 0, 0, 0.0, 0.0);
+        }
+        return new EscalationAckPercentiles(
+                nullToZero(result.get("acknowledged", Long.class)),
+                nullToZero(result.get("total", Long.class)),
+                nullToZero(result.get("resolved_without_ack", Long.class)),
+                nullToZero(result.get("p50", Double.class)),
+                nullToZero(result.get("p90", Double.class)));
+    }
+
+    @Override
+    public List<LifecycleStage> getEscalationLifecycle(
+            LocalDate dateFrom, LocalDate dateTo, @Nullable String escalationTeam) {
+        String dateFilter = buildDateFilter(dateFrom, dateTo, "ed.open_ts") + teamFilter(escalationTeam, "ed.team_id");
+
+        // Manual escalations opened in the window. Each stage uses only the escalations where both of its ends exist.
+        String sql = """
+            WITH esc AS (
+                SELECT
+                    CASE WHEN td.first_open_ts IS NOT NULL AND ed.open_ts >= td.first_open_ts
+                        THEN EXTRACT(EPOCH FROM business_time_between(
+                            td.first_open_ts::timestamptz, ed.open_ts::timestamptz, %3$s))
+                    END AS before_escalation,
+                    %4$s AS awaiting_ack,
+                    CASE WHEN ed.ack_ts IS NOT NULL AND ed.ack_ts >= ed.open_ts AND ed.resolved_ts IS NOT NULL
+                            AND %1$s >= ed.ack_ts
+                        THEN EXTRACT(EPOCH FROM business_time_between(ed.ack_ts::timestamptz, %1$s, %3$s))
+                    END AS ack_to_resolved
+                FROM aggregated_escalation_data ed
+                LEFT JOIN aggregated_ticket_data td ON td.ticket_id = ed.ticket_id
+                WHERE ed.open_ts IS NOT NULL
+                  AND ed.source = 'manual'
+                  %2$s
+            )
+            SELECT stage, ord, COUNT(seconds) AS escalations,
+                percentile_cont(0.5) WITHIN GROUP (ORDER BY seconds) AS p50,
+                percentile_cont(0.9) WITHIN GROUP (ORDER BY seconds) AS p90
+            FROM esc
+            CROSS JOIN LATERAL (VALUES
+                ('before_escalation', 1, before_escalation),
+                ('awaiting_ack', 2, awaiting_ack),
+                ('ack_to_resolved', 3, ack_to_resolved)) AS s(stage, ord, seconds)
+            GROUP BY stage, ord
+            ORDER BY ord
+            """.formatted(ESCALATION_END, dateFilter, BUSINESS_ZONE, ACK_SECONDS);
+
+        Map<String, LifecycleStage> byStage = new HashMap<>();
+        dsl.resultQuery(sql).forEach(r -> {
+            String stage = r.get("stage", String.class);
+            byStage.put(
+                    stage,
+                    new LifecycleStage(
+                            stage,
+                            nullToZero(r.get("escalations", Long.class)),
+                            r.get("p50", Double.class),
+                            r.get("p90", Double.class)));
+        });
+        // Every stage is always listed, in order, so the panel's layout does not depend on the data.
+        return LIFECYCLE_STAGES.stream()
+                .map(stage -> byStage.getOrDefault(stage, new LifecycleStage(stage, 0, null, null)))
+                .toList();
+    }
+
+    @Override
+    public List<TeamEscalationRate> getEscalationRateByTeam(
+            LocalDate dateFrom, LocalDate dateTo, @Nullable String escalationTeam) {
         String dateFilter = buildDateFilter(dateFrom, dateTo, "td.first_open_ts");
 
         // Same cohort as getEscalationRate, grouped by requesting team.
@@ -790,11 +924,11 @@ public class JdbcDashboardRepository implements DashboardRepository {
             WITH cohort AS (
                 SELECT
                     td.team_id,
-                    EXISTS (SELECT 1 FROM escalation e WHERE e.ticket_id = td.ticket_id) AS escalated
+                    %2$s AS escalated
                 FROM aggregated_ticket_data td
                 WHERE td.ticket_id IS NOT NULL
                   AND td.first_open_ts IS NOT NULL
-                  %s
+                  %1$s
             )
             SELECT
                 COALESCE(team_id, 'Unassigned') AS team,
@@ -805,7 +939,7 @@ public class JdbcDashboardRepository implements DashboardRepository {
             HAVING COUNT(*) FILTER (WHERE escalated) > 0
             ORDER BY escalated_tickets DESC, tickets, team
             LIMIT 15
-            """.formatted(dateFilter);
+            """.formatted(dateFilter, escalatedTo(escalationTeam));
 
         return dsl.resultQuery(sql).fetch(r -> {
             long tickets = nullToZero(r.get("tickets", Long.class));
@@ -948,6 +1082,20 @@ public class JdbcDashboardRepository implements DashboardRepository {
     }
 
     // ===== Helpers =====
+
+    /**
+     * {@code AND <column> = '<team>'}, or nothing for all teams. The controller only passes configured escalation team
+     * codes, and jOOQ quotes the value.
+     */
+    private String teamFilter(@Nullable String escalationTeam, String column) {
+        return escalationTeam == null ? "" : " AND " + column + " = " + dsl.renderInlined(DSL.inline(escalationTeam));
+    }
+
+    /** Whether the ticket {@code td} was ever escalated, to the given team or, for null, to any team. */
+    private String escalatedTo(@Nullable String escalationTeam) {
+        String team = escalationTeam == null ? "" : " AND e.team = " + dsl.renderInlined(DSL.inline(escalationTeam));
+        return "EXISTS (SELECT 1 FROM escalation e WHERE e.ticket_id = td.ticket_id" + team + ")";
+    }
 
     private String buildDateFilter(LocalDate dateFrom, LocalDate dateTo, String column) {
         if (dateFrom != null && dateTo != null) {

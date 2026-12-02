@@ -1,15 +1,19 @@
 // src/components/dashboards/EscalationSLASection.tsx
+import { SingleSelectFilter } from "@/components/ui/single-select-filter";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useEscalationTeams, useRegistry } from "@/lib/hooks";
 import type {
+  EscalationAckPercentiles,
   EscalationRate,
   EscalationTeamScorecardRow,
   EscalationTopic,
+  LifecycleStage,
   ResolutionByEscalation,
   TeamEscalationRate,
   TimeBeforeEscalation,
 } from "@/lib/types/dashboard";
 import { formatDuration, formatOptionalDuration, formatPercent, formatTicketCount } from "@/lib/utils";
+import { EscalationLifecycle } from "./EscalationLifecycle";
 import { EscalationRateByTeam } from "./EscalationRateByTeam";
 import { MetricCard } from "./MetricCard";
 import { PercentileCard } from "./PercentileCard";
@@ -24,6 +28,11 @@ interface EscalationSLASectionProps {
   escalationTopics: EscalationTopic[] | undefined;
   timeBeforeEscalation: TimeBeforeEscalation | undefined;
   escalationRateByTeam: TeamEscalationRate[] | undefined;
+  escalationAckPercentiles: EscalationAckPercentiles | undefined;
+  escalationLifecycle: LifecycleStage[] | undefined;
+  /** The receiving team every panel is narrowed to; undefined for all teams. */
+  escalationTeam?: string;
+  onEscalationTeamChange?: (team: string | undefined) => void;
   isRefreshing: boolean;
   onRefresh: () => void;
 }
@@ -35,6 +44,10 @@ export function EscalationSLASection({
   escalationTopics,
   timeBeforeEscalation,
   escalationRateByTeam,
+  escalationAckPercentiles,
+  escalationLifecycle,
+  escalationTeam,
+  onEscalationTeamChange,
   isRefreshing,
   onRefresh,
 }: EscalationSLASectionProps) {
@@ -44,7 +57,20 @@ export function EscalationSLASection({
   const escalationCount = timeBeforeEscalation?.escalations ?? 0;
   const waitValue = (seconds: number | undefined) => (escalationCount > 0 && seconds != null ? formatDuration(seconds) : "—");
 
+  const acknowledgedCount = escalationAckPercentiles?.acknowledged ?? 0;
+  const manualCount = escalationAckPercentiles?.total ?? 0;
+  const resolvedWithoutAckCount = escalationAckPercentiles?.resolvedWithoutAck ?? 0;
+  const ackValue = (seconds: number | undefined) => (acknowledgedCount > 0 && seconds != null ? formatDuration(seconds) : "—");
+
   const teamLabel = (code: string) => escalationTeams?.find((t) => t.name === code)?.label || code;
+  const knownTeamOptions = (escalationTeams ?? []).map((t) => ({ value: t.name, label: t.label || t.name }));
+  // A selected team missing from the list (still loading, or the list failed to load) stays visible, so it can be cleared.
+  const teamOptions =
+    escalationTeam && !knownTeamOptions.some((o) => o.value === escalationTeam)
+      ? [...knownTeamOptions, { value: escalationTeam, label: escalationTeam }]
+      : knownTeamOptions;
+  // "escalated" or "escalated to <team>", for the panels' wording.
+  const escalatedWording = escalationTeam ? `escalated to ${teamLabel(escalationTeam)}` : "escalated";
   const tagLabel = (code: string) => registry?.tags.find((t) => t.code === code)?.label || code;
 
   // Tolerate a non-object payload (e.g. an empty-array mock) as "no data".
@@ -64,9 +90,18 @@ export function EscalationSLASection({
       <div className="mb-6 flex items-center justify-between">
         <div>
           <h2 className="text-foreground text-base font-semibold">Escalation Analysis</h2>
-          <p className="text-muted-foreground text-sm">How often tickets escalate, how long escalations take, and where the time goes</p>
+          <p className="text-muted-foreground text-sm">
+            {escalationTeam
+              ? `How often tickets go to ${teamLabel(escalationTeam)}, how quickly it responds, and where the time goes`
+              : "How often tickets escalate, how long escalations take, and where the time goes"}
+          </p>
         </div>
-        <RefreshButton onRefresh={onRefresh} isRefreshing={isRefreshing} />
+        <div className="flex items-center gap-2">
+          {onEscalationTeamChange && (
+            <SingleSelectFilter title="Escalated to" value={escalationTeam} onChange={onEscalationTeamChange} options={teamOptions} />
+          )}
+          <RefreshButton onRefresh={onRefresh} isRefreshing={isRefreshing} />
+        </div>
       </div>
 
       <div className="mb-6 grid grid-cols-1 gap-6 lg:grid-cols-3">
@@ -77,7 +112,7 @@ export function EscalationSLASection({
           <MetricCard
             title="Escalation Rate"
             value={totalTickets > 0 ? formatPercent(totalEscalated / totalTickets) : "—"}
-            description={`${totalEscalated} of ${formatTicketCount(totalTickets)} opened in this range ${totalEscalated === 1 ? "was" : "were"} escalated, manually or automatically`}
+            description={`${totalEscalated} of ${formatTicketCount(totalTickets)} opened in this range ${totalEscalated === 1 ? "was" : "were"} ${escalatedWording}${escalationTeam ? "" : ", manually or automatically"}`}
             colorScheme="orange"
           />
           <PercentileCard
@@ -85,6 +120,26 @@ export function EscalationSLASection({
             description="From a ticket opening to its first manual escalation"
             p50={waitValue(timeBeforeEscalation?.p50)}
             p90={waitValue(timeBeforeEscalation?.p90)}
+          />
+        </div>
+      </div>
+
+      <div className="mb-6 grid grid-cols-1 gap-6 lg:grid-cols-3">
+        <div className="lg:col-span-2">
+          <EscalationLifecycle data={escalationLifecycle} />
+        </div>
+        <div className="flex flex-col gap-6">
+          <PercentileCard
+            title="Time to Acknowledge"
+            description="From a manual escalation to the escalated team's first reply or reaction"
+            p50={ackValue(escalationAckPercentiles?.p50)}
+            p90={ackValue(escalationAckPercentiles?.p90)}
+          />
+          <MetricCard
+            title="Acknowledged"
+            value={manualCount > 0 ? formatPercent(acknowledgedCount / manualCount) : "—"}
+            description={`${acknowledgedCount} of ${manualCount} manual ${manualCount === 1 ? "escalation" : "escalations"} opened in this range ${acknowledgedCount === 1 ? "was" : "were"} acknowledged by the escalated team, ${resolvedWithoutAckCount} resolved without an ack`}
+            colorScheme="blue"
           />
         </div>
       </div>
@@ -109,7 +164,9 @@ export function EscalationSLASection({
 
         <div className="bg-card rounded-xl border p-6">
           <h2 className="text-foreground text-base font-semibold">Escalations by Receiving Team</h2>
-          <p className="text-muted-foreground mb-4 text-sm">Escalations opened in this range, by the team they were escalated to.</p>
+          <p className="text-muted-foreground mb-4 text-sm">
+            Escalations opened in this range, by the team they were escalated to. The ack columns cover manual escalations only.
+          </p>
           <div className="overflow-hidden rounded-lg border">
             <Table>
               <TableHeader className="bg-muted">
@@ -119,6 +176,9 @@ export function EscalationSLASection({
                   <TableHead className="text-right">Open</TableHead>
                   <TableHead className="text-right">Resolution P50</TableHead>
                   <TableHead className="text-right">Resolution P90</TableHead>
+                  <TableHead className="text-right">Ack P50</TableHead>
+                  <TableHead className="text-right">Ack P90</TableHead>
+                  <TableHead className="text-right">Acknowledged</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -134,11 +194,16 @@ export function EscalationSLASection({
                       <TableCell className="text-right font-mono text-sm tabular-nums">
                         {formatOptionalDuration(row.resolutionP90)}
                       </TableCell>
+                      <TableCell className="text-right font-mono text-sm tabular-nums">{formatOptionalDuration(row.ackP50)}</TableCell>
+                      <TableCell className="text-right font-mono text-sm tabular-nums">{formatOptionalDuration(row.ackP90)}</TableCell>
+                      <TableCell className="text-right font-mono text-sm tabular-nums">
+                        {row.acknowledgedPct == null ? "—" : formatPercent(row.acknowledgedPct)}
+                      </TableCell>
                     </TableRow>
                   ))
                 ) : (
                   <TableRow>
-                    <TableCell colSpan={5} className="text-muted-foreground p-16 text-center text-sm">
+                    <TableCell colSpan={8} className="text-muted-foreground p-16 text-center text-sm">
                       No escalations in this range
                     </TableCell>
                   </TableRow>

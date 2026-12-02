@@ -99,6 +99,8 @@ escalation:
     - status
     - team
     - source
+    - acknowledged_at
+    - ack_tracked
 
 escalation_log:
   reviewed:

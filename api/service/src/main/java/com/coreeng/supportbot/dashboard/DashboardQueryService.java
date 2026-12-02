@@ -4,6 +4,7 @@ import com.coreeng.supportbot.dashboard.DashboardData.*;
 import java.time.LocalDate;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 
 /** Application-facing query boundary for dashboard analytics. */
@@ -44,28 +45,43 @@ public class DashboardQueryService {
         return dashboardRepository.getIncomingVsResolvedRate(query);
     }
 
-    public EscalationRate getEscalationRate(LocalDate dateFrom, LocalDate dateTo) {
-        return dashboardRepository.getEscalationRate(dateFrom, dateTo);
+    public EscalationRate getEscalationRate(LocalDate dateFrom, LocalDate dateTo, @Nullable String escalationTeam) {
+        return dashboardRepository.getEscalationRate(dateFrom, dateTo, escalationTeam);
     }
 
-    public List<ResolutionByEscalation> getResolutionEscalatedVsNot(LocalDate dateFrom, LocalDate dateTo) {
-        return dashboardRepository.getResolutionEscalatedVsNot(dateFrom, dateTo);
+    public List<ResolutionByEscalation> getResolutionEscalatedVsNot(
+            LocalDate dateFrom, LocalDate dateTo, @Nullable String escalationTeam) {
+        return dashboardRepository.getResolutionEscalatedVsNot(dateFrom, dateTo, escalationTeam);
     }
 
-    public List<TeamScorecard> getEscalationTeamScorecard(LocalDate dateFrom, LocalDate dateTo) {
-        return dashboardRepository.getEscalationTeamScorecard(dateFrom, dateTo);
+    public List<TeamScorecard> getEscalationTeamScorecard(
+            LocalDate dateFrom, LocalDate dateTo, @Nullable String escalationTeam) {
+        return dashboardRepository.getEscalationTeamScorecard(dateFrom, dateTo, escalationTeam);
     }
 
-    public List<EscalationTopic> getEscalationTopics(LocalDate dateFrom, LocalDate dateTo) {
-        return dashboardRepository.getEscalationTopics(dateFrom, dateTo);
+    public List<EscalationTopic> getEscalationTopics(
+            LocalDate dateFrom, LocalDate dateTo, @Nullable String escalationTeam) {
+        return dashboardRepository.getEscalationTopics(dateFrom, dateTo, escalationTeam);
     }
 
-    public TimeBeforeEscalation getTimeBeforeEscalation(LocalDate dateFrom, LocalDate dateTo) {
-        return dashboardRepository.getTimeBeforeEscalation(dateFrom, dateTo);
+    public TimeBeforeEscalation getTimeBeforeEscalation(
+            LocalDate dateFrom, LocalDate dateTo, @Nullable String escalationTeam) {
+        return dashboardRepository.getTimeBeforeEscalation(dateFrom, dateTo, escalationTeam);
     }
 
-    public List<TeamEscalationRate> getEscalationRateByTeam(LocalDate dateFrom, LocalDate dateTo) {
-        return dashboardRepository.getEscalationRateByTeam(dateFrom, dateTo);
+    public EscalationAckPercentiles getEscalationAckPercentiles(
+            LocalDate dateFrom, LocalDate dateTo, @Nullable String escalationTeam) {
+        return dashboardRepository.getEscalationAckPercentiles(dateFrom, dateTo, escalationTeam);
+    }
+
+    public List<LifecycleStage> getEscalationLifecycle(
+            LocalDate dateFrom, LocalDate dateTo, @Nullable String escalationTeam) {
+        return dashboardRepository.getEscalationLifecycle(dateFrom, dateTo, escalationTeam);
+    }
+
+    public List<TeamEscalationRate> getEscalationRateByTeam(
+            LocalDate dateFrom, LocalDate dateTo, @Nullable String escalationTeam) {
+        return dashboardRepository.getEscalationRateByTeam(dateFrom, dateTo, escalationTeam);
     }
 
     public List<WeeklyTicketCounts> getWeeklyTicketCounts() {

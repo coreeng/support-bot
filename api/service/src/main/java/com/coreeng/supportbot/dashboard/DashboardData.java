@@ -63,13 +63,20 @@ public final class DashboardData {
     /** Ticket resolution percentiles, in seconds, for escalated or never-escalated closed tickets. */
     public record ResolutionByEscalation(boolean escalated, long tickets, double p50, double p90) {}
 
-    /** Per receiving team; resolution percentiles are null when nothing is resolved yet. */
+    /**
+     * Per receiving team; resolution percentiles are null when nothing is resolved yet. The ack fields cover manual
+     * escalations only: the percentiles are null when none is acknowledged, and {@code acknowledgedPct}, a fraction in
+     * [0, 1], is null when the team has no manual escalations tracked for acknowledgement.
+     */
     public record TeamScorecard(
             String team,
             long escalations,
             long open,
             @Nullable Double resolutionP50,
-            @Nullable Double resolutionP90) {}
+            @Nullable Double resolutionP90,
+            @Nullable Double ackP50,
+            @Nullable Double ackP90,
+            @Nullable Double acknowledgedPct) {}
 
     /**
      * Escalation tag (by code) ranked by total time of its resolved escalations; {@code avgWaitSeconds} is null
@@ -84,6 +91,25 @@ public final class DashboardData {
 
     /** Time from a ticket opening to its first manual escalation. */
     public record TimeBeforeEscalation(long escalations, double p50, double p90) {}
+
+    /**
+     * Business seconds from a manual escalation opening to the escalated team's first response, over the manual
+     * escalations opened in the window that are tracked for acknowledgement; the percentiles are 0 when none is
+     * acknowledged. {@code resolvedWithoutAck} counts those resolved with no acknowledgement.
+     */
+    public record EscalationAckPercentiles(
+            long acknowledged, long total, long resolvedWithoutAck, double p50, double p90) {}
+
+    /**
+     * One stage of a manual escalation's life, in business seconds: {@code before_escalation} (ticket opened to
+     * escalated), {@code awaiting_ack} (escalated to acknowledged) or {@code ack_to_resolved}. {@code escalations}
+     * counts the escalations where both ends of the stage exist; the percentiles are null when there are none.
+     */
+    public record LifecycleStage(
+            String stage,
+            long escalations,
+            @Nullable Double p50,
+            @Nullable Double p90) {}
 
     /** Share of a requesting team's tickets, opened in the window, that were escalated at least once. */
     public record TeamEscalationRate(String team, long tickets, long escalatedTickets, double rate) {}

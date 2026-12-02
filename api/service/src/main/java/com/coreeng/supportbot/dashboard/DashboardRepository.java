@@ -3,6 +3,7 @@ package com.coreeng.supportbot.dashboard;
 import com.coreeng.supportbot.dashboard.DashboardData.*;
 import java.time.LocalDate;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Repository for dashboard analytics and SLA metrics.
@@ -28,18 +29,58 @@ public interface DashboardRepository {
 
     IncomingVsResolvedRate getIncomingVsResolvedRate(IncomingVsResolvedQuery query);
 
-    // Escalation SLAs
-    EscalationRate getEscalationRate(LocalDate dateFrom, LocalDate dateTo);
+    // Escalation SLAs. A non-null escalationTeam limits each panel to escalations to that receiving team.
+    EscalationRate getEscalationRate(LocalDate dateFrom, LocalDate dateTo, @Nullable String escalationTeam);
 
-    List<ResolutionByEscalation> getResolutionEscalatedVsNot(LocalDate dateFrom, LocalDate dateTo);
+    default EscalationRate getEscalationRate(LocalDate dateFrom, LocalDate dateTo) {
+        return getEscalationRate(dateFrom, dateTo, null);
+    }
 
-    List<TeamScorecard> getEscalationTeamScorecard(LocalDate dateFrom, LocalDate dateTo);
+    List<ResolutionByEscalation> getResolutionEscalatedVsNot(
+            LocalDate dateFrom, LocalDate dateTo, @Nullable String escalationTeam);
 
-    List<EscalationTopic> getEscalationTopics(LocalDate dateFrom, LocalDate dateTo);
+    default List<ResolutionByEscalation> getResolutionEscalatedVsNot(LocalDate dateFrom, LocalDate dateTo) {
+        return getResolutionEscalatedVsNot(dateFrom, dateTo, null);
+    }
 
-    TimeBeforeEscalation getTimeBeforeEscalation(LocalDate dateFrom, LocalDate dateTo);
+    List<TeamScorecard> getEscalationTeamScorecard(
+            LocalDate dateFrom, LocalDate dateTo, @Nullable String escalationTeam);
 
-    List<TeamEscalationRate> getEscalationRateByTeam(LocalDate dateFrom, LocalDate dateTo);
+    default List<TeamScorecard> getEscalationTeamScorecard(LocalDate dateFrom, LocalDate dateTo) {
+        return getEscalationTeamScorecard(dateFrom, dateTo, null);
+    }
+
+    List<EscalationTopic> getEscalationTopics(LocalDate dateFrom, LocalDate dateTo, @Nullable String escalationTeam);
+
+    default List<EscalationTopic> getEscalationTopics(LocalDate dateFrom, LocalDate dateTo) {
+        return getEscalationTopics(dateFrom, dateTo, null);
+    }
+
+    TimeBeforeEscalation getTimeBeforeEscalation(LocalDate dateFrom, LocalDate dateTo, @Nullable String escalationTeam);
+
+    default TimeBeforeEscalation getTimeBeforeEscalation(LocalDate dateFrom, LocalDate dateTo) {
+        return getTimeBeforeEscalation(dateFrom, dateTo, null);
+    }
+
+    EscalationAckPercentiles getEscalationAckPercentiles(
+            LocalDate dateFrom, LocalDate dateTo, @Nullable String escalationTeam);
+
+    default EscalationAckPercentiles getEscalationAckPercentiles(LocalDate dateFrom, LocalDate dateTo) {
+        return getEscalationAckPercentiles(dateFrom, dateTo, null);
+    }
+
+    List<LifecycleStage> getEscalationLifecycle(LocalDate dateFrom, LocalDate dateTo, @Nullable String escalationTeam);
+
+    default List<LifecycleStage> getEscalationLifecycle(LocalDate dateFrom, LocalDate dateTo) {
+        return getEscalationLifecycle(dateFrom, dateTo, null);
+    }
+
+    List<TeamEscalationRate> getEscalationRateByTeam(
+            LocalDate dateFrom, LocalDate dateTo, @Nullable String escalationTeam);
+
+    default List<TeamEscalationRate> getEscalationRateByTeam(LocalDate dateFrom, LocalDate dateTo) {
+        return getEscalationRateByTeam(dateFrom, dateTo, null);
+    }
 
     // Weekly Trends
     List<WeeklyTicketCounts> getWeeklyTicketCounts();

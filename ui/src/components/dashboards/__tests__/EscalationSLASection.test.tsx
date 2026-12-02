@@ -18,6 +18,33 @@ jest.mock("../TimeSeriesChart", () => ({
   ),
 }));
 
+jest.mock("../../ui/single-select-filter", () => ({
+  SingleSelectFilter: ({
+    title,
+    value,
+    onChange,
+    options,
+  }: {
+    title: string;
+    value?: string;
+    onChange: (value: string | undefined) => void;
+    options: { value: string; label: string }[];
+  }) => (
+    <div data-testid="team-filter" data-value={value ?? ""}>
+      {title}
+      {options.map((o) => (
+        <button key={o.value} onClick={() => onChange(o.value)}>
+          pick {o.label}
+        </button>
+      ))}
+    </div>
+  ),
+}));
+
+jest.mock("../EscalationLifecycle", () => ({
+  EscalationLifecycle: ({ data }: { data: unknown[] | undefined }) => <div data-testid="lifecycle">Stages: {data?.length ?? 0}</div>,
+}));
+
 jest.mock("../RefreshButton", () => ({
   RefreshButton: ({ onRefresh, isRefreshing }: { onRefresh: () => void; isRefreshing: boolean }) => (
     <button data-testid="refresh-button" onClick={onRefresh} disabled={isRefreshing}>
@@ -42,8 +69,26 @@ describe("EscalationSLASection", () => {
   ];
 
   const scorecard: EscalationTeamScorecardRow[] = [
-    { team: "team-a", escalations: 3, open: 1, resolutionP50: 5400, resolutionP90: 9000 },
-    { team: "team-b", escalations: 1, open: 1, resolutionP50: null, resolutionP90: null },
+    {
+      team: "team-a",
+      escalations: 3,
+      open: 1,
+      resolutionP50: 5400,
+      resolutionP90: 9000,
+      ackP50: 1200,
+      ackP90: 2700,
+      acknowledgedPct: 0.5,
+    },
+    {
+      team: "team-b",
+      escalations: 1,
+      open: 1,
+      resolutionP50: null,
+      resolutionP90: null,
+      ackP50: null,
+      ackP90: null,
+      acknowledgedPct: null,
+    },
   ];
 
   const topics: EscalationTopic[] = [
@@ -60,6 +105,12 @@ describe("EscalationSLASection", () => {
         escalationTopics={topics}
         timeBeforeEscalation={{ escalations: 2, p50: 1800, p90: 3240 }}
         escalationRateByTeam={[{ team: "tenant-a", tickets: 8, escalatedTickets: 2, rate: 0.25 }]}
+        escalationAckPercentiles={{ acknowledged: 3, total: 4, resolvedWithoutAck: 1, p50: 900, p90: 4680 }}
+        escalationLifecycle={[
+          { stage: "before_escalation", escalations: 3, p50: 3600, p90: 9360 },
+          { stage: "awaiting_ack", escalations: 3, p50: 900, p90: 4680 },
+          { stage: "ack_to_resolved", escalations: 1, p50: 10800, p90: 10800 },
+        ]}
         isRefreshing={false}
         onRefresh={jest.fn()}
         {...overrides}
@@ -116,7 +167,40 @@ describe("EscalationSLASection", () => {
     expect(within(teamARow).getByText("2.5h")).toBeInTheDocument();
 
     const teamBRow = screen.getByText("team-b").closest("tr") as HTMLElement;
-    expect(within(teamBRow).getAllByText("—")).toHaveLength(2);
+    expect(within(teamBRow).getAllByText("—")).toHaveLength(5);
+  });
+
+  it("adds ack columns per receiving team", () => {
+    renderSection();
+
+    const teamARow = screen.getByText("Team A").closest("tr") as HTMLElement;
+    expect(within(teamARow).getByText("20m")).toBeInTheDocument();
+    expect(within(teamARow).getByText("45m")).toBeInTheDocument();
+    expect(within(teamARow).getByText("50.0%")).toBeInTheDocument();
+    expect(screen.getByText(/The ack columns cover manual escalations only/)).toBeInTheDocument();
+  });
+
+  it("shows time to acknowledge, the acknowledged share and the lifecycle", () => {
+    renderSection();
+
+    expect(screen.getByText("Time to Acknowledge")).toBeInTheDocument();
+    expect(screen.getByText("15m")).toBeInTheDocument();
+    expect(screen.getByText("1.3h")).toBeInTheDocument();
+    expect(screen.getByText("75.0%")).toBeInTheDocument();
+    expect(
+      screen.getByText("3 of 4 manual escalations opened in this range were acknowledged by the escalated team, 1 resolved without an ack")
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("lifecycle")).toHaveTextContent("Stages: 3");
+  });
+
+  it("shows dashes for ack time when nothing is acknowledged", () => {
+    renderSection({ escalationAckPercentiles: { acknowledged: 0, total: 1, resolvedWithoutAck: 0, p50: 0, p90: 0 } });
+
+    const card = screen.getByText("Time to Acknowledge").closest("div.bg-card") as HTMLElement;
+    expect(within(card).getAllByText("—")).toHaveLength(2);
+    expect(
+      screen.getByText("0 of 1 manual escalation opened in this range were acknowledged by the escalated team, 0 resolved without an ack")
+    ).toBeInTheDocument();
   });
 
   it("ranks topics in the order the API returns them, labelled from the registry", () => {
@@ -141,6 +225,8 @@ describe("EscalationSLASection", () => {
       escalationTopics: undefined,
       timeBeforeEscalation: undefined,
       escalationRateByTeam: undefined,
+      escalationAckPercentiles: undefined,
+      escalationLifecycle: undefined,
     });
 
     expect(screen.getByText("No escalations in this range")).toBeInTheDocument();
@@ -160,6 +246,37 @@ describe("EscalationSLASection", () => {
     expect(screen.getByText("54m")).toBeInTheDocument();
     const tenantRow = screen.getByText("Tenant Team A").closest("tr") as HTMLElement;
     expect(within(tenantRow).getByText("25.0%")).toBeInTheDocument();
+  });
+
+  it("offers the escalation teams as a filter and reports the choice", () => {
+    const onEscalationTeamChange = jest.fn();
+    renderSection({ onEscalationTeamChange });
+
+    expect(screen.getByTestId("team-filter")).toHaveTextContent("Escalated to");
+    fireEvent.click(screen.getByText("pick Team A"));
+    expect(onEscalationTeamChange).toHaveBeenCalledWith("team-a");
+  });
+
+  it("keeps a selected team that is not in the list, so it can be cleared", () => {
+    renderSection({ escalationTeam: "not-listed", onEscalationTeamChange: jest.fn() });
+
+    expect(screen.getByTestId("team-filter")).toHaveAttribute("data-value", "not-listed");
+    expect(screen.getByText("pick not-listed")).toBeInTheDocument();
+    expect(screen.getByText("pick Team A")).toBeInTheDocument();
+  });
+
+  it("hides the filter when the page doesn't wire it", () => {
+    renderSection();
+
+    expect(screen.queryByTestId("team-filter")).not.toBeInTheDocument();
+  });
+
+  it("names the chosen team in the wording", () => {
+    renderSection({ escalationTeam: "team-a", onEscalationTeamChange: jest.fn() });
+
+    expect(screen.getByTestId("team-filter")).toHaveAttribute("data-value", "team-a");
+    expect(screen.getByText("How often tickets go to Team A, how quickly it responds, and where the time goes")).toBeInTheDocument();
+    expect(screen.getByText("4 of 10 tickets opened in this range were escalated to Team A")).toBeInTheDocument();
   });
 
   it("treats a non-object rate payload as empty", () => {

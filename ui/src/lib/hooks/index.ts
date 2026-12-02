@@ -18,12 +18,14 @@ import type {
   TicketWithLogs,
 } from "@/lib/types";
 import type {
+  EscalationAckPercentiles,
   EscalationRate,
   EscalationTeamScorecardRow,
   EscalationTopic,
   InFlightPr,
   IncomingVsResolvedRate,
   IncomingVsResolvedRequestGranularity,
+  LifecycleStage,
   RepoInsights,
   RequestBreakdown,
   ResolutionByEscalation,
@@ -129,10 +131,11 @@ export async function apiFetch(path: string, options?: RequestInit): Promise<Res
   return response;
 }
 
-function buildParams(dateFrom?: string, dateTo?: string): string {
+function buildParams(dateFrom?: string, dateTo?: string, escalationTeam?: string): string {
   const params = new URLSearchParams();
   if (dateFrom) params.append("dateFrom", dateFrom);
   if (dateTo) params.append("dateTo", dateTo);
+  if (escalationTeam) params.append("escalationTeam", escalationTeam);
   const queryString = params.toString();
   return queryString ? `?${queryString}` : "";
 }
@@ -459,50 +462,66 @@ export function useIncomingVsResolvedRate(enabled = true, dateFrom?: string, dat
   });
 }
 
-export function useEscalationRate(enabled = true, dateFrom?: string, dateTo?: string) {
+export function useEscalationRate(enabled = true, dateFrom?: string, dateTo?: string, escalationTeam?: string) {
   return useQuery<EscalationRate>({
-    queryKey: ["escalationRate", dateFrom, dateTo],
-    queryFn: () => apiGet(`/dashboard/escalation-rate${buildParams(dateFrom, dateTo)}`),
+    queryKey: ["escalationRate", dateFrom, dateTo, escalationTeam],
+    queryFn: () => apiGet(`/dashboard/escalation-rate${buildParams(dateFrom, dateTo, escalationTeam)}`),
     enabled,
   });
 }
 
-export function useResolutionEscalatedVsNot(enabled = true, dateFrom?: string, dateTo?: string) {
+export function useResolutionEscalatedVsNot(enabled = true, dateFrom?: string, dateTo?: string, escalationTeam?: string) {
   return useQuery<ResolutionByEscalation[]>({
-    queryKey: ["resolutionEscalatedVsNot", dateFrom, dateTo],
-    queryFn: () => apiGet(`/dashboard/resolution-escalated-vs-not${buildParams(dateFrom, dateTo)}`),
+    queryKey: ["resolutionEscalatedVsNot", dateFrom, dateTo, escalationTeam],
+    queryFn: () => apiGet(`/dashboard/resolution-escalated-vs-not${buildParams(dateFrom, dateTo, escalationTeam)}`),
     enabled,
   });
 }
 
-export function useEscalationTeamScorecard(enabled = true, dateFrom?: string, dateTo?: string) {
+export function useEscalationTeamScorecard(enabled = true, dateFrom?: string, dateTo?: string, escalationTeam?: string) {
   return useQuery<EscalationTeamScorecardRow[]>({
-    queryKey: ["escalationTeamScorecard", dateFrom, dateTo],
-    queryFn: () => apiGet(`/dashboard/escalation-team-scorecard${buildParams(dateFrom, dateTo)}`),
+    queryKey: ["escalationTeamScorecard", dateFrom, dateTo, escalationTeam],
+    queryFn: () => apiGet(`/dashboard/escalation-team-scorecard${buildParams(dateFrom, dateTo, escalationTeam)}`),
     enabled,
   });
 }
 
-export function useEscalationTopics(enabled = true, dateFrom?: string, dateTo?: string) {
+export function useEscalationTopics(enabled = true, dateFrom?: string, dateTo?: string, escalationTeam?: string) {
   return useQuery<EscalationTopic[]>({
-    queryKey: ["escalationTopics", dateFrom, dateTo],
-    queryFn: () => apiGet(`/dashboard/escalation-topics${buildParams(dateFrom, dateTo)}`),
+    queryKey: ["escalationTopics", dateFrom, dateTo, escalationTeam],
+    queryFn: () => apiGet(`/dashboard/escalation-topics${buildParams(dateFrom, dateTo, escalationTeam)}`),
     enabled,
   });
 }
 
-export function useTimeBeforeEscalation(enabled = true, dateFrom?: string, dateTo?: string) {
+export function useTimeBeforeEscalation(enabled = true, dateFrom?: string, dateTo?: string, escalationTeam?: string) {
   return useQuery<TimeBeforeEscalation>({
-    queryKey: ["timeBeforeEscalation", dateFrom, dateTo],
-    queryFn: () => apiGet(`/dashboard/time-before-escalation${buildParams(dateFrom, dateTo)}`),
+    queryKey: ["timeBeforeEscalation", dateFrom, dateTo, escalationTeam],
+    queryFn: () => apiGet(`/dashboard/time-before-escalation${buildParams(dateFrom, dateTo, escalationTeam)}`),
     enabled,
   });
 }
 
-export function useEscalationRateByTeam(enabled = true, dateFrom?: string, dateTo?: string) {
+export function useEscalationAckPercentiles(enabled = true, dateFrom?: string, dateTo?: string, escalationTeam?: string) {
+  return useQuery<EscalationAckPercentiles>({
+    queryKey: ["escalationAckPercentiles", dateFrom, dateTo, escalationTeam],
+    queryFn: () => apiGet(`/dashboard/escalation-ack-percentiles${buildParams(dateFrom, dateTo, escalationTeam)}`),
+    enabled,
+  });
+}
+
+export function useEscalationLifecycle(enabled = true, dateFrom?: string, dateTo?: string, escalationTeam?: string) {
+  return useQuery<LifecycleStage[]>({
+    queryKey: ["escalationLifecycle", dateFrom, dateTo, escalationTeam],
+    queryFn: () => apiGet(`/dashboard/escalation-lifecycle${buildParams(dateFrom, dateTo, escalationTeam)}`),
+    enabled,
+  });
+}
+
+export function useEscalationRateByTeam(enabled = true, dateFrom?: string, dateTo?: string, escalationTeam?: string) {
   return useQuery<TeamEscalationRate[]>({
-    queryKey: ["escalationRateByTeam", dateFrom, dateTo],
-    queryFn: () => apiGet(`/dashboard/escalation-rate-by-team${buildParams(dateFrom, dateTo)}`),
+    queryKey: ["escalationRateByTeam", dateFrom, dateTo, escalationTeam],
+    queryFn: () => apiGet(`/dashboard/escalation-rate-by-team${buildParams(dateFrom, dateTo, escalationTeam)}`),
     enabled,
   });
 }
