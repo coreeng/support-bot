@@ -6,7 +6,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { getDateRangeFromFilter, PRESET_DAYS } from "@/lib/dateRange";
 import {
   useEscalationAckPercentiles,
-  useEscalationLifecycle,
   useEscalationRate,
   useEscalationRateByTeam,
   useEscalationTeams,
@@ -194,14 +193,8 @@ export default function DashboardsPage() {
     refetch: refetchEscAck,
     isFetching: isFetchingEscAck,
   } = useEscalationAckPercentiles(isEscalationActive, dateRange.from, dateRange.to, escalationTeam);
-  const {
-    data: escalationLifecycle,
-    refetch: refetchEscLifecycle,
-    isFetching: isFetchingEscLifecycle,
-  } = useEscalationLifecycle(isEscalationActive, dateRange.from, dateRange.to, escalationTeam);
   const isRefreshingEscalationSla =
     isFetchingEscAck ||
-    isFetchingEscLifecycle ||
     isFetchingEscRate ||
     isFetchingResEscVsNot ||
     isFetchingEscScorecard ||
@@ -348,7 +341,6 @@ export default function DashboardsPage() {
               timeBeforeEscalation={timeBeforeEscalation}
               escalationRateByTeam={escalationRateByTeam}
               escalationAckPercentiles={escalationAckPercentiles}
-              escalationLifecycle={escalationLifecycle}
               escalationTeam={escalationTeam}
               onEscalationTeamChange={(team) => setParams({ escalationTeam: team ?? "" })}
               isRefreshing={isRefreshingEscalationSla}
@@ -360,7 +352,6 @@ export default function DashboardsPage() {
                 refetchTimeBeforeEsc();
                 refetchEscRateByTeam();
                 refetchEscAck();
-                refetchEscLifecycle();
               }}
             />
           )}

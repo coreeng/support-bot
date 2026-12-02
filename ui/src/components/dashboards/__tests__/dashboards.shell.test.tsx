@@ -55,7 +55,6 @@ const mockEscalationHooks = {
   useTimeBeforeEscalation: mockEscalationHook(undefined),
   useEscalationRateByTeam: mockEscalationHook([]),
   useEscalationAckPercentiles: mockEscalationHook(undefined),
-  useEscalationLifecycle: mockEscalationHook(undefined),
 };
 let mockEscalationTeams: { name: string; label: string }[] | undefined;
 
@@ -76,7 +75,6 @@ jest.mock("../../../lib/hooks", () => ({
   useTimeBeforeEscalation: (...args: unknown[]) => mockEscalationHooks.useTimeBeforeEscalation(...args),
   useEscalationRateByTeam: (...args: unknown[]) => mockEscalationHooks.useEscalationRateByTeam(...args),
   useEscalationAckPercentiles: (...args: unknown[]) => mockEscalationHooks.useEscalationAckPercentiles(...args),
-  useEscalationLifecycle: (...args: unknown[]) => mockEscalationHooks.useEscalationLifecycle(...args),
   useEscalationTeams: () => ({ data: mockEscalationTeams }),
   useWeeklyTicketCounts: () => ({ data: [] }),
   useWeeklyComparison: () => ({ data: [] }),

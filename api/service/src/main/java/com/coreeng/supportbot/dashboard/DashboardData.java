@@ -93,23 +93,21 @@ public final class DashboardData {
     public record TimeBeforeEscalation(long escalations, double p50, double p90) {}
 
     /**
-     * Business seconds from a manual escalation opening to the escalated team's first response, over the manual
-     * escalations opened in the window that are tracked for acknowledgement; the percentiles are 0 when none is
-     * acknowledged. {@code resolvedWithoutAck} counts those resolved with no acknowledgement.
+     * Acknowledgement times, in business seconds, over the manual escalations opened in the window that are tracked
+     * for acknowledgement. {@code p50}/{@code p90}: from the escalation opening to the escalated team's first response.
+     * {@code resolvedWithoutAck} counts those resolved with no acknowledgement. {@code ackToResolvedP50}/{@code P90}:
+     * from that response to the escalation resolving, over the {@code resolvedAfterAck} escalations that were both
+     * acknowledged and resolved. Percentiles are 0 when there is nothing to measure.
      */
     public record EscalationAckPercentiles(
-            long acknowledged, long total, long resolvedWithoutAck, double p50, double p90) {}
-
-    /**
-     * One stage of a manual escalation's life, in business seconds: {@code before_escalation} (ticket opened to
-     * escalated), {@code awaiting_ack} (escalated to acknowledged) or {@code ack_to_resolved}. {@code escalations}
-     * counts the escalations where both ends of the stage exist; the percentiles are null when there are none.
-     */
-    public record LifecycleStage(
-            String stage,
-            long escalations,
-            @Nullable Double p50,
-            @Nullable Double p90) {}
+            long acknowledged,
+            long total,
+            long resolvedWithoutAck,
+            double p50,
+            double p90,
+            long resolvedAfterAck,
+            double ackToResolvedP50,
+            double ackToResolvedP90) {}
 
     /** Share of a requesting team's tickets, opened in the window, that were escalated at least once. */
     public record TeamEscalationRate(String team, long tickets, long escalatedTickets, double rate) {}

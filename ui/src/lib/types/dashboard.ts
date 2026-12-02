@@ -100,24 +100,20 @@ export interface TimeBeforeEscalation {
   p90: number;
 }
 
-/** Seconds from a manual escalation opening to the escalated team's first response; percentiles are 0 when none is acknowledged. */
+/** Acknowledgement times in seconds, over tracked manual escalations; percentiles are 0 when there is nothing to measure. */
 export interface EscalationAckPercentiles {
   acknowledged: number;
   total: number;
   /** Resolved with no acknowledgement. */
   resolvedWithoutAck: number;
+  /** From the escalation opening to the escalated team's first response. */
   p50: number;
   p90: number;
-}
-
-export type LifecycleStageName = "before_escalation" | "awaiting_ack" | "ack_to_resolved";
-
-/** One stage of a manual escalation's life; `escalations` counts those where both ends of the stage exist. */
-export interface LifecycleStage {
-  stage: LifecycleStageName;
-  escalations: number;
-  p50: number | null;
-  p90: number | null;
+  /** Escalations that were both acknowledged and resolved. */
+  resolvedAfterAck: number;
+  /** From the first response to the escalation resolving, over `resolvedAfterAck`. */
+  ackToResolvedP50: number;
+  ackToResolvedP90: number;
 }
 
 /** Share of a requesting team's tickets opened in the range that were escalated. `rate` is a fraction in [0, 1]. */

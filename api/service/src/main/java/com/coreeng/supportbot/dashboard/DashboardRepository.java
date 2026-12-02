@@ -69,12 +69,6 @@ public interface DashboardRepository {
         return getEscalationAckPercentiles(dateFrom, dateTo, null);
     }
 
-    List<LifecycleStage> getEscalationLifecycle(LocalDate dateFrom, LocalDate dateTo, @Nullable String escalationTeam);
-
-    default List<LifecycleStage> getEscalationLifecycle(LocalDate dateFrom, LocalDate dateTo) {
-        return getEscalationLifecycle(dateFrom, dateTo, null);
-    }
-
     List<TeamEscalationRate> getEscalationRateByTeam(
             LocalDate dateFrom, LocalDate dateTo, @Nullable String escalationTeam);
 

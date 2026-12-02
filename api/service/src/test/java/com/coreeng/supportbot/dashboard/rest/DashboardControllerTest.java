@@ -15,7 +15,6 @@ import com.coreeng.supportbot.dashboard.DashboardData.EscalationTopic;
 import com.coreeng.supportbot.dashboard.DashboardData.Granularity;
 import com.coreeng.supportbot.dashboard.DashboardData.IncomingVsResolved;
 import com.coreeng.supportbot.dashboard.DashboardData.IncomingVsResolvedRate;
-import com.coreeng.supportbot.dashboard.DashboardData.LifecycleStage;
 import com.coreeng.supportbot.dashboard.DashboardData.ResolutionByEscalation;
 import com.coreeng.supportbot.dashboard.DashboardData.TeamEscalationRate;
 import com.coreeng.supportbot.dashboard.DashboardData.TeamScorecard;
@@ -152,7 +151,7 @@ class DashboardControllerTest {
     @Test
     void escalationAckPercentiles_serialisesCountsAndPercentiles() throws Exception {
         when(dashboardQueryService.getEscalationAckPercentiles(FROM, TO, null))
-                .thenReturn(new EscalationAckPercentiles(3, 4, 1, 900.0, 4680.0));
+                .thenReturn(new EscalationAckPercentiles(3, 4, 1, 900.0, 4680.0, 2, 10800.0, 14400.0));
 
         mockMvc.perform(withRange(get("/dashboard/escalation-ack-percentiles")))
                 .andExpect(status().isOk())
@@ -160,22 +159,10 @@ class DashboardControllerTest {
                 .andExpect(jsonPath("$.total").value(4))
                 .andExpect(jsonPath("$.resolvedWithoutAck").value(1))
                 .andExpect(jsonPath("$.p50").value(900.0))
-                .andExpect(jsonPath("$.p90").value(4680.0));
-    }
-
-    @Test
-    void escalationLifecycle_serialisesStagesInOrder() throws Exception {
-        when(dashboardQueryService.getEscalationLifecycle(FROM, TO, null))
-                .thenReturn(List.of(
-                        new LifecycleStage("before_escalation", 3, 3600.0, 9360.0),
-                        new LifecycleStage("awaiting_ack", 2, 900.0, 4680.0),
-                        new LifecycleStage("ack_to_resolved", 0, null, null)));
-
-        mockMvc.perform(withRange(get("/dashboard/escalation-lifecycle")))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].stage").value("before_escalation"))
-                .andExpect(jsonPath("$[1].escalations").value(2))
-                .andExpect(jsonPath("$[2].p50").doesNotExist());
+                .andExpect(jsonPath("$.p90").value(4680.0))
+                .andExpect(jsonPath("$.resolvedAfterAck").value(2))
+                .andExpect(jsonPath("$.ackToResolvedP50").value(10800.0))
+                .andExpect(jsonPath("$.ackToResolvedP90").value(14400.0));
     }
 
     @Test
@@ -221,7 +208,7 @@ class DashboardControllerTest {
         when(escalationTeamsRegistry.findEscalationTeamByCode("team-a"))
                 .thenReturn(new EscalationTeam("Team A", "team-a", "slack:S0123456789"));
         when(dashboardQueryService.getEscalationAckPercentiles(FROM, TO, "team-a"))
-                .thenReturn(new EscalationAckPercentiles(1, 2, 1, 60.0, 60.0));
+                .thenReturn(new EscalationAckPercentiles(1, 2, 1, 60.0, 60.0, 0, 0.0, 0.0));
 
         mockMvc.perform(withRange(get("/dashboard/escalation-ack-percentiles")).param("escalationTeam", "team-a"))
                 .andExpect(status().isOk())
@@ -232,16 +219,17 @@ class DashboardControllerTest {
     void escalationEndpoints_rejectAnUnknownTeam() throws Exception {
         when(escalationTeamsRegistry.findEscalationTeamByCode("nope")).thenReturn(null);
 
-        mockMvc.perform(withRange(get("/dashboard/escalation-lifecycle")).param("escalationTeam", "nope"))
+        mockMvc.perform(withRange(get("/dashboard/escalation-ack-percentiles")).param("escalationTeam", "nope"))
                 .andExpect(status().isBadRequest());
         verifyNoInteractions(dashboardQueryService);
     }
 
     @Test
     void escalationEndpoints_treatABlankTeamAsAllTeams() throws Exception {
-        when(dashboardQueryService.getEscalationLifecycle(FROM, TO, null)).thenReturn(List.of());
+        when(dashboardQueryService.getEscalationAckPercentiles(FROM, TO, null))
+                .thenReturn(new EscalationAckPercentiles(0, 0, 0, 0.0, 0.0, 0, 0.0, 0.0));
 
-        mockMvc.perform(withRange(get("/dashboard/escalation-lifecycle")).param("escalationTeam", ""))
+        mockMvc.perform(withRange(get("/dashboard/escalation-ack-percentiles")).param("escalationTeam", ""))
                 .andExpect(status().isOk());
         verifyNoInteractions(escalationTeamsRegistry);
     }

@@ -1,5 +1,5 @@
 // src/components/dashboards/EscalationJourney.tsx
-import type { EscalationAckPercentiles, LifecycleStage, TimeBeforeEscalation } from "@/lib/types/dashboard";
+import type { EscalationAckPercentiles, TimeBeforeEscalation } from "@/lib/types/dashboard";
 import { formatDuration, formatPercent, formatTicketCount } from "@/lib/utils";
 import { ChevronRight } from "lucide-react";
 import React from "react";
@@ -14,7 +14,6 @@ interface EscalationJourneyProps {
   allTeams: boolean;
   timeBeforeEscalation: TimeBeforeEscalation | undefined;
   ackPercentiles: EscalationAckPercentiles | undefined;
-  lifecycle: LifecycleStage[] | undefined;
 }
 
 interface JourneyTileProps {
@@ -72,7 +71,6 @@ export function EscalationJourney({
   allTeams,
   timeBeforeEscalation,
   ackPercentiles,
-  lifecycle,
 }: EscalationJourneyProps) {
   const waited = timeBeforeEscalation?.escalations ?? 0;
   const toEscalate = durations(waited, timeBeforeEscalation?.p50, timeBeforeEscalation?.p90);
@@ -82,10 +80,8 @@ export function EscalationJourney({
   const resolvedWithoutAck = ackPercentiles?.resolvedWithoutAck ?? 0;
   const toAcknowledge = durations(acknowledged, ackPercentiles?.p50, ackPercentiles?.p90);
 
-  // Tolerate a non-array payload as "no data".
-  const ackToResolved = (Array.isArray(lifecycle) ? lifecycle : []).find((s) => s.stage === "ack_to_resolved");
-  const resolvedAfterAck = ackToResolved?.escalations ?? 0;
-  const toResolve = durations(resolvedAfterAck, ackToResolved?.p50, ackToResolved?.p90);
+  const resolvedAfterAck = ackPercentiles?.resolvedAfterAck ?? 0;
+  const toResolve = durations(resolvedAfterAck, ackPercentiles?.ackToResolvedP50, ackPercentiles?.ackToResolvedP90);
 
   const tiles: JourneyTileProps[] = [
     {

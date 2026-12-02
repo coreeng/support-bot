@@ -8,9 +8,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.jooq.DSLContext;
 import org.jooq.impl.DSL;
@@ -555,10 +553,6 @@ public class JdbcDashboardRepository implements DashboardRepository {
                     ORDER BY o.date DESC, o.id DESC LIMIT 1)
                 ORDER BY tl.id LIMIT 1)))""";
 
-    /** The escalation lifecycle stages, in order. */
-    private static final List<String> LIFECYCLE_STAGES =
-            List.of("before_escalation", "awaiting_ack", "ack_to_resolved");
-
     /** The zone whose working hours business durations count. */
     private static final String BUSINESS_ZONE = "'Europe/London'";
 
@@ -831,9 +825,16 @@ public class JdbcDashboardRepository implements DashboardRepository {
         String dateFilter = buildDateFilter(dateFrom, dateTo, "ed.open_ts") + teamFilter(escalationTeam, "ed.team_id");
 
         // Tracked manual escalations opened in the window; those not acknowledged count towards the total only.
+        // Acknowledged-to-resolved needs both an acknowledgement and a resolution, ending where escalations end today.
         String sql = """
             WITH acks AS (
-                SELECT %1$s AS ack, ed.resolved_ts IS NOT NULL AS resolved
+                SELECT
+                    %1$s AS ack,
+                    ed.resolved_ts IS NOT NULL AS resolved,
+                    CASE WHEN ed.ack_ts IS NOT NULL AND ed.ack_ts >= ed.open_ts AND ed.resolved_ts IS NOT NULL
+                            AND %3$s >= ed.ack_ts
+                        THEN EXTRACT(EPOCH FROM business_time_between(ed.ack_ts::timestamptz, %3$s, %4$s))
+                    END AS ack_to_resolved
                 FROM aggregated_escalation_data ed
                 WHERE ed.open_ts IS NOT NULL
                   AND ed.source = 'manual'
@@ -845,73 +846,26 @@ public class JdbcDashboardRepository implements DashboardRepository {
                 COUNT(ack) AS acknowledged,
                 COUNT(*) FILTER (WHERE resolved AND ack IS NULL) AS resolved_without_ack,
                 percentile_cont(0.5) WITHIN GROUP (ORDER BY ack) AS p50,
-                percentile_cont(0.9) WITHIN GROUP (ORDER BY ack) AS p90
+                percentile_cont(0.9) WITHIN GROUP (ORDER BY ack) AS p90,
+                COUNT(ack_to_resolved) AS resolved_after_ack,
+                percentile_cont(0.5) WITHIN GROUP (ORDER BY ack_to_resolved) AS ack_to_resolved_p50,
+                percentile_cont(0.9) WITHIN GROUP (ORDER BY ack_to_resolved) AS ack_to_resolved_p90
             FROM acks
-            """.formatted(ACK_SECONDS, dateFilter);
+            """.formatted(ACK_SECONDS, dateFilter, ESCALATION_END, BUSINESS_ZONE);
 
         var result = dsl.resultQuery(sql).fetchOne();
         if (result == null) {
-            return new EscalationAckPercentiles(0, 0, 0, 0.0, 0.0);
+            return new EscalationAckPercentiles(0, 0, 0, 0.0, 0.0, 0, 0.0, 0.0);
         }
         return new EscalationAckPercentiles(
                 nullToZero(result.get("acknowledged", Long.class)),
                 nullToZero(result.get("total", Long.class)),
                 nullToZero(result.get("resolved_without_ack", Long.class)),
                 nullToZero(result.get("p50", Double.class)),
-                nullToZero(result.get("p90", Double.class)));
-    }
-
-    @Override
-    public List<LifecycleStage> getEscalationLifecycle(
-            LocalDate dateFrom, LocalDate dateTo, @Nullable String escalationTeam) {
-        String dateFilter = buildDateFilter(dateFrom, dateTo, "ed.open_ts") + teamFilter(escalationTeam, "ed.team_id");
-
-        // Manual escalations opened in the window. Each stage uses only the escalations where both of its ends exist.
-        String sql = """
-            WITH esc AS (
-                SELECT
-                    CASE WHEN td.first_open_ts IS NOT NULL AND ed.open_ts >= td.first_open_ts
-                        THEN EXTRACT(EPOCH FROM business_time_between(
-                            td.first_open_ts::timestamptz, ed.open_ts::timestamptz, %3$s))
-                    END AS before_escalation,
-                    %4$s AS awaiting_ack,
-                    CASE WHEN ed.ack_ts IS NOT NULL AND ed.ack_ts >= ed.open_ts AND ed.resolved_ts IS NOT NULL
-                            AND %1$s >= ed.ack_ts
-                        THEN EXTRACT(EPOCH FROM business_time_between(ed.ack_ts::timestamptz, %1$s, %3$s))
-                    END AS ack_to_resolved
-                FROM aggregated_escalation_data ed
-                LEFT JOIN aggregated_ticket_data td ON td.ticket_id = ed.ticket_id
-                WHERE ed.open_ts IS NOT NULL
-                  AND ed.source = 'manual'
-                  %2$s
-            )
-            SELECT stage, ord, COUNT(seconds) AS escalations,
-                percentile_cont(0.5) WITHIN GROUP (ORDER BY seconds) AS p50,
-                percentile_cont(0.9) WITHIN GROUP (ORDER BY seconds) AS p90
-            FROM esc
-            CROSS JOIN LATERAL (VALUES
-                ('before_escalation', 1, before_escalation),
-                ('awaiting_ack', 2, awaiting_ack),
-                ('ack_to_resolved', 3, ack_to_resolved)) AS s(stage, ord, seconds)
-            GROUP BY stage, ord
-            ORDER BY ord
-            """.formatted(ESCALATION_END, dateFilter, BUSINESS_ZONE, ACK_SECONDS);
-
-        Map<String, LifecycleStage> byStage = new HashMap<>();
-        dsl.resultQuery(sql).forEach(r -> {
-            String stage = r.get("stage", String.class);
-            byStage.put(
-                    stage,
-                    new LifecycleStage(
-                            stage,
-                            nullToZero(r.get("escalations", Long.class)),
-                            r.get("p50", Double.class),
-                            r.get("p90", Double.class)));
-        });
-        // Every stage is always listed, in order, so the panel's layout does not depend on the data.
-        return LIFECYCLE_STAGES.stream()
-                .map(stage -> byStage.getOrDefault(stage, new LifecycleStage(stage, 0, null, null)))
-                .toList();
+                nullToZero(result.get("p90", Double.class)),
+                nullToZero(result.get("resolved_after_ack", Long.class)),
+                nullToZero(result.get("ack_to_resolved_p50", Double.class)),
+                nullToZero(result.get("ack_to_resolved_p90", Double.class)));
     }
 
     @Override

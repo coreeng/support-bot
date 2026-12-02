@@ -101,12 +101,16 @@ describe("EscalationSLASection", () => {
         escalationTopics={topics}
         timeBeforeEscalation={{ escalations: 2, p50: 1800, p90: 3240 }}
         escalationRateByTeam={[{ team: "tenant-a", tickets: 8, escalatedTickets: 2, rate: 0.25 }]}
-        escalationAckPercentiles={{ acknowledged: 3, total: 4, resolvedWithoutAck: 1, p50: 900, p90: 4680 }}
-        escalationLifecycle={[
-          { stage: "before_escalation", escalations: 3, p50: 3600, p90: 9360 },
-          { stage: "awaiting_ack", escalations: 3, p50: 900, p90: 4680 },
-          { stage: "ack_to_resolved", escalations: 1, p50: 10800, p90: 10800 },
-        ]}
+        escalationAckPercentiles={{
+          acknowledged: 3,
+          total: 4,
+          resolvedWithoutAck: 1,
+          p50: 900,
+          p90: 4680,
+          resolvedAfterAck: 1,
+          ackToResolvedP50: 10800,
+          ackToResolvedP90: 10800,
+        }}
         isRefreshing={false}
         onRefresh={jest.fn()}
         {...overrides}
@@ -211,7 +215,6 @@ describe("EscalationSLASection", () => {
       timeBeforeEscalation: undefined,
       escalationRateByTeam: undefined,
       escalationAckPercentiles: undefined,
-      escalationLifecycle: undefined,
     });
 
     expect(screen.getByText("No escalations in this range")).toBeInTheDocument();

@@ -157,14 +157,6 @@ public class DashboardController {
                 dateFrom, dateTo, checkedEscalationTeam(escalationTeam));
     }
 
-    @GetMapping("/escalation-lifecycle")
-    public List<LifecycleStage> getEscalationLifecycle(
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateFrom,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateTo,
-            @RequestParam(required = false) @Nullable String escalationTeam) {
-        return dashboardQueryService.getEscalationLifecycle(dateFrom, dateTo, checkedEscalationTeam(escalationTeam));
-    }
-
     @GetMapping("/escalation-rate-by-team")
     public List<TeamEscalationRate> getEscalationRateByTeam(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateFrom,

@@ -7,7 +7,6 @@ import type {
   EscalationRate,
   EscalationTeamScorecardRow,
   EscalationTopic,
-  LifecycleStage,
   ResolutionByEscalation,
   TeamEscalationRate,
   TimeBeforeEscalation,
@@ -46,7 +45,6 @@ interface EscalationSLASectionProps {
   timeBeforeEscalation: TimeBeforeEscalation | undefined;
   escalationRateByTeam: TeamEscalationRate[] | undefined;
   escalationAckPercentiles: EscalationAckPercentiles | undefined;
-  escalationLifecycle: LifecycleStage[] | undefined;
   /** The receiving team every panel is narrowed to; undefined for all teams. */
   escalationTeam?: string;
   onEscalationTeamChange?: (team: string | undefined) => void;
@@ -62,7 +60,6 @@ export function EscalationSLASection({
   timeBeforeEscalation,
   escalationRateByTeam,
   escalationAckPercentiles,
-  escalationLifecycle,
   escalationTeam,
   onEscalationTeamChange,
   isRefreshing,
@@ -121,7 +118,6 @@ export function EscalationSLASection({
           allTeams={!escalationTeam}
           timeBeforeEscalation={timeBeforeEscalation}
           ackPercentiles={escalationAckPercentiles}
-          lifecycle={escalationLifecycle}
         />
       </div>
 

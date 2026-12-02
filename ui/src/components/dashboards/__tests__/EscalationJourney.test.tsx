@@ -11,12 +11,16 @@ describe("EscalationJourney", () => {
         escalatedWording="escalated"
         allTeams
         timeBeforeEscalation={{ escalations: 2, p50: 1800, p90: 3240 }}
-        ackPercentiles={{ acknowledged: 3, total: 4, resolvedWithoutAck: 1, p50: 900, p90: 4680 }}
-        lifecycle={[
-          { stage: "before_escalation", escalations: 3, p50: 3600, p90: 9360 },
-          { stage: "awaiting_ack", escalations: 3, p50: 900, p90: 4680 },
-          { stage: "ack_to_resolved", escalations: 1, p50: 10800, p90: 14400 },
-        ]}
+        ackPercentiles={{
+          acknowledged: 3,
+          total: 4,
+          resolvedWithoutAck: 1,
+          p50: 900,
+          p90: 4680,
+          resolvedAfterAck: 1,
+          ackToResolvedP50: 10800,
+          ackToResolvedP90: 14400,
+        }}
         {...overrides}
       />
     );
@@ -78,8 +82,16 @@ describe("EscalationJourney", () => {
       tickets: 0,
       escalatedTickets: 0,
       timeBeforeEscalation: { escalations: 0, p50: 0, p90: 0 },
-      ackPercentiles: { acknowledged: 0, total: 1, resolvedWithoutAck: 0, p50: 0, p90: 0 },
-      lifecycle: [{ stage: "ack_to_resolved", escalations: 0, p50: null, p90: null }],
+      ackPercentiles: {
+        acknowledged: 0,
+        total: 1,
+        resolvedWithoutAck: 0,
+        p50: 0,
+        p90: 0,
+        resolvedAfterAck: 0,
+        ackToResolvedP50: 0,
+        ackToResolvedP90: 0,
+      },
     });
 
     for (const label of ["Escalation rate", "Time to escalate", "Time to acknowledge", "Acknowledged to resolved"]) {
@@ -91,7 +103,7 @@ describe("EscalationJourney", () => {
   });
 
   it("handles missing data", () => {
-    renderJourney({ timeBeforeEscalation: undefined, ackPercentiles: undefined, lifecycle: undefined });
+    renderJourney({ timeBeforeEscalation: undefined, ackPercentiles: undefined });
 
     expect(within(tile("Time to escalate")).getByText("—")).toBeInTheDocument();
     expect(within(tile("Time to acknowledge")).getByText("—")).toBeInTheDocument();

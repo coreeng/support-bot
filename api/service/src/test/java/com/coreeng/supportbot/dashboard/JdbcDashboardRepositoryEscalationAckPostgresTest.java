@@ -1,11 +1,9 @@
 package com.coreeng.supportbot.dashboard;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.tuple;
 import static org.assertj.core.api.Assertions.within;
 
 import com.coreeng.supportbot.dashboard.DashboardData.EscalationAckPercentiles;
-import com.coreeng.supportbot.dashboard.DashboardData.LifecycleStage;
 import com.coreeng.supportbot.dashboard.DashboardData.TeamScorecard;
 import com.coreeng.supportbot.summary.SummaryTestFixtures;
 import java.sql.Timestamp;
@@ -170,36 +168,29 @@ class JdbcDashboardRepositoryEscalationAckPostgresTest {
 
         EscalationAckPercentiles result = repository.getEscalationAckPercentiles(day, day);
 
-        assertThat(result).isEqualTo(new EscalationAckPercentiles(0, 0, 0, 0.0, 0.0));
+        assertThat(result).isEqualTo(new EscalationAckPercentiles(0, 0, 0, 0.0, 0.0, 0, 0.0, 0.0));
     }
 
     @Test
-    void lifecycleListsEachStageWithTheEscalationsWhereBothEndsExist() {
-        List<LifecycleStage> stages = repository.getEscalationLifecycle(FROM, TO);
+    void ackToResolvedCoversEscalationsThatWereAcknowledgedAndResolved() {
+        EscalationAckPercentiles result = repository.getEscalationAckPercentiles(FROM, TO);
 
-        assertThat(stages)
-                .extracting(LifecycleStage::stage, LifecycleStage::escalations)
-                .containsExactly(
-                        tuple("before_escalation", 3L), tuple("awaiting_ack", 2L), tuple("ack_to_resolved", 1L));
-        assertThat(stages.get(0).p50()).isCloseTo(HOUR, within(1.0));
-        assertThat(stages.get(0).p90()).isCloseTo(2.6 * HOUR, within(1.0));
-        assertThat(stages.get(1).p50()).isCloseTo(2 * HOUR, within(1.0));
-        assertThat(stages.get(2).p50()).isCloseTo(3 * HOUR, within(1.0));
+        // Only day 1's escalation has both: acknowledged at 11:00, resolved at 14:00.
+        assertThat(result.resolvedAfterAck()).isEqualTo(1);
+        assertThat(result.ackToResolvedP50()).isCloseTo(3 * HOUR, within(1.0));
+        assertThat(result.ackToResolvedP90()).isCloseTo(3 * HOUR, within(1.0));
     }
 
     @Test
-    void lifecycleStagesAreListedEvenWhenEmpty() {
-        LocalDate day = LocalDate.of(2001, 2, 5);
+    void ackToResolvedLeavesOutAnAckAfterTheEscalationEnded() {
+        // The ticket's last activity, where the escalation ends, comes before the acknowledgement.
+        long t5 = insertTicket(at(10, 9), at(10, 12));
+        insertEscalation(t5, TEAM_A, "manual", at(10, 10), at(10, 12), at(10, 13));
 
-        List<LifecycleStage> stages = repository.getEscalationLifecycle(day, day);
+        EscalationAckPercentiles result = repository.getEscalationAckPercentiles(FROM, TO);
 
-        assertThat(stages)
-                .extracting(
-                        LifecycleStage::stage, LifecycleStage::escalations, LifecycleStage::p50, LifecycleStage::p90)
-                .containsExactly(
-                        tuple("before_escalation", 0L, null, null),
-                        tuple("awaiting_ack", 0L, null, null),
-                        tuple("ack_to_resolved", 0L, null, null));
+        assertThat(result.acknowledged()).isEqualTo(3);
+        assertThat(result.resolvedAfterAck()).isEqualTo(1);
     }
 
     @Test
@@ -235,18 +226,17 @@ class JdbcDashboardRepositoryEscalationAckPostgresTest {
     }
 
     @Test
-    void ackAndLifecycleForATeamUseItsEscalationsOnly() {
+    void ackPercentilesForATeamUseItsEscalationsOnly() {
         EscalationAckPercentiles teamA = repository.getEscalationAckPercentiles(FROM, TO, TEAM_A);
-        List<LifecycleStage> teamB = repository.getEscalationLifecycle(FROM, TO, TEAM_B);
+        EscalationAckPercentiles teamB = repository.getEscalationAckPercentiles(FROM, TO, TEAM_B);
 
         assertThat(teamA.total()).isEqualTo(2);
         assertThat(teamA.acknowledged()).isEqualTo(2);
-        // Team B's only manual escalation waited 3h and is unacknowledged; its bot escalation is not counted.
-        assertThat(teamB)
-                .extracting(LifecycleStage::stage, LifecycleStage::escalations)
-                .containsExactly(
-                        tuple("before_escalation", 1L), tuple("awaiting_ack", 0L), tuple("ack_to_resolved", 0L));
-        assertThat(teamB.getFirst().p50()).isCloseTo(3 * HOUR, within(1.0));
+        assertThat(teamA.resolvedAfterAck()).isEqualTo(1);
+        // Team B's only manual escalation is unacknowledged; its bot escalation is not counted.
+        assertThat(teamB.total()).isEqualTo(1);
+        assertThat(teamB.acknowledged()).isZero();
+        assertThat(teamB.resolvedAfterAck()).isZero();
     }
 
     private static LocalDateTime at(int dayOfJanuary2001, int hour) {

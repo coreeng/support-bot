@@ -49,8 +49,8 @@ escalation panels are.
 
 The Escalation section can be narrowed to one receiving team, so a team sees its own numbers rather than everyone's.
 
-- **Escalation panels** (ack time, acknowledged, lifecycle, receiving-team table, topics, time before escalating) keep
-  only that team's escalations.
+- **Escalation panels** (time to escalate, time to acknowledge, acknowledged to resolved, receiving-team table,
+  topics) keep only that team's escalations.
 - **Ticket panels** (escalation rate, rate over time, rate by requesting team) keep the same ticket cohort, but
   "escalated" means escalated to that team.
 - **Escalated vs not** compares tickets escalated to that team with tickets never escalated; tickets escalated only to

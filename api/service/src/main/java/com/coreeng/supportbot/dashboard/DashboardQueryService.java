@@ -74,11 +74,6 @@ public class DashboardQueryService {
         return dashboardRepository.getEscalationAckPercentiles(dateFrom, dateTo, escalationTeam);
     }
 
-    public List<LifecycleStage> getEscalationLifecycle(
-            LocalDate dateFrom, LocalDate dateTo, @Nullable String escalationTeam) {
-        return dashboardRepository.getEscalationLifecycle(dateFrom, dateTo, escalationTeam);
-    }
-
     public List<TeamEscalationRate> getEscalationRateByTeam(
             LocalDate dateFrom, LocalDate dateTo, @Nullable String escalationTeam) {
         return dashboardRepository.getEscalationRateByTeam(dateFrom, dateTo, escalationTeam);

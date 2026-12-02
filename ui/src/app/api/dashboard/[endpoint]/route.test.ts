@@ -31,12 +31,15 @@ describe("dashboard BFF route", () => {
   it("forwards the escalation team to the new escalation endpoints", async () => {
     mockBackendFetch.mockResolvedValue({ ok: false, status: 400 } as Response);
     const request = {
-      nextUrl: new URL("http://localhost/api/dashboard/escalation-lifecycle?dateFrom=2024-01-01&escalationTeam=team-a&other=x"),
+      nextUrl: new URL("http://localhost/api/dashboard/escalation-ack-percentiles?dateFrom=2024-01-01&escalationTeam=team-a&other=x"),
     } as unknown as NextRequest;
 
-    await GET(request, { params: Promise.resolve({ endpoint: "escalation-lifecycle" }) });
+    await GET(request, { params: Promise.resolve({ endpoint: "escalation-ack-percentiles" }) });
 
-    expect(mockBackendFetch).toHaveBeenCalledWith(request, "/dashboard/escalation-lifecycle?dateFrom=2024-01-01&escalationTeam=team-a");
+    expect(mockBackendFetch).toHaveBeenCalledWith(
+      request,
+      "/dashboard/escalation-ack-percentiles?dateFrom=2024-01-01&escalationTeam=team-a"
+    );
   });
 
   it("returns 401 when the authenticated backend fetch has no session token", async () => {

@@ -48,8 +48,7 @@ public class EscalationDashboardApiTests {
             "/dashboard/escalation-topics",
             "/dashboard/time-before-escalation",
             "/dashboard/escalation-rate-by-team",
-            "/dashboard/escalation-ack-percentiles",
-            "/dashboard/escalation-lifecycle");
+            "/dashboard/escalation-ack-percentiles");
 
     // A new Slack user each run: the service caches user profiles, so a reused one could already be cached, by
     // another test or by an earlier run against the same service.
@@ -96,13 +95,7 @@ public class EscalationDashboardApiTests {
         assertThat(ack.jsonPath().getLong("acknowledged")).isZero();
         assertThat(ack.jsonPath().getLong("total")).isZero();
         assertThat(ack.jsonPath().getLong("resolvedWithoutAck")).isZero();
-
-        var lifecycle = get(SUPPORT_ENGINEER_ROLE, "/dashboard/escalation-lifecycle" + EMPTY_WINDOW);
-        assertThat(lifecycle.statusCode()).isEqualTo(200);
-        // Every stage is listed, in order, even with nothing in it.
-        assertThat(lifecycle.jsonPath().getList("stage"))
-                .containsExactly("before_escalation", "awaiting_ack", "ack_to_resolved");
-        assertThat(lifecycle.jsonPath().getList("escalations", Long.class)).containsOnly(0L);
+        assertThat(ack.jsonPath().getLong("resolvedAfterAck")).isZero();
 
         for (String endpoint : List.of(
                 "/dashboard/resolution-escalated-vs-not",

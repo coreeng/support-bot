@@ -25,7 +25,6 @@ import type {
   InFlightPr,
   IncomingVsResolvedRate,
   IncomingVsResolvedRequestGranularity,
-  LifecycleStage,
   RepoInsights,
   RequestBreakdown,
   ResolutionByEscalation,
@@ -506,14 +505,6 @@ export function useEscalationAckPercentiles(enabled = true, dateFrom?: string, d
   return useQuery<EscalationAckPercentiles>({
     queryKey: ["escalationAckPercentiles", dateFrom, dateTo, escalationTeam],
     queryFn: () => apiGet(`/dashboard/escalation-ack-percentiles${buildParams(dateFrom, dateTo, escalationTeam)}`),
-    enabled,
-  });
-}
-
-export function useEscalationLifecycle(enabled = true, dateFrom?: string, dateTo?: string, escalationTeam?: string) {
-  return useQuery<LifecycleStage[]>({
-    queryKey: ["escalationLifecycle", dateFrom, dateTo, escalationTeam],
-    queryFn: () => apiGet(`/dashboard/escalation-lifecycle${buildParams(dateFrom, dateTo, escalationTeam)}`),
     enabled,
   });
 }
