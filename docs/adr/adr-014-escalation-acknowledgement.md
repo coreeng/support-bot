@@ -20,8 +20,8 @@ Record the escalated team's first response to each manual escalation, then show 
   as PR tracking does it: Slack user, then email, then platform teams. Escalation team codes are already checked
   against platform team codes at startup.
 - **Manual escalations only, for now.** The bot escalates when a PR review breaches its SLA. Its time before
-  escalating is set by the SLA rather than a person's judgement, and the team often responds on the PR rather than in
-  Slack, so mixing the two would blur both measures. Bot escalations still count towards the rate, topics and
+  escalating is set by the SLA rather than a person's judgement, and a response to it may happen on the PR rather than
+  in Slack, so mixing the two would blur both measures. Bot escalations still count towards the rate, topics and
   resolution panels.
 - **A response only counts while the escalation is open,** and only if it came after the escalation opened.
 - **Stored on the escalation row** (`acknowledged_at`), not as an `escalation_log` event, because an escalation's
