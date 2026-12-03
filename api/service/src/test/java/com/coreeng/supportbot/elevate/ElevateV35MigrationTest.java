@@ -29,10 +29,10 @@ class ElevateV35MigrationTest {
         JdbcTemplate database = new JdbcTemplate(dataSource);
         database.execute("CREATE SCHEMA " + schema);
         try {
-            migrate(dataSource, schema, "34");
+            migrate(schema, "34");
             seedV34Snapshot(database, schema);
 
-            migrate(dataSource, schema, "35");
+            migrate(schema, "35");
 
             assertNormalizedBackfill(database, schema);
             assertRawPayloadRetained(database, schema);
@@ -48,9 +48,13 @@ class ElevateV35MigrationTest {
         }
     }
 
-    private static void migrate(DataSource dataSource, String schema, String target) {
+    /**
+     * Migrates the scratch schema only. Flyway appends the connection's own search path to the schema it migrates, so a
+     * plain connection would let an unqualified {@code DROP ... IF EXISTS} in a migration reach the real schema.
+     */
+    private static void migrate(String schema, String target) {
         Flyway.configure()
-                .dataSource(dataSource)
+                .dataSource(dataSource(schema))
                 .locations("classpath:db/migration")
                 .defaultSchema(schema)
                 .schemas(schema)
@@ -211,11 +215,26 @@ class ElevateV35MigrationTest {
     }
 
     private static DataSource dataSource() {
-        String url =
-                value("supportbot.localDb.url", "SUPPORTBOT_LOCAL_DB_URL", "jdbc:postgresql://localhost:5432/postgres");
-        String username = value("supportbot.localDb.user", "SUPPORTBOT_LOCAL_DB_USER", "postgres");
-        String password = value("supportbot.localDb.password", "SUPPORTBOT_LOCAL_DB_PASSWORD", "postgres");
-        return new DriverManagerDataSource(url, username, password);
+        return new DriverManagerDataSource(url(), username(), password());
+    }
+
+    /** A connection whose search path is the given schema alone. */
+    private static DataSource dataSource(String schema) {
+        String url = url();
+        return new DriverManagerDataSource(
+                url + (url.contains("?") ? "&" : "?") + "currentSchema=" + schema, username(), password());
+    }
+
+    private static String url() {
+        return value("supportbot.localDb.url", "SUPPORTBOT_LOCAL_DB_URL", "jdbc:postgresql://localhost:5432/postgres");
+    }
+
+    private static String username() {
+        return value("supportbot.localDb.user", "SUPPORTBOT_LOCAL_DB_USER", "postgres");
+    }
+
+    private static String password() {
+        return value("supportbot.localDb.password", "SUPPORTBOT_LOCAL_DB_PASSWORD", "postgres");
     }
 
     private static String value(String systemProperty, String environmentVariable, String defaultValue) {

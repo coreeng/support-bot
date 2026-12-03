@@ -80,18 +80,26 @@ public class SlackAppInit implements InitializingBean {
                 .forEach((eventClass, handlers) -> {
                     app.event(eventClass, (event, ctx) -> {
                         String eventType = event.getEvent().getType();
-                        receivedCounter(TYPE_EVENT, eventType).increment();
+                        // Several handlers can run for one event. Each counts under its own label (the event type
+                        // unless the handler overrides metricLabel), and received is counted once per label, so
+                        // processed / received stays a per-handler success rate rather than adding up across them.
+                        handlers.stream()
+                                .map(handler -> handler.metricLabel(eventType))
+                                .distinct()
+                                .forEach(label ->
+                                        receivedCounter(TYPE_EVENT, label).increment());
 
                         for (var handler : handlers) {
+                            String metricLabel = handler.metricLabel(eventType);
                             executor.submit(() -> {
                                 Timer.Sample sample = Timer.start(meterRegistry);
                                 try {
                                     handler.applyUntyped(event, ctx);
-                                    processedCounter(TYPE_EVENT, eventType).increment();
+                                    processedCounter(TYPE_EVENT, metricLabel).increment();
                                 } catch (Exception e) {
                                     errorCounter(
                                                     TYPE_EVENT,
-                                                    eventType,
+                                                    metricLabel,
                                                     e.getClass().getSimpleName())
                                             .increment();
                                     log.atError()
@@ -101,7 +109,7 @@ public class SlackAppInit implements InitializingBean {
                                             .addArgument(event::getEvent)
                                             .log("Error while handling event(id: {}, type: {}, body: {})");
                                 } finally {
-                                    sample.stop(durationTimer(TYPE_EVENT, eventType));
+                                    sample.stop(durationTimer(TYPE_EVENT, metricLabel));
                                 }
                             });
                         }

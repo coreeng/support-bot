@@ -3,15 +3,18 @@ package com.coreeng.supportbot.dashboard.rest;
 import com.coreeng.supportbot.dashboard.DashboardData.*;
 import com.coreeng.supportbot.dashboard.DashboardQueryService;
 import com.coreeng.supportbot.dashboard.IncomingVsResolvedQuery;
+import com.coreeng.supportbot.enums.EscalationTeamsRegistry;
 import java.time.LocalDate;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 /**
  * REST controller for dashboard analytics and SLA metrics.
@@ -23,6 +26,18 @@ import org.springframework.web.bind.annotation.RestController;
 public class DashboardController {
 
     private final DashboardQueryService dashboardQueryService;
+    private final EscalationTeamsRegistry escalationTeamsRegistry;
+
+    /** A blank team means all teams; anything else must be a configured escalation team code. */
+    @Nullable private String checkedEscalationTeam(@Nullable String escalationTeam) {
+        if (escalationTeam == null || escalationTeam.isBlank()) {
+            return null;
+        }
+        if (escalationTeamsRegistry.findEscalationTeamByCode(escalationTeam) == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown escalation team");
+        }
+        return escalationTeam;
+    }
 
     // ===== Response SLA Endpoints =====
 
@@ -94,43 +109,60 @@ public class DashboardController {
     @GetMapping("/escalation-rate")
     public EscalationRate getEscalationRate(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateFrom,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateTo) {
-        return dashboardQueryService.getEscalationRate(dateFrom, dateTo);
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateTo,
+            @RequestParam(required = false) @Nullable String escalationTeam) {
+        return dashboardQueryService.getEscalationRate(dateFrom, dateTo, checkedEscalationTeam(escalationTeam));
     }
 
     @GetMapping("/resolution-escalated-vs-not")
     public List<ResolutionByEscalation> getResolutionEscalatedVsNot(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateFrom,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateTo) {
-        return dashboardQueryService.getResolutionEscalatedVsNot(dateFrom, dateTo);
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateTo,
+            @RequestParam(required = false) @Nullable String escalationTeam) {
+        return dashboardQueryService.getResolutionEscalatedVsNot(
+                dateFrom, dateTo, checkedEscalationTeam(escalationTeam));
     }
 
     @GetMapping("/escalation-team-scorecard")
     public List<TeamScorecard> getEscalationTeamScorecard(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateFrom,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateTo) {
-        return dashboardQueryService.getEscalationTeamScorecard(dateFrom, dateTo);
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateTo,
+            @RequestParam(required = false) @Nullable String escalationTeam) {
+        return dashboardQueryService.getEscalationTeamScorecard(
+                dateFrom, dateTo, checkedEscalationTeam(escalationTeam));
     }
 
     @GetMapping("/escalation-topics")
     public List<EscalationTopic> getEscalationTopics(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateFrom,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateTo) {
-        return dashboardQueryService.getEscalationTopics(dateFrom, dateTo);
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateTo,
+            @RequestParam(required = false) @Nullable String escalationTeam) {
+        return dashboardQueryService.getEscalationTopics(dateFrom, dateTo, checkedEscalationTeam(escalationTeam));
     }
 
     @GetMapping("/time-before-escalation")
     public TimeBeforeEscalation getTimeBeforeEscalation(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateFrom,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateTo) {
-        return dashboardQueryService.getTimeBeforeEscalation(dateFrom, dateTo);
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateTo,
+            @RequestParam(required = false) @Nullable String escalationTeam) {
+        return dashboardQueryService.getTimeBeforeEscalation(dateFrom, dateTo, checkedEscalationTeam(escalationTeam));
+    }
+
+    @GetMapping("/escalation-ack-percentiles")
+    public EscalationAckPercentiles getEscalationAckPercentiles(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateFrom,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateTo,
+            @RequestParam(required = false) @Nullable String escalationTeam) {
+        return dashboardQueryService.getEscalationAckPercentiles(
+                dateFrom, dateTo, checkedEscalationTeam(escalationTeam));
     }
 
     @GetMapping("/escalation-rate-by-team")
     public List<TeamEscalationRate> getEscalationRateByTeam(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateFrom,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateTo) {
-        return dashboardQueryService.getEscalationRateByTeam(dateFrom, dateTo);
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateTo,
+            @RequestParam(required = false) @Nullable String escalationTeam) {
+        return dashboardQueryService.getEscalationRateByTeam(dateFrom, dateTo, checkedEscalationTeam(escalationTeam));
     }
 
     // ===== Weekly Trends Endpoints =====

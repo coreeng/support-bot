@@ -1,7 +1,7 @@
 import type { NextRequest } from "next/server";
 import { backendFetch, errorResponse, unauthorizedResponse } from "../../_lib/backend-fetch";
 
-const FORWARDED_QUERY_PARAMS = ["dateFrom", "dateTo", "allTime", "granularity"] as const;
+const FORWARDED_QUERY_PARAMS = ["dateFrom", "dateTo", "allTime", "granularity", "escalationTeam"] as const;
 
 // All valid dashboard endpoints that map to /dashboard/* on the backend
 const VALID_ENDPOINTS = new Set([
@@ -18,6 +18,7 @@ const VALID_ENDPOINTS = new Set([
   "escalation-team-scorecard",
   "escalation-topics",
   "time-before-escalation",
+  "escalation-ack-percentiles",
   "escalation-rate-by-team",
   "weekly-ticket-counts",
   "weekly-comparison",

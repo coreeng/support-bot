@@ -9,6 +9,14 @@ import java.io.IOException;
 public interface SlackEventHandler<E extends Event> {
     Class<E> getEventClass();
 
+    /**
+     * The {@code handler} label for this handler's Slack notification metrics. Defaults to the event type; a handler
+     * that runs alongside another one for the same event returns its own label, so each keeps its own success rate.
+     */
+    default String metricLabel(String eventType) {
+        return eventType;
+    }
+
     void apply(EventsApiPayload<E> event, EventContext context) throws IOException, SlackApiException;
 
     @SuppressWarnings("unchecked")

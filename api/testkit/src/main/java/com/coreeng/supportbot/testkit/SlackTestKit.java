@@ -40,6 +40,26 @@ public class SlackTestKit {
     }
 
     /**
+     * Post a reply in a thread as a specific Slack user, rather than this role's user.
+     *
+     * @param userId   Slack user ID of the poster
+     * @param ts       Timestamp of the reply message
+     * @param threadTs Timestamp of the parent thread (original message)
+     * @param message  The message content
+     * @return The posted SlackMessage representing the reply
+     */
+    public SlackMessage postThreadReplyAs(String userId, MessageTs ts, MessageTs threadTs, String message) {
+        return supportBotSlackClient.notifyMessagePosted(MessageToPost.builder()
+                .userId(userId)
+                .teamId(testKit.teamId())
+                .channelId(testKit.channelId())
+                .message(message)
+                .ts(ts)
+                .threadTs(threadTs)
+                .build());
+    }
+
+    /**
      * Delete a message (top-level message, not a thread reply).
      *
      * @param message The message to delete
