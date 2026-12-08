@@ -13,11 +13,14 @@ FROM ghcr.io/dexidp/dex:${DEX_BASE_TAG}
 USER root
 RUN apk add --no-cache \
     alpine-release=3.24.4-r0 \
+    busybox=1.37.0-r32 \
+    busybox-binsh=1.37.0-r32 \
     ca-certificates-bundle=20261020-r0 \
-    libcrypto3=3.5.9-r1 \
-    libssl3=3.5.9-r1 \
+    libcrypto3=3.5.10-r0 \
+    libssl3=3.5.10-r0 \
     musl=1.2.6-r3 \
     musl-utils=1.2.6-r3 \
+    ssl_client=1.37.0-r32 \
     zlib=1.4-r0
 
 COPY --from=gomplate /gomplate /usr/local/bin/gomplate
