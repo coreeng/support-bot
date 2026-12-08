@@ -81,6 +81,7 @@ export function EscalationSLASection({
 
   // Tolerate a non-object payload (e.g. an empty-array mock) as "no data".
   const ratePoints = Array.isArray(escalationRate?.data) ? escalationRate.data : [];
+  const isRateLoaded = Array.isArray(escalationRate?.data);
   const totalTickets = ratePoints.reduce((sum, p) => sum + p.tickets, 0);
   const totalEscalated = ratePoints.reduce((sum, p) => sum + p.escalatedTickets, 0);
   const rateChartData = ratePoints.map((p) => ({
@@ -112,8 +113,8 @@ export function EscalationSLASection({
 
       <div className="mb-6">
         <EscalationJourney
-          tickets={totalTickets}
-          escalatedTickets={totalEscalated}
+          tickets={isRateLoaded ? totalTickets : undefined}
+          escalatedTickets={isRateLoaded ? totalEscalated : undefined}
           escalatedWording={escalatedWording}
           allTeams={!escalationTeam}
           timeBeforeEscalation={timeBeforeEscalation}

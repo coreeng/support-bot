@@ -222,6 +222,14 @@ describe("EscalationSLASection", () => {
     expect(screen.getByText("No resolved, tagged escalations in this range")).toBeInTheDocument();
     expect(screen.getAllByText("—").length).toBeGreaterThanOrEqual(2);
     expect(screen.getByText("No escalated tickets in this range")).toBeInTheDocument();
+    // Without the rate there are no counts to give, so the tile says what it measures rather than "0 of 0".
+    expect(screen.getByText("Tickets opened in this range that were escalated, manually or automatically")).toBeInTheDocument();
+    expect(screen.queryByText(/0 of 0/)).not.toBeInTheDocument();
+  });
+
+  it("gives the counts when the rate loaded with no tickets", () => {
+    renderSection({ escalationRate: { granularity: "DAY", data: [] } });
+
     expect(screen.getByText("0 of 0 tickets opened in this range were escalated, manually or automatically")).toBeInTheDocument();
   });
 

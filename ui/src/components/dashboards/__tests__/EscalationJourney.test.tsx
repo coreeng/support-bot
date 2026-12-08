@@ -109,4 +109,25 @@ describe("EscalationJourney", () => {
     expect(within(tile("Time to acknowledge")).getByText("—")).toBeInTheDocument();
     expect(within(tile("Acknowledged to resolved")).getByText("—")).toBeInTheDocument();
   });
+
+  it("leaves the escalation rate counts out until they have loaded", () => {
+    renderJourney({ tickets: undefined, escalatedTickets: undefined });
+
+    expect(within(tile("Escalation rate")).getByText("—")).toBeInTheDocument();
+    expect(
+      within(tile("Escalation rate")).getByText("Tickets opened in this range that were escalated, manually or automatically")
+    ).toBeInTheDocument();
+  });
+
+  it("leaves the acknowledgement counts out until they have loaded", () => {
+    renderJourney({ ackPercentiles: undefined });
+
+    expect(
+      within(tile("Time to acknowledge")).getByText("From a manual escalation to the escalated team's first reply or reaction")
+    ).toBeInTheDocument();
+    expect(
+      within(tile("Acknowledged to resolved")).getByText("From the team's first response to the escalation resolving")
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/were acknowledged|was acknowledged|Based on/)).not.toBeInTheDocument();
+  });
 });

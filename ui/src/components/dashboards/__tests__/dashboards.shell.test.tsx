@@ -57,6 +57,7 @@ const mockEscalationHooks = {
   useEscalationAckPercentiles: mockEscalationHook(undefined),
 };
 let mockEscalationTeams: { name: string; label: string }[] | undefined;
+let mockEscalationTeamsFailed = false;
 
 jest.mock("../../../lib/hooks", () => ({
   useFirstResponsePercentiles: () => ({ data: { p50: 1, p90: 2 } }),
@@ -75,7 +76,7 @@ jest.mock("../../../lib/hooks", () => ({
   useTimeBeforeEscalation: (...args: unknown[]) => mockEscalationHooks.useTimeBeforeEscalation(...args),
   useEscalationRateByTeam: (...args: unknown[]) => mockEscalationHooks.useEscalationRateByTeam(...args),
   useEscalationAckPercentiles: (...args: unknown[]) => mockEscalationHooks.useEscalationAckPercentiles(...args),
-  useEscalationTeams: () => ({ data: mockEscalationTeams }),
+  useEscalationTeams: () => ({ data: mockEscalationTeams, isError: mockEscalationTeamsFailed }),
   useWeeklyTicketCounts: () => ({ data: [] }),
   useWeeklyComparison: () => ({ data: [] }),
   useTopEscalatedTagsThisWeek: () => ({ data: [] }),
@@ -136,6 +137,10 @@ describe("Dashboards shell", () => {
     const lastTeams = () =>
       Object.fromEntries(Object.entries(mockEscalationHooks).map(([name, hook]) => [name, hook.mock.calls.at(-1)?.[3]]));
     const allHooksGot = (team: string | undefined) => Object.fromEntries(Object.keys(mockEscalationHooks).map((name) => [name, team]));
+    // Whether each escalation hook was last told to fetch (its first argument).
+    const lastEnabled = () =>
+      Object.fromEntries(Object.entries(mockEscalationHooks).map(([name, hook]) => [name, hook.mock.calls.at(-1)?.[0]]));
+    const allHooksEnabled = (enabled: boolean) => Object.fromEntries(Object.keys(mockEscalationHooks).map((name) => [name, enabled]));
 
     beforeEach(() => {
       Object.values(mockEscalationHooks).forEach((hook) => {
@@ -144,12 +149,14 @@ describe("Dashboards shell", () => {
       });
       mockSetUrlParams.mockClear();
       mockEscalationTeams = TEAMS;
+      mockEscalationTeamsFailed = false;
       clearMockUrlParamsInitial();
     });
 
     afterAll(() => {
       clearMockUrlParamsInitial();
       mockEscalationTeams = undefined;
+      mockEscalationTeamsFailed = false;
     });
 
     it("passes a known team from the URL to every escalation hook and the section", () => {
@@ -157,6 +164,7 @@ describe("Dashboards shell", () => {
       render(<DashboardsPage />);
 
       expect(lastTeams()).toEqual(allHooksGot("team-a"));
+      expect(lastEnabled()).toEqual(allHooksEnabled(true));
       expect(screen.getByTestId("escalation-section")).toHaveAttribute("data-team", "team-a");
     });
 
@@ -179,11 +187,57 @@ describe("Dashboards shell", () => {
       }
     });
 
-    it("keeps the team from the URL while the team list is still loading", () => {
+    it("waits for the team list before fetching when the URL names a team", () => {
       mockEscalationTeams = undefined;
       setMockUrlParamsInitial({ section: "escalation", escalationTeam: "team-a" });
       render(<DashboardsPage />);
 
+      expect(lastEnabled()).toEqual(allHooksEnabled(false));
+      expect(mockSetUrlParams).not.toHaveBeenCalled();
+    });
+
+    it("never fetches with an unknown team from the URL, before or after the team list arrives", async () => {
+      mockEscalationTeams = undefined;
+      setMockUrlParamsInitial({ section: "escalation", escalationTeam: "not-a-team" });
+      const { rerender } = render(<DashboardsPage />);
+
+      mockEscalationTeams = TEAMS;
+      rerender(<DashboardsPage />);
+
+      await waitFor(() => expect(mockSetUrlParams).toHaveBeenCalledWith({ escalationTeam: "" }));
+      expect(lastEnabled()).toEqual(allHooksEnabled(true));
+      expect(lastTeams()).toEqual(allHooksGot(undefined));
+      for (const hook of Object.values(mockEscalationHooks)) {
+        expect(hook.mock.calls.some((call) => call[0] === true && call[3] === "not-a-team")).toBe(false);
+      }
+    });
+
+    it("does not refresh while waiting for the team list", () => {
+      mockEscalationTeams = undefined;
+      setMockUrlParamsInitial({ section: "escalation", escalationTeam: "not-a-team" });
+      render(<DashboardsPage />);
+
+      fireEvent.click(screen.getByText("Refresh escalation"));
+      for (const hook of Object.values(mockEscalationHooks)) {
+        expect(hook.refetch).not.toHaveBeenCalled();
+      }
+    });
+
+    it("fetches straight away when no team is selected, without waiting for the team list", () => {
+      mockEscalationTeams = undefined;
+      setMockUrlParamsInitial({ section: "escalation" });
+      render(<DashboardsPage />);
+
+      expect(lastEnabled()).toEqual(allHooksEnabled(true));
+    });
+
+    it("sends the team as is when the team list fails to load", () => {
+      mockEscalationTeams = undefined;
+      mockEscalationTeamsFailed = true;
+      setMockUrlParamsInitial({ section: "escalation", escalationTeam: "team-a" });
+      render(<DashboardsPage />);
+
+      expect(lastEnabled()).toEqual(allHooksEnabled(true));
       expect(lastTeams()).toEqual(allHooksGot("team-a"));
       expect(mockSetUrlParams).not.toHaveBeenCalled();
     });

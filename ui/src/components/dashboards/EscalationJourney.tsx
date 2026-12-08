@@ -5,9 +5,12 @@ import { ChevronRight } from "lucide-react";
 import React from "react";
 
 interface EscalationJourneyProps {
-  /** Tickets opened in the range, and how many of them were escalated (to the chosen team, if any). */
-  tickets: number;
-  escalatedTickets: number;
+  /**
+   * Tickets opened in the range, and how many of them were escalated (to the chosen team, if any); undefined until
+   * the rate has loaded.
+   */
+  tickets: number | undefined;
+  escalatedTickets: number | undefined;
   /** "escalated" or "escalated to <team>". */
   escalatedWording: string;
   /** True when no receiving team is chosen, so the rate counts manual and automatic escalations alike. */
@@ -86,8 +89,12 @@ export function EscalationJourney({
   const tiles: JourneyTileProps[] = [
     {
       label: "Escalation rate",
-      value: tickets > 0 ? formatPercent(escalatedTickets / tickets) : "—",
-      description: `${escalatedTickets} of ${formatTicketCount(tickets)} opened in this range ${escalatedTickets === 1 ? "was" : "were"} ${escalatedWording}${allTeams ? ", manually or automatically" : ""}`,
+      value: tickets && escalatedTickets !== undefined ? formatPercent(escalatedTickets / tickets) : "—",
+      // Show the counts only once they've loaded, so a pending or failed request doesn't read as "0 of 0".
+      description:
+        tickets !== undefined && escalatedTickets !== undefined
+          ? `${escalatedTickets} of ${formatTicketCount(tickets)} opened in this range ${escalatedTickets === 1 ? "was" : "were"} ${escalatedWording}${allTeams ? ", manually or automatically" : ""}`
+          : `Tickets opened in this range that were ${escalatedWording}${allTeams ? ", manually or automatically" : ""}`,
     },
     {
       label: "Time to escalate",
@@ -97,12 +104,17 @@ export function EscalationJourney({
     {
       label: "Time to acknowledge",
       ...toAcknowledge,
-      description: `From a manual escalation to the escalated team's first reply or reaction. ${acknowledged} of ${manual} ${manual === 1 ? "was" : "were"} acknowledged, ${resolvedWithoutAck} resolved without an ack`,
+      // Show the counts only once they've loaded, so a pending or failed request doesn't read as "0 of 0".
+      description: ackPercentiles
+        ? `From a manual escalation to the escalated team's first reply or reaction. ${acknowledged} of ${manual} ${manual === 1 ? "was" : "were"} acknowledged, ${resolvedWithoutAck} resolved without an ack`
+        : "From a manual escalation to the escalated team's first reply or reaction",
     },
     {
       label: "Acknowledged to resolved",
       ...toResolve,
-      description: `From the team's first response to the escalation resolving. Based on ${resolvedAfterAck} ${resolvedAfterAck === 1 ? "escalation that was" : "escalations that were"} acknowledged and resolved`,
+      description: ackPercentiles
+        ? `From the team's first response to the escalation resolving. Based on ${resolvedAfterAck} ${resolvedAfterAck === 1 ? "escalation that was" : "escalations that were"} acknowledged and resolved`
+        : "From the team's first response to the escalation resolving",
     },
   ];
 

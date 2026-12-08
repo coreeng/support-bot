@@ -10,11 +10,13 @@ import static org.mockito.Mockito.verifyNoInteractions;
 
 import com.coreeng.supportbot.escalation.EscalationAckService;
 import com.coreeng.supportbot.slack.MessageTs;
+import com.slack.api.app_backend.events.payload.MessageFileSharePayload;
 import com.slack.api.app_backend.events.payload.MessagePayload;
 import com.slack.api.app_backend.events.payload.MessageThreadBroadcastPayload;
 import com.slack.api.app_backend.events.payload.ReactionAddedPayload;
 import com.slack.api.bolt.context.builtin.EventContext;
 import com.slack.api.model.event.MessageEvent;
+import com.slack.api.model.event.MessageFileShareEvent;
 import com.slack.api.model.event.MessageThreadBroadcastEvent;
 import com.slack.api.model.event.ReactionAddedEvent;
 import java.time.Instant;
@@ -42,6 +44,8 @@ class EscalationAckHandlersTest {
         assertThat(new EscalationAckMessageHandler(ackService).metricLabel("message"))
                 .isEqualTo("message:escalation_ack");
         assertThat(new EscalationAckBroadcastHandler(ackService).metricLabel("message"))
+                .isEqualTo("message:escalation_ack");
+        assertThat(new EscalationAckFileShareHandler(ackService).metricLabel("message"))
                 .isEqualTo("message:escalation_ack");
         assertThat(new EscalationAckReactionHandler(ackService).metricLabel("reaction_added"))
                 .isEqualTo("reaction_added:escalation_ack");
@@ -98,6 +102,48 @@ class EscalationAckHandlersTest {
     }
 
     @Test
+    void aThreadReplyWithAFileIsRecorded() {
+        new EscalationAckFileShareHandler(ackService).apply(fileShare(THREAD, REPLY, null), context);
+
+        verify(ackService)
+                .recordReply(CHANNEL, MessageTs.of(THREAD), USER, Instant.ofEpochSecond(978948060, 250_000_000));
+    }
+
+    @Test
+    void aFileSharedOutsideAThreadOrAsABotIsIgnored() {
+        EscalationAckFileShareHandler handler = new EscalationAckFileShareHandler(ackService);
+
+        handler.apply(fileShare(null, REPLY, null), context);
+        handler.apply(fileShare(THREAD, THREAD, null), context);
+        handler.apply(fileShare(THREAD, REPLY, true), context);
+
+        verifyNoInteractions(ackService);
+    }
+
+    @Test
+    void aFileShareWithNoUserOrChannelIsIgnored() {
+        EscalationAckFileShareHandler handler = new EscalationAckFileShareHandler(ackService);
+        MessageFileSharePayload noUser = fileShare(THREAD, REPLY, null);
+        noUser.getEvent().setUser(null);
+        MessageFileSharePayload noChannel = fileShare(THREAD, REPLY, null);
+        noChannel.getEvent().setChannel(null);
+
+        handler.apply(noUser, context);
+        handler.apply(noChannel, context);
+
+        verifyNoInteractions(ackService);
+    }
+
+    @Test
+    void aFailureFromAFileShareIsContainedInTheHandler() {
+        doThrow(new IllegalStateException("boom")).when(ackService).recordReply(any(), any(), any(), any());
+
+        assertThatCode(() ->
+                        new EscalationAckFileShareHandler(ackService).apply(fileShare(THREAD, REPLY, null), context))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
     void aReactionOnAMessageIsRecordedAtTheEventTime() {
         new EscalationAckReactionHandler(ackService).apply(reaction("message"), context);
 
@@ -119,6 +165,19 @@ class EscalationAckHandlersTest {
         event.setUser(user);
         event.setBotId(botId);
         MessagePayload payload = new MessagePayload();
+        payload.setEvent(event);
+        return payload;
+    }
+
+    private static MessageFileSharePayload fileShare(
+            @Nullable String threadTs, String ts, @Nullable Boolean displayAsBot) {
+        MessageFileShareEvent event = new MessageFileShareEvent();
+        event.setChannel(CHANNEL);
+        event.setThreadTs(threadTs);
+        event.setTs(ts);
+        event.setUser(USER);
+        event.setDisplayAsBot(displayAsBot);
+        MessageFileSharePayload payload = new MessageFileSharePayload();
         payload.setEvent(event);
         return payload;
     }

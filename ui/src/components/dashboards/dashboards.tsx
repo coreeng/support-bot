@@ -147,11 +147,13 @@ export default function DashboardsPage() {
     isFetching: isFetchingIncomingVsResolved,
   } = useIncomingVsResolvedRate(activeSection === "resolution" && isDateRangeValid, dateRange.from, dateRange.to, { granularity: "AUTO" });
 
-  const isEscalationActive = activeSection === "escalation" && isDateRangeValid;
-
   // The receiving team the Escalation section is narrowed to; a code that isn't a configured team is dropped.
-  const { data: escalationTeams } = useEscalationTeams(activeSection === "escalation");
+  const { data: escalationTeams, isError: escalationTeamsFailed } = useEscalationTeams(activeSection === "escalation");
   const isKnownEscalationTeam = !escalationTeams || escalationTeams.some((t) => t.name === params.escalationTeam);
+  // With a team in the URL, wait for the team list before fetching, so an unknown code is dropped first rather than
+  // sent. If the list can't load, the team is sent as is and the API decides.
+  const isEscalationTeamSettled = !params.escalationTeam || escalationTeams !== undefined || escalationTeamsFailed;
+  const isEscalationActive = activeSection === "escalation" && isDateRangeValid && isEscalationTeamSettled;
   const escalationTeam = params.escalationTeam && isKnownEscalationTeam ? params.escalationTeam : undefined;
   useEffect(() => {
     if (params.escalationTeam && !isKnownEscalationTeam) {
@@ -345,6 +347,8 @@ export default function DashboardsPage() {
               onEscalationTeamChange={(team) => setParams({ escalationTeam: team ?? "" })}
               isRefreshing={isRefreshingEscalationSla}
               onRefresh={() => {
+                // refetch() ignores `enabled`, so don't refresh while the queries are held (e.g. waiting for the team list).
+                if (!isEscalationActive) return;
                 refetchEscRate();
                 refetchResEscVsNot();
                 refetchEscScorecard();
