@@ -18,8 +18,8 @@ _Avoid_: product area, section
 The Slack conversation of a closed ticket, which the analysis compares with the documentation.
 
 **Context mode**:
-How **Pages** are chosen for a **Thread**: all of them (`whole`), those of the **Areas** a
-model call picks (`routed`), or those a keyword search ranks highest (`bm25`).
+How **Pages** are chosen for a **Thread**: all of them (`whole`), or those of the **Areas** a
+model call picks (`routed`).
 _Avoid_: retrieval mode, context, strategy
 
 **Version**:

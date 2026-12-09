@@ -43,9 +43,13 @@ before the classifying one.
 | An agent with tools | Several, varies | Unpredictable | Cost; must work on every LLM provider |
 | Embedding retrieval | None, plus embedding calls | Fixed | Weak on exact names; a second model |
 
-All of the first three are built. Each installation of the bot chooses one of them with a
-setting, as the Decision describes. The other two were rejected for now:
+The first two are built. Each installation of the bot chooses one of them with a setting, as the
+Decision describes. The other three were rejected:
 
+- **Narrowing by keyword search.** The bot ranks every page against the thread with BM25, a
+  keyword-ranking method, and gives the classifying call the best-ranked pages that fit in one
+  prompt. No model call chooses the pages. Rejected after a trial: it was built and compared with
+  narrowing by area on real support threads, and it supplied the right pages less often.
 - **An agent with tools.** The model asks the bot to search and read the documentation, over
   several calls, until it has seen enough. It works at any size and reads only what it needs.
   Rejected for now: the bot has no such loop, the cost per ticket is unpredictable, it would have
@@ -56,12 +60,12 @@ setting, as the Decision describes. The other two were rejected for now:
   Rejected for now: the second model has to be configured for every LLM provider, the vectors
   have to be worked out again whenever the documentation changes, and it is weaker than keyword
   search on exact names such as error codes and settings. It could be added as another way to
-  narrow if keyword search misses questions that are worded differently from the documentation.
+  narrow for documentation that is not arranged in areas.
 
 ## Decision
 
 Classify each ticket against whole pages of the documentation: all of it when it fits in one
-prompt, and the pages the ticket is about when it does not. An installation chooses one of three
+prompt, and the pages the ticket is about when it does not. An installation chooses one of two
 ways to supply the pages, with a setting. Each way is a context mode. A context mode works on the
 pages of any source that holds pages, so it is not tied to GitHub.
 
@@ -70,16 +74,9 @@ pages of any source that holds pages, so it is not tied to GitHub.
 - **Narrowing by area, for documentation too large to send whole.** A first model call reads the
   thread and an index of the documentation's pages, and chooses the areas of the documentation the
   question belongs to. The classifying call is then given the pages of those areas only.
-- **Narrowing by keyword search, as a second way to narrow.** The bot ranks every page against the
-  thread with BM25, a keyword-ranking method, and gives the classifying call the best-ranked pages
-  that fit in one prompt. No model call chooses the pages. The ranking is worked out in memory,
-  and nothing is stored.
 - **Whole pages, not fragments.** However the pages are chosen, the classifying call sees each one
-  in full. It is also told which areas or pages it was not given. When the question belongs to one
-  of those, it answers that it cannot tell, and not `missing`.
-- **Both ways of narrowing are offered so they can be compared.** Which one supplies the right
-  pages more often, and at what cost, has not been measured on large documentation. Until it has,
-  keyword search is marked experimental.
+  in full. It is also told which areas it was not given. When the question belongs to one of
+  those, it answers that it cannot tell, and not `missing`.
 - **A local copy.** The bot keeps a copy of the documentation repository on the pod and refreshes
   it periodically. Every option above reads from it.
 - **Finding documentation is kept apart from classifying.** The part that finds documentation
@@ -97,7 +94,6 @@ pages of any source that holds pages, so it is not tied to GitHub.
   page of the documentation, or of the area, and none answers the question. It does not mean that
   a search found nothing.
 - ✅ Sent whole, the documentation cannot be narrowed to the wrong part.
-- ✅ Keyword search adds no model call and does not depend on how the documentation is organised.
 - ✅ The way documentation is found can be replaced without changing how tickets are classified.
 
 ### Negative
@@ -105,13 +101,11 @@ pages of any source that holds pages, so it is not tied to GitHub.
 - ⚠️ **Sending the documentation whole has a ceiling.** Documentation that no longer fits in one
   prompt has to be narrowed instead.
 - ⚠️ **Narrowing can leave out the page that answers the question.** The first call may choose the
-  wrong area, or the keyword search may rank the page too low. A `missing` verdict can then be
-  wrong. How often this happens has to be measured on real tickets.
-- ⚠️ **Keyword search matches words, not meaning.** A question worded differently from the
-  documentation can rank the right page low.
+  wrong area. A `missing` verdict can then be wrong. How often this happens has to be measured on
+  real tickets.
 - ⚠️ **Narrowing by area depends on how the documentation is organised.** A repository that is not
   arranged in areas, or that has one very large area, does not fit.
-- ⚠️ **Three ways to supply documentation** have to be maintained, documented and chosen between.
+- ⚠️ **Two ways to supply documentation** have to be maintained, documented and chosen between.
 - ⚠️ **Cost.** Every ticket sends the documentation or a large part of it, far more than the
   existing classification, which sends only the thread.
 - ⚠️ **Documentation content is sent to the LLM provider**, which the bot has not done before.
