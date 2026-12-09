@@ -446,6 +446,69 @@ class JdbcDashboardRepositoryEscalationPostgresTest {
                 .containsExactly(tuple(REQUESTING_B, 2L, 2L, 1.0), tuple(REQUESTING_A, 2L, 1L, 0.5));
     }
 
+    @Test
+    void escalationRateForATeamCountsOnlyTicketsEscalatedToIt() {
+        EscalationRate rate = repository.getEscalationRate(FROM, TO, TEAM_B);
+
+        // Same ticket cohort; only day 2's open ticket went to team B.
+        assertThat(rate.data())
+                .extracting(
+                        EscalationRatePoint::date, EscalationRatePoint::tickets, EscalationRatePoint::escalatedTickets)
+                .startsWith(tuple("2001-01-08", 2L, 0L), tuple("2001-01-09", 2L, 1L), tuple("2001-01-10", 1L, 0L));
+    }
+
+    @Test
+    void resolutionForATeamComparesItsEscalationsWithNeverEscalatedTickets() {
+        List<ResolutionByEscalation> forTeamA = repository.getResolutionEscalatedVsNot(FROM, TO, TEAM_A);
+        // Team B's only ticket is still open, and team A's tickets are left out rather than counted as not escalated.
+        List<ResolutionByEscalation> forTeamB = repository.getResolutionEscalatedVsNot(FROM, TO, TEAM_B);
+
+        assertThat(forTeamA)
+                .extracting(ResolutionByEscalation::escalated, ResolutionByEscalation::tickets)
+                .containsExactly(tuple(true, 2L), tuple(false, 1L));
+        assertThat(forTeamB)
+                .extracting(ResolutionByEscalation::escalated, ResolutionByEscalation::tickets)
+                .containsExactly(tuple(false, 1L));
+    }
+
+    @Test
+    void timeBeforeEscalatingForATeamUsesItsEscalationsOnly() {
+        TimeBeforeEscalation result = repository.getTimeBeforeEscalation(FROM, TO, TEAM_B);
+
+        assertThat(result.escalations()).isEqualTo(1);
+        assertThat(result.p50()).isCloseTo(2 * HOUR, within(1.0));
+    }
+
+    @Test
+    void topicsAndScorecardForATeamUseItsEscalationsOnly() {
+        assertThat(repository.getEscalationTeamScorecard(FROM, TO, TEAM_A))
+                .extracting(TeamScorecard::team)
+                .containsExactly(TEAM_A);
+        // Team B's only escalation is unresolved, so it has no topics.
+        assertThat(repository.getEscalationTopics(FROM, TO, TEAM_B)).isEmpty();
+
+        // A resolved Team B escalation with its own tag shows for Team B only.
+        jdbcTemplate.update(
+                "INSERT INTO tag (code, label) VALUES (?, ?) ON CONFLICT (code) DO NOTHING",
+                TAG_SHARED_1,
+                TAG_SHARED_1);
+        long ticket = insertTicket(at(10, 9), at(10, 15));
+        insertEscalation(ticket, TEAM_B, at(10, 10), at(10, 14), TAG_SHARED_1);
+
+        assertThat(repository.getEscalationTopics(FROM, TO, TEAM_A))
+                .extracting(EscalationTopic::tag)
+                .containsExactlyInAnyOrder(TAG_X, TAG_Y);
+        assertThat(repository.getEscalationTopics(FROM, TO, TEAM_B))
+                .extracting(EscalationTopic::tag)
+                .containsExactly(TAG_SHARED_1);
+    }
+
+    @Test
+    void aTeamCodeIsQuotedNotSpliced() {
+        assertThat(repository.getEscalationTeamScorecard(FROM, TO, "x' OR '1'='1"))
+                .isEmpty();
+    }
+
     private void addTicketLog(long ticketId, String event, LocalDateTime date) {
         jdbcTemplate.update(
                 "INSERT INTO ticket_log (ticket_id, event, date) VALUES (?, ?::ticket_event_type, ?)",

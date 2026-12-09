@@ -86,6 +86,10 @@ These metrics track how the bot processes incoming Slack notifications.
 | `suggestion`      | Action ID from payload    | `ticket-change-team`                                               |
 | `view_submission` | View callback ID          | `ticket-summary`, `ticket-confirm`, `homepage-filter`, `rating-feedback` |
 
+> **Note**: When several handlers run for the same event, each one that sets its own label is counted separately,
+> including `received`. The escalation acknowledgement handlers use `message:escalation_ack` and
+> `reaction_added:escalation_ack`, so the ticket handlers' `message` and `reaction_added` series are unaffected.
+
 > **Note**: For block actions, if multiple actions are received in a single payload, their IDs are joined with `|`.
 > As far as we know Slack doesn't send multiple actions in a single payload, but we will find it out from the metric in case it does. 
 

@@ -63,13 +63,20 @@ public final class DashboardData {
     /** Ticket resolution percentiles, in seconds, for escalated or never-escalated closed tickets. */
     public record ResolutionByEscalation(boolean escalated, long tickets, double p50, double p90) {}
 
-    /** Per receiving team; resolution percentiles are null when nothing is resolved yet. */
+    /**
+     * Per receiving team; resolution percentiles are null when nothing is resolved yet. The ack fields cover manual
+     * escalations only: the percentiles are null when none is acknowledged, and {@code acknowledgedPct}, a fraction in
+     * [0, 1], is null when the team has no manual escalations tracked for acknowledgement.
+     */
     public record TeamScorecard(
             String team,
             long escalations,
             long open,
             @Nullable Double resolutionP50,
-            @Nullable Double resolutionP90) {}
+            @Nullable Double resolutionP90,
+            @Nullable Double ackP50,
+            @Nullable Double ackP90,
+            @Nullable Double acknowledgedPct) {}
 
     /**
      * Escalation tag (by code) ranked by total time of its resolved escalations; {@code avgWaitSeconds} is null
@@ -84,6 +91,23 @@ public final class DashboardData {
 
     /** Time from a ticket opening to its first manual escalation. */
     public record TimeBeforeEscalation(long escalations, double p50, double p90) {}
+
+    /**
+     * Acknowledgement times, in business seconds, over the manual escalations opened in the window that are tracked
+     * for acknowledgement. {@code p50}/{@code p90}: from the escalation opening to the escalated team's first response.
+     * {@code resolvedWithoutAck} counts those resolved with no acknowledgement. {@code ackToResolvedP50}/{@code P90}:
+     * from that response to the escalation resolving, over the {@code resolvedAfterAck} escalations that were both
+     * acknowledged and resolved. Percentiles are 0 when there is nothing to measure.
+     */
+    public record EscalationAckPercentiles(
+            long acknowledged,
+            long total,
+            long resolvedWithoutAck,
+            double p50,
+            double p90,
+            long resolvedAfterAck,
+            double ackToResolvedP50,
+            double ackToResolvedP90) {}
 
     /** Share of a requesting team's tickets, opened in the window, that were escalated at least once. */
     public record TeamEscalationRate(String team, long tickets, long escalatedTickets, double rate) {}

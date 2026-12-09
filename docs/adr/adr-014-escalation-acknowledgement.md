@@ -1,0 +1,61 @@
+# ADR: Escalation acknowledgement
+
+**Status:** Proposed
+
+## Context
+
+The escalation dashboard shows how long tickets wait before they are escalated and how long escalations take to
+resolve. It cannot show the stage in between: how long an escalated team takes to respond. A slow response and slow
+work look the same in the resolution time, so the panels can't say which one to act on.
+
+Slack already sends the bot every thread reply and reaction in the channels it monitors, and the bot can already tell
+which platform teams a Slack user belongs to. What was missing was a record of the first response.
+
+## Decision
+
+Record the escalated team's first response to each manual escalation, then show it on the dashboard.
+
+- **What counts as an acknowledgement:** a thread reply, or a reaction on the thread or on the escalation notice, from
+  a member of the team the ticket was escalated to.
+- **Manual escalations only, for now.** The bot escalates when a PR review breaches its SLA. Its time before
+  escalating is set by the SLA rather than a person's judgement, and a response to it may happen on the PR rather than
+  in Slack, so mixing the two would blur both measures. Bot escalations still count everywhere else on the dashboard.
+- **A response only counts while the escalation is open,** and only if it came after the escalation opened.
+- **Only the time is recorded, not who responded.** The dashboard needs to know that and when a team responded, not
+  which person did.
+- **Additive capture.** Recording acknowledgements sits beside ticket handling and cannot affect it: a failure is
+  logged and the escalation simply stays unacknowledged.
+- **No backfill.** Slack's history has replies but no reaction times, and a reaction counts as an acknowledgement, so a
+  backfill would record a later response than the real one, or none, whenever the first response was a reaction.
+  Escalations opened before capture started are left out of the acknowledgement figures for the same reason. Starting
+  empty is more honest than starting wrong.
+
+### Dashboard
+
+The escalation dashboard shows how long the escalated team takes to acknowledge, and how long from acknowledgement to
+resolution, alongside the existing escalation measures. These cover manual escalations only and use business time, as
+the other escalation panels do.
+
+The escalation dashboard can also be narrowed to one receiving team, so a team sees its own numbers rather than
+everyone's. Ticket-level measures, such as the escalation rate, then count a ticket as escalated only if it went to
+that team.
+
+## Consequences
+
+### Positive
+
+- ✅ The dashboard can tell a slow response apart from slow work, per receiving team.
+- ✅ No Slack app change: reply and reaction events are already delivered.
+- ✅ Fails safe: if capture fails for an event, the escalation simply stays unacknowledged, and the ticket flow is
+  untouched.
+
+### Negative
+
+- ⚠️ **No history.** Manual escalations opened before deployment are left out of the acknowledgement figures, so a
+  date range reaching back before it covers fewer escalations there than elsewhere on the dashboard.
+- ⚠️ **A response from a team member isn't always an acknowledgement**, for example a reply aimed at someone else in
+  the thread. The rule favours being simple and predictable over guessing intent.
+- ⚠️ **The last stage ends where escalations end today.** Acknowledged-to-resolved uses the same end-of-escalation rule
+  as the other escalation panels, so it improves when that rule does.
+- ⚠️ **A little extra work per thread reply or reaction** in a monitored channel, to check for an open, unacknowledged
+  manual escalation. Once an escalation is acknowledged or resolved, later messages in its thread find nothing.
