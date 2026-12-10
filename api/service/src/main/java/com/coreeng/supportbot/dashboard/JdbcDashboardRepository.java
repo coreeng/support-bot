@@ -541,11 +541,15 @@ public class JdbcDashboardRepository implements DashboardRepository {
 
     /**
      * An escalation ends at its resolution, or at the last interaction of the close that ended it if that came first;
-     * no earlier than it opened.
+     * no earlier than it opened or was acknowledged before resolving.
      */
-    // The close is matched by log order: a reopen logs its open just after the interaction time a later close uses.
+    // Only thread messages move a ticket's last interaction, so a close can be logged before the escalation opened or
+    // was acknowledged by reaction; both are the escalation's own activity. The close is matched by log order: a reopen
+    // logs its open just after the interaction time a later close uses.
     private static final String ESCALATION_END = """
-            GREATEST(ed.open_ts::timestamptz, LEAST(ed.resolved_ts::timestamptz, (
+            GREATEST(ed.open_ts::timestamptz,
+                CASE WHEN ed.ack_ts <= ed.resolved_ts THEN ed.ack_ts::timestamptz END,
+                LEAST(ed.resolved_ts::timestamptz, (
                 SELECT tl.date::timestamptz FROM ticket_log tl
                 WHERE tl.ticket_id = ed.ticket_id AND tl.event = 'closed' AND tl.id > (
                     SELECT o.id FROM ticket_log o

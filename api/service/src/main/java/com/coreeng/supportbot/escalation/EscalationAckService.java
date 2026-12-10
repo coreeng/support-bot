@@ -1,32 +1,51 @@
 package com.coreeng.supportbot.escalation;
 
+import com.coreeng.supportbot.enums.EscalationTeam;
+import com.coreeng.supportbot.enums.EscalationTeamsRegistry;
 import com.coreeng.supportbot.escalation.EscalationAckRepository.AckCandidate;
 import com.coreeng.supportbot.slack.MessageTs;
 import com.coreeng.supportbot.slack.SlackId;
 import com.coreeng.supportbot.slack.client.SlackClient;
 import com.coreeng.supportbot.teams.PlatformTeam;
 import com.coreeng.supportbot.teams.PlatformTeamsService;
+import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
 import com.slack.api.model.User;
 import java.time.Instant;
 import java.util.List;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.cache.Cache;
 import org.springframework.stereotype.Service;
 
 /**
  * Records when the escalated team first responded to a manual escalation.
  *
  * <p>The response is a thread reply, or a reaction on the thread root or the escalation notice, from a member of the
- * platform team whose code is the escalation's team. Only the first one is kept. See ADR-014.
+ * escalated team: someone in the platform team with the same code as the escalation team, or in the Slack group the
+ * escalation mentions. Only the first one is kept. See ADR-014.
  */
 @Service
-@RequiredArgsConstructor
 @Slf4j
 public class EscalationAckService {
     private final EscalationAckRepository repository;
     private final SlackClient slackClient;
     private final PlatformTeamsService platformTeamsService;
+    private final EscalationTeamsRegistry escalationTeamsRegistry;
+    private final Cache groupMembersCache;
+
+    public EscalationAckService(
+            EscalationAckRepository repository,
+            SlackClient slackClient,
+            PlatformTeamsService platformTeamsService,
+            EscalationTeamsRegistry escalationTeamsRegistry,
+            @Qualifier("escalation-group-members-cache") Cache groupMembersCache) {
+        this.repository = repository;
+        this.slackClient = slackClient;
+        this.platformTeamsService = platformTeamsService;
+        this.escalationTeamsRegistry = escalationTeamsRegistry;
+        this.groupMembersCache = groupMembersCache;
+    }
 
     public void recordReply(String channelId, MessageTs threadTs, String userId, Instant at) {
         acknowledge(repository.findAckableInThread(channelId, threadTs), userId, at);
@@ -43,7 +62,10 @@ public class EscalationAckService {
         }
         ImmutableSet<String> teamCodes = teamCodesOf(userId);
         for (AckCandidate candidate : candidates) {
-            if (!teamCodes.contains(candidate.team()) || !at.isAfter(candidate.openedAt())) {
+            if (!at.isAfter(candidate.openedAt())) {
+                continue;
+            }
+            if (!teamCodes.contains(candidate.team()) && !isInSlackGroup(candidate.team(), userId)) {
                 continue;
             }
             if (repository.markAcknowledged(candidate.id(), at)) {
@@ -75,6 +97,29 @@ public class EscalationAckService {
                     .addKeyValue("userId", userId)
                     .log("Could not resolve team membership for escalation acknowledgement");
             return ImmutableSet.of();
+        }
+    }
+
+    /**
+     * Whether the Slack user is in the Slack group mentioned on escalations to the team. The members are cached, so
+     * this costs at most one Slack call per team while the cache holds them.
+     */
+    private boolean isInSlackGroup(String teamCode, String userId) {
+        EscalationTeam team = escalationTeamsRegistry.findEscalationTeamByCode(teamCode);
+        if (team == null) {
+            return false;
+        }
+        String groupId = team.slackMentionId();
+        try {
+            ImmutableList<String> members =
+                    groupMembersCache.get(groupId, () -> slackClient.getGroupMembers(SlackId.group(groupId)));
+            return members != null && members.contains(userId);
+        } catch (RuntimeException e) {
+            log.atWarn()
+                    .setCause(e)
+                    .addKeyValue("team", teamCode)
+                    .log("Could not fetch the escalation team's Slack group for escalation acknowledgement");
+            return false;
         }
     }
 }

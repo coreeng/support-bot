@@ -35,6 +35,12 @@ import org.slf4j.LoggerFactory;
 public class SlackWiremock implements WireMockBackend {
     private static final Logger LOGGER = LoggerFactory.getLogger(SlackWiremock.class);
 
+    /** The Slack group of the first escalation team in the functional test config, with one fixed member. */
+    public static final String ESCALATION_GROUP_ID = "S01234ESCWW";
+
+    /** The only member of {@link #ESCALATION_GROUP_ID}. */
+    public static final String ESCALATION_GROUP_MEMBER_ID = "U0ACKGROUP1";
+
     private final Config.SlackMock config;
     private final WireMockBackend backend;
     private final Set<UUID> permanentStubIds = new HashSet<>();
@@ -129,6 +135,16 @@ public class SlackWiremock implements WireMockBackend {
         LOGGER.info("Setting up initial Slack API stubs");
         stubAuthTest("initial mock");
         stubUsersInfoDefault("initial users.info mock");
+        // Slack groups are fixed for the whole run, because the service caches a group's members for 15 minutes: a
+        // member stubbed by one test could be missed if another test made the service look the group up first.
+        // Every group is empty except ESCALATION_GROUP_ID, which has one member.
+        givenThat(post("/api/usergroups.users.list")
+                .withName("usergroups.users.list default: empty group")
+                .willReturn(okJson("{\"ok\": true, \"users\": []}")));
+        givenThat(post("/api/usergroups.users.list")
+                .withName("usergroups.users.list: escalation group")
+                .withFormParam("usergroup", equalTo(ESCALATION_GROUP_ID))
+                .willReturn(okJson("{\"ok\": true, \"users\": [\"" + ESCALATION_GROUP_MEMBER_ID + "\"]}")));
         // Catch-all for hub4j user profile lookups triggered by review processing
         givenThat(get(urlMatching("/users/.*"))
                 .withName("GitHub user lookup catch-all")

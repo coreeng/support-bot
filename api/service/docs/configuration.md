@@ -171,6 +171,7 @@ enums:
     - label: wow # Label showed on the UI
       code: wow # Team ID. Must be unique. Have to match a platform team code unless platform-integration.fetch.ignore-unknown-teams is set to true
       group-ref: "slack:S08948NBMED" # Slack usergroup tagged on escalations. For a non-Slack ref (google:/azure:/static:) also set slack-mention-group-id.
+      # Members of the tagged Slack usergroup can acknowledge escalations to this team (see ADR-014), as can members of the platform team with the same code.
       # slack-mention-group-id: S08948NBMED # Slack usergroup to mention when group-ref is not a slack: ref
       # slack-group-id: S08948NBMED # Deprecated alias for group-ref: "slack:<id>"; logs a warning, removed in a future release
   tags: # Ticket tags

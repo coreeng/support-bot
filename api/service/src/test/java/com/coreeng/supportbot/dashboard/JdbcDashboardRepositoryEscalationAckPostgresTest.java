@@ -182,8 +182,8 @@ class JdbcDashboardRepositoryEscalationAckPostgresTest {
     }
 
     @Test
-    void ackToResolvedLeavesOutAnAckAfterTheEscalationEnded() {
-        // The ticket's last activity, where the escalation ends, comes before the acknowledgement.
+    void ackToResolvedLeavesOutAnAckAfterTheEscalationWasResolved() {
+        // Resolved at 12:00, the ticket's last activity; the acknowledgement is recorded at 13:00.
         long t5 = insertTicket(at(10, 9), at(10, 12));
         insertEscalation(t5, TEAM_A, "manual", at(10, 10), at(10, 12), at(10, 13));
 
@@ -191,6 +191,42 @@ class JdbcDashboardRepositoryEscalationAckPostgresTest {
 
         assertThat(result.acknowledged()).isEqualTo(3);
         assertThat(result.resolvedAfterAck()).isEqualTo(1);
+    }
+
+    @Test
+    void anEscalationWithNoMessageAfterItsReactionAckEndsAtTheAck() {
+        // The ticket's last message is at 09:00, before the escalation opens at 10:00. It is acknowledged by reaction
+        // at 11:00, which is not a message, and nobody writes again; resolving at 12:00 logs the close at 09:00.
+        long t5 = insertTicket(at(10, 9), at(10, 9));
+        insertEscalation(t5, TEAM_A, "manual", at(10, 10), at(10, 12), at(10, 11));
+
+        EscalationAckPercentiles acks = repository.getEscalationAckPercentiles(FROM, TO, TEAM_A);
+        TeamScorecard teamA = repository.getEscalationTeamScorecard(FROM, TO).stream()
+                .filter(s -> s.team().equals(TEAM_A))
+                .findFirst()
+                .orElseThrow();
+
+        // Counted at 0 next to day 1's 3h, not left out; it took 1h to resolve, next to day 1's 4h.
+        assertThat(acks.resolvedAfterAck()).isEqualTo(2);
+        assertThat(acks.ackToResolvedP50()).isCloseTo(1.5 * HOUR, within(1.0));
+        assertThat(teamA.resolutionP50()).isCloseTo(2.5 * HOUR, within(1.0));
+    }
+
+    @Test
+    void aMessageBetweenOpeningAndAReactionAckStillEndsTheEscalationAtTheAck() {
+        // Escalated at 10:00, a message at 10:30 is the ticket's last, acknowledged by reaction at 11:00.
+        long t5 = insertTicket(at(10, 9), LocalDateTime.of(2001, 1, 10, 10, 30));
+        insertEscalation(t5, TEAM_A, "manual", at(10, 10), at(10, 12), at(10, 11));
+
+        EscalationAckPercentiles acks = repository.getEscalationAckPercentiles(FROM, TO, TEAM_A);
+        TeamScorecard teamA = repository.getEscalationTeamScorecard(FROM, TO).stream()
+                .filter(s -> s.team().equals(TEAM_A))
+                .findFirst()
+                .orElseThrow();
+
+        assertThat(acks.resolvedAfterAck()).isEqualTo(2);
+        assertThat(acks.ackToResolvedP50()).isCloseTo(1.5 * HOUR, within(1.0));
+        assertThat(teamA.resolutionP50()).isCloseTo(2.5 * HOUR, within(1.0));
     }
 
     @Test

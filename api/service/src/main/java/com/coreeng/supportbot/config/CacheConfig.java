@@ -39,6 +39,19 @@ public class CacheConfig {
         return caffeineCache("slack-channel", 1_000);
     }
 
+    // Members of the escalation teams' Slack groups, for acknowledgements. Expires after writing, so a membership
+    // change shows within 15 minutes and a team's group costs at most one Slack call in that time.
+    @Bean("escalation-group-members-cache")
+    public Cache escalationGroupMembersCache() {
+        return new CaffeineCache(
+                "escalation-group-members",
+                Caffeine.newBuilder()
+                        .expireAfterWrite(15, TimeUnit.MINUTES)
+                        .maximumSize(100)
+                        .recordStats()
+                        .build());
+    }
+
     // Single-entry cache: stores the full active-tags list under one key.
     // Uses expireAfterWrite (not expireAfterAccess) so tags refresh daily
     // regardless of read frequency.
