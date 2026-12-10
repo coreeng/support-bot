@@ -43,7 +43,8 @@ public interface GitHubClient {
      * Streams the repository's gzipped tar archive at {@code commit} to {@code reader}, and returns
      * what it returns. The stream is closed afterwards.
      *
-     * @throws GitHubApiException when GitHub refuses the download or the connection fails
+     * @throws GitHubApiException when GitHub refuses the download, the connection fails or the
+     *     download takes too long
      * @throws java.io.UncheckedIOException wrapping an {@link IOException} thrown by the reader
      */
     <T> T downloadArchive(String repositoryName, String commit, ArchiveReader<T> reader);
