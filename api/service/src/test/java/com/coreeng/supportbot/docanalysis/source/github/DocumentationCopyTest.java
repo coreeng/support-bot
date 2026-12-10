@@ -21,6 +21,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
@@ -184,15 +185,64 @@ class DocumentationCopyTest {
         headIs("c1", archive().file("docs/index.md", "index"));
         assertThat(newCopy().refresh()).isPresent();
 
-        DocumentationCopy otherRepository = new DocumentationCopy(gitHub, settings("example-org/handbook"), clock);
+        assertThat(newCopy(settings("example-org/handbook")).current()).isEmpty();
+    }
 
-        assertThat(otherRepository.current()).isEmpty();
+    @Test
+    void startsWithoutACopyAndFetchesWhenThePointerIsCorrupt() throws IOException {
+        headIs("c1", archive().file("docs/index.md", "index"));
+        assertThat(newCopy().refresh()).isPresent();
+        Files.writeString(pointer(), "directory=copy-\\uZZZZ\n");
+
+        assertItStartsWithoutACopyAndFetches();
+    }
+
+    @Test
+    void fetchesAgainWhenTheCopyHeldWasDeletedAndTheBranchHasNotMoved() throws IOException {
+        headIs("c1", archive().file("docs/index.md", "index"));
+        DocumentationCopy documentation = newCopy();
+        HeldCopy lost = documentation.refresh().orElseThrow();
+        deleteRecursively(lost.directory());
+        clock.advance(Duration.ofHours(30));
+
+        HeldCopy refetched = documentation.refresh().orElseThrow();
+
+        assertThat(refetched.commit()).isEqualTo("c1");
+        assertThat(refetched.directory()).isNotEqualTo(lost.directory());
+        assertOnlyTheHeldCopyIsOnDisk(refetched);
+        verify(gitHub, times(2)).downloadArchive(eq(REPOSITORY), eq("c1"), any());
+    }
+
+    @Test
+    void fallsBackToTheCopyHeldWhenTheFetchFailsUnexpectedly() throws IOException {
+        headIs("c1", archive().file("docs/index.md", "index"));
+        DocumentationCopy documentation = newCopy();
+        HeldCopy held = documentation.refresh().orElseThrow();
+        clock.advance(Duration.ofHours(30));
+        when(gitHub.getBranchHeadCommit(REPOSITORY, "main")).thenReturn("c2");
+        when(gitHub.downloadArchive(eq(REPOSITORY), eq("c2"), any()))
+                .thenThrow(new InvalidPathException(
+                        "docs/caf\u00e9.md", "Malformed input or input contains unmappable characters"));
+
+        assertThat(documentation.refresh()).contains(held);
+        assertOnlyTheHeldCopyIsOnDisk(held);
     }
 
     @Test
     void doesNotContactGitHubToReportTheCopyHeld() {
         assertThat(newCopy().current()).isEmpty();
         verifyNoInteractions(gitHub);
+    }
+
+    private void assertItStartsWithoutACopyAndFetches() throws IOException {
+        headIs("c2", archive().file("docs/index.md", "index"));
+
+        DocumentationCopy restarted = newCopy();
+        assertThat(restarted.current()).isEmpty();
+        HeldCopy refetched = restarted.refresh().orElseThrow();
+
+        assertThat(refetched.commit()).isEqualTo("c2");
+        assertOnlyTheHeldCopyIsOnDisk(refetched);
     }
 
     private void assertTheCopyHeldSurvives(TarGz rejected) throws IOException {
@@ -233,15 +283,24 @@ class DocumentationCopyTest {
     }
 
     private DocumentationCopy newCopy() {
-        return new DocumentationCopy(gitHub, settings(REPOSITORY), clock);
+        return newCopy(settings(REPOSITORY));
+    }
+
+    private DocumentationCopy newCopy(DocumentationAnalysisProps.GitHub settings) {
+        return new DocumentationCopy(gitHub, settings, clock);
     }
 
     private DocumentationAnalysisProps.GitHub settings(String repository) {
+        return settings(repository, "main", "docs", List.of(".md"));
+    }
+
+    private DocumentationAnalysisProps.GitHub settings(
+            String repository, String branch, String path, List<String> fileExtensions) {
         return new DocumentationAnalysisProps.GitHub(
                 repository,
-                "main",
-                "docs",
-                List.of(".md"),
+                branch,
+                path,
+                fileExtensions,
                 location().toString(),
                 Duration.ofHours(24),
                 DataSize.ofBytes(1_000),
@@ -253,8 +312,16 @@ class DocumentationCopyTest {
         return temp.resolve("documentation-analysis");
     }
 
+    private Path pointer() {
+        return location().resolve("copy.properties");
+    }
+
     private void deleteCopyLocation() throws IOException {
-        try (var paths = Files.walk(location())) {
+        deleteRecursively(location());
+    }
+
+    private static void deleteRecursively(Path directory) throws IOException {
+        try (var paths = Files.walk(directory)) {
             for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) {
                 Files.delete(path);
             }
