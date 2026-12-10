@@ -17,6 +17,10 @@ Record the escalated team's first response to each manual escalation, then show 
 
 - **What counts as an acknowledgement:** a thread reply, or a reaction on the thread or on the escalation notice, from
   a member of the team the ticket was escalated to.
+- **A member is someone in the platform team with the same code as the escalation team, or in the Slack group the
+  escalation mentions.** The mentioned group is who is asked to respond, and it works whether or not the escalation
+  team is also a platform team. Its members are cached for 15 minutes, so a team's group costs at most one Slack call
+  in that time.
 - **Manual escalations only, for now.** The bot escalates when a PR review breaches its SLA. Its time before
   escalating is set by the SLA rather than a person's judgement, and a response to it may happen on the PR rather than
   in Slack, so mixing the two would blur both measures. Bot escalations still count everywhere else on the dashboard.
@@ -56,6 +60,7 @@ that team.
 - ⚠️ **A response from a team member isn't always an acknowledgement**, for example a reply aimed at someone else in
   the thread. The rule favours being simple and predictable over guessing intent.
 - ⚠️ **The last stage ends where escalations end today.** Acknowledged-to-resolved uses the same end-of-escalation rule
-  as the other escalation panels, so it improves when that rule does.
+  as the other escalation panels, so it improves when that rule does. An escalation never ends before its
+  acknowledgement: a reaction is not a thread message, so it does not move the ticket's last interaction.
 - ⚠️ **A little extra work per thread reply or reaction** in a monitored channel, to check for an open, unacknowledged
   manual escalation. Once an escalation is acknowledged or resolved, later messages in its thread find nothing.

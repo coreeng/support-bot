@@ -118,7 +118,8 @@ public class EscalationDashboardApiTests {
 
     @Test
     void aThreadReplyFromTheEscalatedTeamIsRecordedAsAnAcknowledgement() {
-        // given: a manual escalation to a team, and a Slack user who belongs to that team
+        // given: a manual escalation to a team, and a Slack user who belongs to the platform team with the same code
+        // but not to its Slack group, which is empty by default
         Config.EscalationTeam team = config.escalationTeams().getLast();
         String memberEmail = config.tenants().stream()
                 .filter(tenant -> tenant.name().equals(team.code()))
@@ -155,6 +156,32 @@ public class EscalationDashboardApiTests {
         } finally {
             responderProfile.cleanUp();
         }
+    }
+
+    @Test
+    void aThreadReplyFromTheEscalationTeamsSlackGroupIsRecordedAsAnAcknowledgement() {
+        // given: a manual escalation to a team, and a Slack user who is only in the Slack group the escalation mentions
+        Config.EscalationTeam team = config.escalationTeams().stream()
+                .filter(t -> t.slackGroupId().equals(SlackWiremock.ESCALATION_GROUP_ID))
+                .findFirst()
+                .orElseThrow();
+        LocalDate today = LocalDate.now(ZoneOffset.UTC);
+        String window =
+                "?dateFrom=" + today.minusDays(1) + "&dateTo=" + today.plusDays(1) + "&escalationTeam=" + team.code();
+        long acknowledgedBefore = acknowledged(window);
+
+        TestKit.RoledTestKit asSupport = testKit.as(support);
+        MessageTs queryTs = MessageTs.now();
+        Ticket ticket = asSupport.ticket().create(t -> t.queryTs(queryTs).createdMessageTs(MessageTs.now()));
+        ticket.escalateViaTestApi(MessageTs.now(), team.code(), ImmutableList.of("networking"));
+
+        // when: the group member replies in the ticket thread, a few seconds ahead as in the test above
+        MessageTs replyTs = new MessageTs(Instant.now().plusSeconds(5));
+        asSupport.slack().postThreadReplyAs(SlackWiremock.ESCALATION_GROUP_MEMBER_ID, replyTs, queryTs, "On it");
+
+        // then: the escalation counts as acknowledged on the dashboard
+        await().atMost(Duration.ofSeconds(10))
+                .untilAsserted(() -> assertThat(acknowledged(window)).isEqualTo(acknowledgedBefore + 1));
     }
 
     private long acknowledged(String window) {
