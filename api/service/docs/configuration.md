@@ -741,13 +741,15 @@ Reads the documentation from one GitHub repository. It needs `repository` (`owne
 `path` is the directory holding the documentation, relative to the repository root and without
 `..`; leave it empty or set it to `.` for documentation at the root. Each of `file-extensions`
 starts with `.`. `copy-location` is where the bot keeps its copy: an absolute path other than `/`.
+The bot deletes the copies there that it no longer holds, so the directory must be used only by
+this bot pod and not shared.
 
 GitHub credentials are read from `pr-review-tracking.github`
 (see [PR review tracking](#pr-review-tracking)), whether or not PR tracking is enabled. When the
-feature is enabled with this source, startup fails, naming the setting, unless that block holds
-usable credentials: a `token` with `auth-mode: token`, or `app-id`, `installation-id` and
-`private-key-pem` with `auth-mode: app`. They need read access to the documentation repository's
-contents.
+`enabled` setting is `true` with this source, with or without an LLM provider, startup fails,
+naming the setting, unless that block holds usable credentials: a `token` with `auth-mode: token`,
+or `app-id`, `installation-id` and `private-key-pem` with `auth-mode: app`. They need read access
+to the documentation repository's contents.
 
 ### Environment variables
 
