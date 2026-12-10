@@ -1,12 +1,10 @@
 package com.coreeng.supportbot.docanalysis.source.github;
 
 import com.coreeng.supportbot.config.DocumentationAnalysisProps;
-import com.coreeng.supportbot.github.GitHubApiException;
 import com.coreeng.supportbot.github.GitHubClient;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.io.UncheckedIOException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
@@ -83,7 +81,7 @@ final class DocumentationCopy {
         }
         try {
             held = fetch(before);
-        } catch (GitHubApiException | ArchiveRejectedException | IOException | UncheckedIOException e) {
+        } catch (IOException | RuntimeException e) {
             if (before == null) {
                 log.atWarn()
                         .setCause(e)
@@ -104,7 +102,7 @@ final class DocumentationCopy {
     private HeldCopy fetch(@Nullable HeldCopy before) throws IOException {
         String commit = gitHub.getBranchHeadCommit(settings.repository(), settings.branch());
         Instant now = clock.instant();
-        if (before != null && before.commit().equals(commit)) {
+        if (before != null && before.commit().equals(commit) && Files.isDirectory(before.directory())) {
             writePointer(before.directory(), commit, now);
             return new HeldCopy(commit, now, before.directory());
         }
@@ -135,14 +133,20 @@ final class DocumentationCopy {
     }
 
     private @Nullable HeldCopy load() {
+        try {
+            return readPointer();
+        } catch (NoSuchFileException e) {
+            return null;
+        } catch (IOException | IllegalArgumentException | DateTimeException e) {
+            log.atWarn().setCause(e).log("Could not read the documentation copy in {}; it will be fetched", location);
+            return null;
+        }
+    }
+
+    private @Nullable HeldCopy readPointer() throws IOException {
         Properties pointer = new Properties();
         try (InputStream in = Files.newInputStream(location.resolve(POINTER))) {
             pointer.load(in);
-        } catch (NoSuchFileException e) {
-            return null;
-        } catch (IOException e) {
-            log.atWarn().setCause(e).log("Could not read the documentation copy in {}; it will be fetched", location);
-            return null;
         }
         String name = pointer.getProperty("directory", "");
         String commit = pointer.getProperty("commit", "");
@@ -154,11 +158,7 @@ final class DocumentationCopy {
                 || !Files.isDirectory(directory)) {
             return null;
         }
-        try {
-            return new HeldCopy(commit, Instant.parse(pointer.getProperty("fetched-at", "")), directory);
-        } catch (DateTimeException e) {
-            return null;
-        }
+        return new HeldCopy(commit, Instant.parse(pointer.getProperty("fetched-at", "")), directory);
     }
 
     private void writePointer(Path directory, String commit, Instant fetchedAt) throws IOException {
