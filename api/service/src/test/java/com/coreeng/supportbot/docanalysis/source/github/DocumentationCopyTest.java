@@ -3,6 +3,7 @@ package com.coreeng.supportbot.docanalysis.source.github;
 import static com.coreeng.supportbot.docanalysis.source.github.ArchiveExtractorTest.filesIn;
 import static com.coreeng.supportbot.docanalysis.source.github.TarGz.archive;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -30,6 +31,13 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.invocation.InvocationOnMock;
@@ -189,12 +197,124 @@ class DocumentationCopyTest {
     }
 
     @Test
+    void doesNotReuseACopyMadeFromAnotherBranch() {
+        headIs("c1", archive().file("docs/index.md", "index"));
+        assertThat(newCopy().refresh()).isPresent();
+
+        assertThat(newCopy(settings(REPOSITORY, "release", "docs", List.of(".md")))
+                        .current())
+                .isEmpty();
+    }
+
+    @Test
+    void doesNotReuseACopyMadeFromAnotherPath() {
+        headIs("c1", archive().file("docs/index.md", "index"));
+        assertThat(newCopy().refresh()).isPresent();
+
+        assertThat(newCopy(settings(REPOSITORY, "main", "handbook", List.of(".md")))
+                        .current())
+                .isEmpty();
+    }
+
+    @Test
+    void doesNotReuseACopyMadeWithOtherFileExtensions() {
+        headIs("c1", archive().file("docs/index.md", "index"));
+        assertThat(newCopy().refresh()).isPresent();
+
+        assertThat(newCopy(settings(REPOSITORY, "main", "docs", List.of(".md", ".mdx")))
+                        .current())
+                .isEmpty();
+    }
+
+    @Test
+    void removesWhatAnInterruptedFetchLeftBehind() throws IOException {
+        Files.createDirectories(location().resolve("incoming/billing"));
+        Files.writeString(location().resolve("incoming/billing/half.md"), "half");
+        Files.createDirectories(location().resolve("copy-orphan"));
+        Files.writeString(location().resolve("copy-orphan/old.md"), "old");
+        headIs("c1", archive().file("docs/index.md", "index"));
+
+        HeldCopy fetched = newCopy().refresh().orElseThrow();
+
+        assertOnlyTheHeldCopyIsOnDisk(fetched);
+    }
+
+    @Test
+    void removesAnOrphanCopyWhenItReplacesTheCopyHeld() throws IOException {
+        headIs("c1", archive().file("docs/old.md", "old"));
+        DocumentationCopy documentation = newCopy();
+        assertThat(documentation.refresh()).isPresent();
+        Files.createDirectories(location().resolve("copy-orphan"));
+        clock.advance(Duration.ofHours(30));
+        headIs("c2", archive().file("docs/index.md", "index"));
+
+        HeldCopy second = documentation.refresh().orElseThrow();
+
+        assertOnlyTheHeldCopyIsOnDisk(second);
+    }
+
+    @Test
     void startsWithoutACopyAndFetchesWhenThePointerIsCorrupt() throws IOException {
         headIs("c1", archive().file("docs/index.md", "index"));
         assertThat(newCopy().refresh()).isPresent();
         Files.writeString(pointer(), "directory=copy-\\uZZZZ\n");
 
         assertItStartsWithoutACopyAndFetches();
+    }
+
+    @Test
+    void startsWithoutACopyAndFetchesWhenThePointerIsEmpty() throws IOException {
+        headIs("c1", archive().file("docs/index.md", "index"));
+        assertThat(newCopy().refresh()).isPresent();
+        Files.writeString(pointer(), "");
+
+        assertItStartsWithoutACopyAndFetches();
+    }
+
+    @Test
+    void startsWithoutACopyAndFetchesWhenThePointerHasNoReadableFetchTime() throws IOException {
+        headIs("c1", archive().file("docs/index.md", "index"));
+        assertThat(newCopy().refresh()).isPresent();
+        Files.writeString(pointer(), Files.readString(pointer()).replaceAll("(?m)^fetched-at=.*$", "fetched-at=soon"));
+
+        assertItStartsWithoutACopyAndFetches();
+    }
+
+    @Test
+    void startsWithoutACopyAndFetchesWhenThePointerNamesAMissingDirectory() throws IOException {
+        headIs("c1", archive().file("docs/index.md", "index"));
+        HeldCopy lost = newCopy().refresh().orElseThrow();
+        deleteRecursively(lost.directory());
+
+        assertItStartsWithoutACopyAndFetches();
+    }
+
+    @Test
+    void keepsTheCopyHeldWhenThePointerCannotBeWritten() throws IOException {
+        headIs("c1", archive().file("docs/index.md", "index"));
+        DocumentationCopy documentation = newCopy();
+        HeldCopy held = documentation.refresh().orElseThrow();
+        clock.advance(Duration.ofHours(30));
+        headIs("c2", archive().file("docs/new.md", "new"));
+        Path inTheWay = Files.createDirectory(location().resolve("copy.properties.tmp"));
+
+        assertThat(documentation.refresh()).contains(held);
+        assertThat(newCopy().current()).contains(held);
+        Files.delete(inTheWay);
+        assertOnlyTheHeldCopyIsOnDisk(held);
+    }
+
+    @Test
+    void holdsNothingAndLeavesNoCopyWhenTheFirstPointerCannotBeWritten() throws IOException {
+        headIs("c1", archive().file("docs/index.md", "index"));
+        Files.createDirectories(location().resolve("copy.properties.tmp"));
+
+        DocumentationCopy documentation = newCopy();
+
+        assertThat(documentation.refresh()).isEmpty();
+        try (var entries = Files.list(location())) {
+            assertThat(entries.map(entry -> entry.getFileName().toString())).containsExactly("copy.properties.tmp");
+        }
     }
 
     @Test
@@ -226,6 +346,43 @@ class DocumentationCopyTest {
 
         assertThat(documentation.refresh()).contains(held);
         assertOnlyTheHeldCopyIsOnDisk(held);
+    }
+
+    @Test
+    void fetchesOnceWhenTwoThreadsRefreshAtOnce() throws Exception {
+        byte[] bytes = archive().file("docs/index.md", "index").build();
+        CountDownLatch firstIsFetching = new CountDownLatch(1);
+        CountDownLatch secondIsWaiting = new CountDownLatch(1);
+        when(gitHub.getBranchHeadCommit(REPOSITORY, "main")).thenAnswer(invocation -> {
+            firstIsFetching.countDown();
+            assertThat(secondIsWaiting.await(10, TimeUnit.SECONDS)).isTrue();
+            return "c1";
+        });
+        when(gitHub.downloadArchive(eq(REPOSITORY), eq("c1"), any()))
+                .thenAnswer(invocation -> streamTo(invocation, new ByteArrayInputStream(bytes)));
+        DocumentationCopy documentation = newCopy();
+        ExecutorService threads = Executors.newFixedThreadPool(2);
+        try {
+            Future<Optional<HeldCopy>> first = threads.submit(documentation::refresh);
+            assertThat(firstIsFetching.await(10, TimeUnit.SECONDS)).isTrue();
+            AtomicReference<Thread> second = new AtomicReference<>();
+            Future<Optional<HeldCopy>> other = threads.submit(() -> {
+                second.set(Thread.currentThread());
+                return documentation.refresh();
+            });
+            await().atMost(Duration.ofSeconds(10))
+                    .until(() -> second.get() != null && second.get().getState() == Thread.State.BLOCKED);
+            secondIsWaiting.countDown();
+
+            HeldCopy fetched = first.get(10, TimeUnit.SECONDS).orElseThrow();
+            assertThat(other.get(10, TimeUnit.SECONDS)).contains(fetched);
+            assertOnlyTheHeldCopyIsOnDisk(fetched);
+            verify(gitHub, times(1)).getBranchHeadCommit(REPOSITORY, "main");
+            verify(gitHub, times(1)).downloadArchive(eq(REPOSITORY), eq("c1"), any());
+        } finally {
+            secondIsWaiting.countDown();
+            threads.shutdownNow();
+        }
     }
 
     @Test

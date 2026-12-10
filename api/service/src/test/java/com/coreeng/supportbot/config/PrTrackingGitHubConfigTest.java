@@ -62,6 +62,32 @@ class PrTrackingGitHubConfigTest {
     }
 
     @Test
+    void doesNotCreateGitHubBeansForGitLabOnlyTrackingWithDocumentationAnalysisOff() {
+        // given
+        var runner = contextRunner.withPropertyValues(
+                "pr-review-tracking.enabled=true",
+                "pr-review-tracking.tags[0]=pr-review",
+                "pr-review-tracking.impact=low",
+                "pr-review-tracking.repositories[0].name=my-group/project",
+                "pr-review-tracking.repositories[0].provider=gitlab",
+                "pr-review-tracking.repositories[0].owning-team=wow",
+                "pr-review-tracking.repositories[0].sla.default=PT48H",
+                "pr-review-tracking.gitlab.api-base-url=https://gitlab.com/api/v4",
+                "pr-review-tracking.gitlab.token=test-token",
+                "documentation-analysis.enabled=false");
+
+        // when / then
+        runner.run(context -> {
+            assertThat(context).hasNotFailed();
+            assertThat(context).doesNotHaveBean(AuthorizationProvider.class);
+            assertThat(context).doesNotHaveBean(GitHub.class);
+            assertThat(context).doesNotHaveBean(GitHubArchiveClient.class);
+            assertThat(context).doesNotHaveBean(GitHubClient.class);
+            assertThat(context).doesNotHaveBean(PrSourceClient.class);
+        });
+    }
+
+    @Test
     void createsGitHubBeanInAppModeWithValidPrivateKeyPem() throws Exception {
         // given
         PrTrackingGitHubConfig config = new PrTrackingGitHubConfig();
