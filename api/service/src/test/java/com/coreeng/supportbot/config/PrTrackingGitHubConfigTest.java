@@ -4,6 +4,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.coreeng.supportbot.github.GitHubArchiveClient;
 import com.coreeng.supportbot.github.GitHubClient;
 import com.coreeng.supportbot.prtracking.PrTrackingGitHubConfig;
 import com.coreeng.supportbot.prtracking.source.PrSourceClient;
@@ -15,6 +16,7 @@ import java.util.Base64;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.kohsuke.github.GitHub;
+import org.kohsuke.github.authorization.AuthorizationProvider;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Bean;
@@ -88,11 +90,14 @@ class PrTrackingGitHubConfigTest {
                 DEFAULT_SLA_DISCOVERY);
 
         // when
-        GitHub gitHub = config.gitHub(props, config.gitHubAuthorizationProvider(props));
+        AuthorizationProvider authorization = config.gitHubAuthorizationProvider(props);
+        GitHub gitHub = config.gitHub(props, authorization);
 
         // then
         assertThat(gitHub).isNotNull();
-        assertThat(config.gitHubClient(gitHub)).isNotNull().isInstanceOf(GitHubClient.class);
+        try (GitHubArchiveClient archives = config.gitHubArchiveClient(props, authorization)) {
+            assertThat(config.gitHubClient(gitHub, archives)).isNotNull().isInstanceOf(GitHubClient.class);
+        }
     }
 
     @Test
@@ -121,11 +126,14 @@ class PrTrackingGitHubConfigTest {
                 DEFAULT_SLA_DISCOVERY);
 
         // when
-        GitHub gitHub = config.gitHub(props, config.gitHubAuthorizationProvider(props));
+        AuthorizationProvider authorization = config.gitHubAuthorizationProvider(props);
+        GitHub gitHub = config.gitHub(props, authorization);
 
         // then
         assertThat(gitHub).isNotNull();
-        assertThat(config.gitHubClient(gitHub)).isNotNull().isInstanceOf(GitHubClient.class);
+        try (GitHubArchiveClient archives = config.gitHubArchiveClient(props, authorization)) {
+            assertThat(config.gitHubClient(gitHub, archives)).isNotNull().isInstanceOf(GitHubClient.class);
+        }
     }
 
     @Test

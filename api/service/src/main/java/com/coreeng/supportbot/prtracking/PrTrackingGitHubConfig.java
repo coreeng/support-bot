@@ -1,6 +1,7 @@
 package com.coreeng.supportbot.prtracking;
 
 import com.coreeng.supportbot.config.PrTrackingProps;
+import com.coreeng.supportbot.github.GitHubArchiveClient;
 import com.coreeng.supportbot.github.GitHubClient;
 import com.coreeng.supportbot.github.GitHubGraphQlClient;
 import com.coreeng.supportbot.github.Hub4jGitHubClient;
@@ -47,7 +48,7 @@ import org.springframework.web.client.RestClient;
 public class PrTrackingGitHubConfig {
 
     /**
-     * The authorization provider shared by the REST (hub4j) and GraphQL clients. APP mode returns the
+     * The authorization provider shared by the REST (hub4j), GraphQL and archive clients. APP mode returns the
      * AppInstallationAuthorizationProvider (rotating installation token, bound when {@link #gitHub} is
      * built). TOKEN mode uses the {@code token} scheme — matching hub4j's own {@code withOAuthToken}
      * (see {@code ImmutableAuthorizationProvider.fromOauthToken}) — rather than {@code Bearer}: GHES
@@ -83,8 +84,14 @@ public class PrTrackingGitHubConfig {
     }
 
     @Bean
-    public GitHubClient gitHubClient(GitHub gitHub) {
-        return new Hub4jGitHubClient(gitHub);
+    public GitHubArchiveClient gitHubArchiveClient(
+            PrTrackingProps props, AuthorizationProvider gitHubAuthorizationProvider) {
+        return new GitHubArchiveClient(props.github().apiBaseUrl(), gitHubAuthorizationProvider);
+    }
+
+    @Bean
+    public GitHubClient gitHubClient(GitHub gitHub, GitHubArchiveClient gitHubArchiveClient) {
+        return new Hub4jGitHubClient(gitHub, gitHubArchiveClient);
     }
 
     /**
