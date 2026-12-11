@@ -132,8 +132,9 @@ class DocAnalysisRunServiceTest {
         assertThat(meterRegistry.find(DocAnalysisUsage.TICKETS).counters()).hasSize(1);
         assertThat(usageLogged.list)
                 .extracting(ILoggingEvent::getFormattedMessage)
-                .containsExactly("Documentation analysis of ticket 1 ended: mode=routed outcome=missing"
-                        + " pages_sent=2 estimated_tokens=900 model_calls=4 input_tokens=1600 output_tokens=90");
+                .containsExactly(
+                        "Documentation analysis of ticket 1 ended: mode=routed outcome=missing"
+                                + " pages_sent=2 estimated_tokens=900 model_calls=4 input_tokens=1600 output_tokens=90 thinking_tokens=0");
     }
 
     @Test
@@ -158,9 +159,9 @@ class DocAnalysisRunServiceTest {
                 .extracting(ILoggingEvent::getFormattedMessage)
                 .containsExactly(
                         "Documentation analysis of ticket 1 ended: mode=stub outcome=missing"
-                                + " pages_sent=2 estimated_tokens=900 model_calls=1 input_tokens=1000 output_tokens=50",
+                                + " pages_sent=2 estimated_tokens=900 model_calls=1 input_tokens=1000 output_tokens=50 thinking_tokens=0",
                         "Documentation analysis of ticket 2 ended: mode=stub outcome=thread_fetch_failed"
-                                + " pages_sent=0 estimated_tokens=0 model_calls=0 input_tokens=0 output_tokens=0");
+                                + " pages_sent=0 estimated_tokens=0 model_calls=0 input_tokens=0 output_tokens=0 thinking_tokens=0");
     }
 
     @Test

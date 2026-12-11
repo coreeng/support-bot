@@ -64,7 +64,8 @@ class DocAnalysisUsageTest {
                         "whole thread_fetch_failed");
         assertThat(series(DocAnalysisUsage.MODEL_CALLS)).containsExactly("whole classification");
         assertThat(series(DocAnalysisUsage.TOKENS))
-                .containsExactlyInAnyOrder("whole classification input", "whole classification output");
+                .containsExactlyInAnyOrder(
+                        "whole classification input", "whole classification output", "whole classification thinking");
         assertThat(registry.getMeters())
                 .allSatisfy(meter -> assertThat(((Counter) meter).count()).isZero());
     }
@@ -80,8 +81,10 @@ class DocAnalysisUsageTest {
                 .containsExactlyInAnyOrder(
                         "routed routing input",
                         "routed routing output",
+                        "routed routing thinking",
                         "routed classification input",
-                        "routed classification output");
+                        "routed classification output",
+                        "routed classification thinking");
     }
 
     @ParameterizedTest
@@ -93,6 +96,32 @@ class DocAnalysisUsageTest {
         assertThat(tokens(mode, "classification", "input")).isEqualTo(1_000);
         assertThat(tokens(mode, "classification", "output")).isEqualTo(50);
         assertThat(calls(mode, "routing")).isZero();
+    }
+
+    @Test
+    void countsWhatTheProvidersTotalHoldsBeyondInputAndOutputAsThinking() {
+        usage.recordRoutingCall("routed", withTotal(400, 30, 630));
+        usage.recordClassificationCall("routed", 3, 900, withTotal(1_000, 50, 1_450));
+        usage.finishTicket(TICKET, "routed", classified(DocClassification.CORRECT));
+
+        assertThat(tokens("routed", "routing", "thinking")).isEqualTo(200);
+        assertThat(tokens("routed", "classification", "thinking")).isEqualTo(400);
+        assertThat(tokens("routed", "classification", "output")).isEqualTo(50);
+        assertThat(logged.list)
+                .extracting(ILoggingEvent::getFormattedMessage)
+                .singleElement()
+                .asString()
+                .endsWith("input_tokens=1400 output_tokens=80 thinking_tokens=600");
+    }
+
+    @Test
+    void countsNoThinkingWhenTheTotalIsInputAndOutput() {
+        usage.recordClassificationCall("whole", 3, 900, response(1_000, 50));
+
+        assertThat(registry.find(DocAnalysisUsage.TOKENS)
+                        .tag("direction", "thinking")
+                        .counters())
+                .isEmpty();
     }
 
     @Test
@@ -139,7 +168,7 @@ class DocAnalysisUsageTest {
 
         assertThat(messages())
                 .containsExactly("Documentation analysis of ticket 42 ended: mode=routed outcome=correct pages_sent=3"
-                        + " estimated_tokens=900 model_calls=2 input_tokens=1400 output_tokens=80");
+                        + " estimated_tokens=900 model_calls=2 input_tokens=1400 output_tokens=80 thinking_tokens=0");
         assertThat(logged.list.getFirst().getLevel()).isEqualTo(Level.INFO);
         assertThat(tickets("routed", "correct")).isEqualTo(1);
     }
@@ -152,7 +181,7 @@ class DocAnalysisUsageTest {
 
         assertThat(messages())
                 .containsExactly("Documentation analysis of ticket 42 ended: mode=whole outcome=failed pages_sent=0"
-                        + " estimated_tokens=0 model_calls=0 input_tokens=0 output_tokens=0");
+                        + " estimated_tokens=0 model_calls=0 input_tokens=0 output_tokens=0 thinking_tokens=0");
         assertThat(tickets("whole", "failed")).isEqualTo(1);
     }
 
@@ -239,6 +268,13 @@ class DocAnalysisUsageTest {
                 .tag("outcome", outcome)
                 .counter()
                 .count();
+    }
+
+    private static ChatResponse withTotal(int input, int output, int total) {
+        return ChatResponse.builder()
+                .aiMessage(AiMessage.from("{}"))
+                .tokenUsage(new TokenUsage(input, output, total))
+                .build();
     }
 
     static ChatResponse response(@Nullable Integer input, @Nullable Integer output) {
