@@ -67,6 +67,10 @@ public final class ModelInput {
         return element(tag, attributeName, attributeValue, data);
     }
 
+    static int estimatedPageTokens(String path, String pageText) {
+        return TokenEstimator.estimate(start().part(InputTag.PAGE, "path", path, pageText).text);
+    }
+
     public ModelInput group(InputTag tag, Consumer<ModelInput> parts) {
         requireUnfinished();
         separateFromPrevious();
