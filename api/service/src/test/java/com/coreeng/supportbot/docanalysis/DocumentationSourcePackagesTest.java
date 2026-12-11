@@ -7,6 +7,12 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.coreeng.supportbot.config.ContextModeType;
+import com.coreeng.supportbot.config.DocumentationAnalysisProps;
+import com.coreeng.supportbot.config.DocumentationSourceType;
+import com.coreeng.supportbot.docanalysis.archfixture.FixtureBoundary;
+import com.coreeng.supportbot.docanalysis.archfixture.FixtureModeType;
+import com.coreeng.supportbot.docanalysis.archfixture.FixtureSettings;
 import com.coreeng.supportbot.docanalysis.archfixture.contextmode.FixtureMode;
 import com.coreeng.supportbot.docanalysis.contextmode.ContextMode;
 import com.tngtech.archunit.core.domain.Dependency;
@@ -28,9 +34,11 @@ import org.junit.jupiter.api.Test;
  * {@code docanalysis.source.github}, with any subpackages of its own. Nothing outside a source's
  * package may refer to its types, so a source can be replaced without changing the analysis.
  *
- * <p>Each context mode lives in {@value #CONTEXT_MODES_PACKAGE}. A mode refers to no source, and a
- * source refers to modes only through {@link ContextMode}, so a mode can be added without changing
- * a source.
+ * <p>Each context mode lives in {@value #CONTEXT_MODES_PACKAGE}, and everything outside that package
+ * reaches a mode only through {@link ContextMode}. A mode refers to no source: not to a source's
+ * types, to {@link DocumentationSource} or to the source settings. A source does not refer to
+ * {@link ContextModeType}. So a mode can be added without changing a source or the analysis, and a
+ * source without changing a mode.
  *
  * <p>ArchUnit reads class files, so it cannot see a use that leaves no trace in them: a compile-time
  * constant is inlined, and a type used only in a catch clause, a cast or a local variable may be
@@ -87,20 +95,66 @@ class DocumentationSourcePackagesTest {
     }
 
     @Test
-    void sourcesReferToContextModesOnlyThroughTheirSeam() {
-        sourcesReferToContextModesOnlyThrough(SOURCES_PACKAGE, CONTEXT_MODES_PACKAGE, ContextMode.class)
+    void noContextModeRefersToTheSourceSeamOrTheSourceSettings() {
+        classesUnderReferToNoneOf(
+                        CONTEXT_MODES_PACKAGE,
+                        DocumentationSource.class,
+                        DocumentationSourceType.class,
+                        DocumentationAnalysisProps.Source.class,
+                        DocumentationAnalysisProps.GitHub.class)
                 .check(PRODUCTION);
     }
 
     @Test
-    void reportsASourceReferringToAContextModeOtherThanThroughItsInterface() {
-        EvaluationResult result = sourcesReferToContextModesOnlyThrough(
-                        FIXTURES_PACKAGE + ".source", FIXTURES_PACKAGE + ".contextmode", FixtureMode.class)
+    void reportsAContextModeReferringToTheSourceSeamOrTheSourceSettings() {
+        EvaluationResult result = classesUnderReferToNoneOf(
+                        FIXTURES_PACKAGE + ".contextmode",
+                        FixtureBoundary.class,
+                        FixtureSettings.Source.class,
+                        FixtureSettings.Alpha.class)
+                .evaluate(FIXTURES);
+
+        assertThat(result.getFailureReport().getDetails())
+                .anySatisfy(detail -> assertThat(detail).contains("archfixture.FixtureBoundary"))
+                .anySatisfy(detail -> assertThat(detail).contains("FixtureSettings$Source"))
+                .anySatisfy(detail -> assertThat(detail).contains("FixtureSettings$Alpha"))
+                .allSatisfy(detail -> assertThat(detail).contains("contextmode.DeltaMode"))
+                .noneSatisfy(detail -> assertThat(detail).contains("FixtureSettings.targetInputTokens()"));
+    }
+
+    @Test
+    void noSourceRefersToTheContextModeType() {
+        classesUnderReferToNoneOf(SOURCES_PACKAGE, ContextModeType.class).check(PRODUCTION);
+    }
+
+    @Test
+    void reportsASourceReferringToTheContextModeType() {
+        EvaluationResult result = classesUnderReferToNoneOf(FIXTURES_PACKAGE + ".source", FixtureModeType.class)
                 .evaluate(FIXTURES);
 
         assertThat(result.getFailureReport().getDetails()).isNotEmpty().allSatisfy(detail -> assertThat(detail)
                 .contains("source.beta.BetaSource")
-                .contains("contextmode.GammaMode"));
+                .contains("archfixture.FixtureModeType"));
+    }
+
+    @Test
+    void nothingOutsideTheContextModePackageRefersToAModeButThroughItsSeam() {
+        contextModesAreReachedOnlyThrough(CONTEXT_MODES_PACKAGE, ContextMode.class)
+                .check(PRODUCTION);
+    }
+
+    @Test
+    void reportsASourceAndTheAnalysisReferringToAContextModeOtherThanThroughItsInterface() {
+        EvaluationResult result = contextModesAreReachedOnlyThrough(
+                        FIXTURES_PACKAGE + ".contextmode", FixtureMode.class)
+                .evaluate(FIXTURES);
+
+        assertThat(result.getFailureReport().getDetails())
+                .anySatisfy(detail -> assertThat(detail).contains("source.beta.BetaSource"))
+                .anySatisfy(detail -> assertThat(detail).contains("archfixture.FixtureReport"))
+                .allSatisfy(detail -> assertThat(detail)
+                        .contains("contextmode.GammaMode")
+                        .containsAnyOf("source.beta.BetaSource", "archfixture.FixtureReport"));
     }
 
     @Test
@@ -115,14 +169,20 @@ class DocumentationSourcePackagesTest {
 
     @Test
     void everyContextModeLivesInTheContextModePackage() {
-        classes()
-                .that()
-                .implement(ContextMode.class)
-                .should()
-                .resideInAPackage(CONTEXT_MODES_PACKAGE)
-                .andShould()
-                .notBePublic()
-                .check(PRODUCTION);
+        contextModesLiveIn(CONTEXT_MODES_PACKAGE, ContextMode.class).check(PRODUCTION);
+    }
+
+    @Test
+    void reportsAContextModeOutsideTheContextModePackageAndAPublicOne() {
+        EvaluationResult result = contextModesLiveIn(FIXTURES_PACKAGE + ".contextmode", FixtureMode.class)
+                .evaluate(FIXTURES);
+
+        assertThat(result.getFailureReport().getDetails())
+                .anySatisfy(detail ->
+                        assertThat(detail).contains("archfixture.StrayMode").contains("does not reside in"))
+                .anySatisfy(detail ->
+                        assertThat(detail).contains("contextmode.GammaMode").contains("PUBLIC"))
+                .noneSatisfy(detail -> assertThat(detail).contains("DeltaMode"));
     }
 
     @Test
@@ -164,14 +224,32 @@ class DocumentationSourcePackagesTest {
                 .resideInAPackage(sourcesPackage + "..");
     }
 
-    static ArchRule sourcesReferToContextModesOnlyThrough(
-            String sourcesPackage, String contextModesPackage, Class<?> contextModeInterface) {
+    static ArchRule contextModesAreReachedOnlyThrough(String contextModesPackage, Class<?> contextModeInterface) {
         return noClasses()
                 .that()
-                .resideInAPackage(sourcesPackage + "..")
+                .resideOutsideOfPackage(contextModesPackage + "..")
                 .should()
                 .dependOnClassesThat(
                         resideInAPackage(contextModesPackage + "..").and(not(belongToAnyOf(contextModeInterface))));
+    }
+
+    static ArchRule classesUnderReferToNoneOf(String packageName, Class<?>... types) {
+        return noClasses()
+                .that()
+                .resideInAPackage(packageName + "..")
+                .should()
+                .dependOnClassesThat()
+                .belongToAnyOf(types);
+    }
+
+    static ArchRule contextModesLiveIn(String contextModesPackage, Class<?> contextModeInterface) {
+        return classes()
+                .that()
+                .implement(contextModeInterface)
+                .should()
+                .resideInAPackage(contextModesPackage)
+                .andShould()
+                .notBePublic();
     }
 
     private static Optional<String> sourceOf(JavaClass javaClass, String sourcesPackage) {
