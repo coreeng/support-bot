@@ -12,7 +12,7 @@ import org.jspecify.annotations.Nullable;
  *
  * @param from first day of the window (inclusive)
  * @param to last day of the window (inclusive)
- * @param productAreas the classification counts per area each ticket counts under; tickets not yet
+ * @param areas the classification counts per area each ticket counts under; tickets not yet
  *     classified have no area and are counted only in {@code counts}
  * @param citedPages {@code correct} and {@code incorrect} results by the page they cite
  * @param missingByArea {@code missing} results by the area they count under
@@ -24,7 +24,7 @@ public record DocAnalysisUI(
         LocalDate from,
         LocalDate to,
         CountsUI counts,
-        List<AreaCountsUI> productAreas,
+        List<AreaCountsUI> areas,
         List<PageGroupUI> citedPages,
         List<AreaGroupUI> missingByArea,
         List<ResultUI> results,
@@ -73,8 +73,8 @@ public record DocAnalysisUI(
      *     missing} the closest pages, if any; empty for {@code not_applicable}
      * @param evidenceQuote the quoted passage of the cited page, for {@code correct} and {@code
      *     incorrect}
-     * @param productArea the area the ticket counts under; absent for none
-     * @param productAreas the areas the ticket counts under, {@code productArea} first
+     * @param area the area the ticket counts under; absent for none
+     * @param areas the areas the ticket counts under, {@code area} first
      * @param docsVersion the documentation version the result was made against
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -90,8 +90,8 @@ public record DocAnalysisUI(
             List<String> docPaths,
             @Nullable String evidenceQuote,
             String rationale,
-            @Nullable String productArea,
-            List<String> productAreas,
+            @Nullable String area,
+            List<String> areas,
             @Nullable String docsVersion,
             Instant analysedAt) {}
 
