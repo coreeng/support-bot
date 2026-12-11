@@ -755,10 +755,12 @@ starts with `.`. `copy-location` is where the bot keeps its copy: an absolute pa
 The bot deletes the copies there that it no longer holds, so the directory must be used only by
 this bot pod and not shared.
 
-Each file is a page, and the source gives its pages in path order. A page's product area is the
-directory directly under `path` that holds it; pages directly in `path` have none, and the
-documentation need not be arranged in areas. A file whose path holds a quote, an angle bracket or a
-control character is left out, and a warning gives the count.
+Each file is a page, and the source gives its pages in path order. A page's area is the directory
+directly under `path` that holds it; pages directly in `path` have none, and the documentation need
+not be arranged in areas. A file whose path holds a quote, an angle bracket or a control character,
+or whose directory directly under `path` has a blank name, is left out, and a warning gives the
+count. When every file is left out, the analysis reports the source as unavailable, saying that the
+file names are the cause. The pages are held in memory during a run, up to `max-copy-size`.
 
 GitHub credentials are read from `pr-review-tracking.github`
 (see [PR review tracking](#pr-review-tracking)), whether or not PR tracking is enabled. When the
