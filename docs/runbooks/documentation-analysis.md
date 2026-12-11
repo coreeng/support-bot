@@ -64,8 +64,9 @@ The bot sends the **whole documentation with every ticket**
 - **`target-input-tokens`** (`DOCUMENTATION_ANALYSIS_TARGET_INPUT_TOKENS`, default `150000`) is the
   bot's limit on one classification call: documentation, thread and prompt together. Sizes are
   estimated at 3.5 characters a token; this is an estimate, not the model's tokenizer.
-  - When the documentation alone is over the limit, every run stops as `source_unavailable` with a
-    reason that names `documentation-analysis.target-input-tokens` and the estimated size.
+  - When the documentation alone is over the limit less 10,000 tokens, a fixed reserve kept for
+    the thread and the prompt, every run stops as `source_unavailable` with a reason that names
+    `documentation-analysis.target-input-tokens` and the estimated size.
   - When one ticket's thread takes the call over the limit, that ticket fails with
     `context_too_large`.
 - **The model's context window.** `target-input-tokens` has to be below it, with room for the answer
@@ -187,10 +188,15 @@ The run also stops as `source_unavailable` when the copy is fetched but cannot b
 
 - *The documentation holds no pages: no file under the configured path has a configured
   extension.* Check `path` and `file-extensions`.
-- *The copy of the documentation could not be read.* The copy on disk is damaged. Delete the
-  contents of `copy-location` and restart the API; the next run fetches a fresh copy.
+- *The documentation holds no pages: every file under the configured path that has a configured
+  extension was left out because of its name.* Rename the files in the documentation repository;
+  the paragraph below says which names are left out.
+- *The copy of the documentation could not be read.* The copy on disk is damaged. When its
+  directory is gone, the next run fetches a fresh copy by itself. If the message stays, delete the
+  contents of `copy-location` and restart the API.
 - *The documentation is estimated at N tokens, more than documentation-analysis.target-input-tokens
   ...* See [Size, context and timeouts](#size-context-and-timeouts).
 
-A file whose path holds a quote, an angle bracket or a control character is left out, with the
-warning `Left out N documentation files whose paths hold a quote, angle bracket or control character`.
+A file is left out when its path holds a quote, an angle bracket or a control character, or when
+its directory directly under the configured path has a blank name. The API logs a warning that
+starts `Left out N documentation files`.
