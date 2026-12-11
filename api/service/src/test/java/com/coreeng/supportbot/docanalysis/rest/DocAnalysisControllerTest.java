@@ -303,6 +303,16 @@ class DocAnalysisControllerTest {
     }
 
     @Test
+    void reportsASlackOutageWithItsRetryTime() throws Exception {
+        givenRun(StartResult.HELD_OFF, new DocAnalysisRunState(null, new StopReason.SlackOutage(NOW.plusSeconds(600))));
+
+        mockMvc.perform(get(WINDOW).with(authentication(authTokenWithRoles(Role.USER, Role.LEADERSHIP))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.run.state").value("slack_outage"))
+                .andExpect(jsonPath("$.run.retryAt").value("2026-03-26T09:25:00Z"));
+    }
+
+    @Test
     void treatsAnOutageWhoseRetryTimeHasPassedAsOver() throws Exception {
         givenRun(
                 StartResult.STARTED, new DocAnalysisRunState(null, new StopReason.ProviderOutage(NOW.minusSeconds(1))));

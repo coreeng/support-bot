@@ -8,6 +8,7 @@ import com.coreeng.supportbot.docanalysis.DocAnalysisRunService.StartResult;
 import com.coreeng.supportbot.docanalysis.DocAnalysisRunState.Progress;
 import com.coreeng.supportbot.docanalysis.DocAnalysisRunState.StopReason;
 import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -87,8 +88,8 @@ public class DocAnalysisReportService {
         if (started == StartResult.NOTHING_DUE || stopped == null) {
             return new RunStatus.Idle();
         }
-        if (stopped instanceof StopReason.ProviderOutage outage
-                && !clock.instant().isBefore(outage.retryAt())) {
+        Instant retryAt = stopped.retryAt();
+        if (retryAt != null && !clock.instant().isBefore(retryAt)) {
             return new RunStatus.Idle();
         }
         return new RunStatus.Stopped(stopped);
