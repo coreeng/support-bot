@@ -3,7 +3,7 @@
 **Date:** 2026-02-23
 **Status:** Proposed
 **Amended:** 2026-09 — [PR #327](https://github.com/coreeng/support-bot/pull/327) retired the UI that triggered this pipeline (`/knowledge-gaps`, now redirecting to `/summary`); the backfill is triggered server-side while serving `GET /summary`, and `POST /analysis/run` remains as an API-only path. The Support Summary settings are documented in `api/service/docs/configuration.md`.
-**Amended:** 2026-11 — a documentation analysis run ([ADR-012](adr-012-documentation-gap-analysis.md)) can be active alongside one analysis job, each on its own lock and single-thread executor. Calls within each run stay sequential.
+**Amended:** 2026-11 — a documentation analysis run ([ADR-012](adr-012-documentation-gap-analysis.md)) can be active alongside one analysis job, each on its own lock and single-thread executor. Calls within each run stay sequential. Like the analysis job, the run assumes one API replica: an instance that starts up resumes the run from its lock row without checking that the instance that held it has stopped.
 
 ---
 

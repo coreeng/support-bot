@@ -393,7 +393,7 @@ team-groups:
 documentation-analysis:
   enabled: ${DOCUMENTATION_ANALYSIS_ENABLED:false} # Also needs llm.provider other than none
   target-input-tokens: ${DOCUMENTATION_ANALYSIS_TARGET_INPUT_TOKENS:150000} # Estimated size one classification call should stay within; a target, not the model's limit
-  max-tickets-per-day: ${DOCUMENTATION_ANALYSIS_MAX_TICKETS_PER_DAY:500} # Tickets attempted in any 24 hours
+  max-tickets-per-day: ${DOCUMENTATION_ANALYSIS_MAX_TICKETS_PER_DAY:500} # Distinct tickets attempted in any 24 hours
   failure-retry-delay: ${DOCUMENTATION_ANALYSIS_FAILURE_RETRY_DELAY:24h} # Wait before a failed ticket is attempted again
   max-attempts: ${DOCUMENTATION_ANALYSIS_MAX_ATTEMPTS:3} # Failed attempts before a ticket waits for a prompt or setting change
   run-retry-delay: ${DOCUMENTATION_ANALYSIS_RUN_RETRY_DELAY:15m} # Wait before a run starts again after an LLM provider or Slack outage stopped one
@@ -779,7 +779,7 @@ Set these on the **API**:
 |----------|-------------|
 | `DOCUMENTATION_ANALYSIS_ENABLED` | `true` turns the feature on, together with an `LLM_PROVIDER` other than `none`. Default `false`. |
 | `DOCUMENTATION_ANALYSIS_TARGET_INPUT_TOKENS` | Estimated size one classification call should stay within, thread and documentation included. A target, not the model's limit. Default `150000`. |
-| `DOCUMENTATION_ANALYSIS_MAX_TICKETS_PER_DAY` | Tickets attempted in any 24 hours; the cost limit. Default `500`. |
+| `DOCUMENTATION_ANALYSIS_MAX_TICKETS_PER_DAY` | Distinct tickets attempted in any 24 hours; the cost limit. A ticket attempted again within that time, after a prompt change or a retry, counts once, so the model calls made can exceed it. Default `500`. |
 | `DOCUMENTATION_ANALYSIS_FAILURE_RETRY_DELAY` | Wait before a failed ticket is attempted again. Default `24h`. |
 | `DOCUMENTATION_ANALYSIS_MAX_ATTEMPTS` | Failed attempts before a ticket waits for a prompt or setting change. Default `3`. |
 | `DOCUMENTATION_ANALYSIS_RUN_RETRY_DELAY` | Wait before a run starts again after an LLM provider or Slack outage stopped one. Default `15m`. |

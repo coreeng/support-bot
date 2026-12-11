@@ -33,8 +33,12 @@ public record DocAnalysisRunState(
             return null;
         }
 
-        /** @param reason the source's own, safe to show */
-        record SourceUnavailable(String reason) implements StopReason {}
+        /**
+         * The documentation could not be opened; no run starts before {@code retryAt}.
+         *
+         * @param reason the source's own, safe to show
+         */
+        record SourceUnavailable(String reason, Instant retryAt) implements StopReason {}
 
         /** Five tickets in a row failed on the provider; no run starts before {@code retryAt}. */
         record ProviderOutage(Instant retryAt) implements StopReason {}
@@ -44,7 +48,7 @@ public record DocAnalysisRunState(
 
         record DailyLimitReached() implements StopReason {}
 
-        /** Anything else; the cause is in the server log only. */
-        record Failed() implements StopReason {}
+        /** Anything else; the cause is in the server log only. No run starts before {@code retryAt}. */
+        record Failed(Instant retryAt) implements StopReason {}
     }
 }

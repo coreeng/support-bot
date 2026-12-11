@@ -30,6 +30,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.ContextClosedEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 
@@ -48,6 +49,7 @@ public class DocAnalysisRunService {
     static final String JOB_ID = "documentation-analysis";
     static final int PROVIDER_FAILURE_STREAK = 5;
     static final int THREAD_FETCH_FAILURE_STREAK = 3;
+    static final List<Duration> JOB_RELEASE_WAITS = List.of(Duration.ofSeconds(1), Duration.ofSeconds(5));
     static final List<Duration> PROVIDER_RETRY_WAITS =
             List.of(Duration.ofSeconds(5), Duration.ofSeconds(20), Duration.ofSeconds(60));
 
@@ -70,6 +72,7 @@ public class DocAnalysisRunService {
     private final Sleeper sleeper;
 
     private final AtomicReference<DocAnalysisRunState> state = new AtomicReference<>(DocAnalysisRunState.IDLE);
+    private volatile @Nullable Thread worker;
 
     public enum StartResult {
         STARTED,
@@ -182,6 +185,18 @@ public class DocAnalysisRunService {
         }
     }
 
+    /**
+     * Interrupts the run, so that a shutdown is not held up by model calls nobody will read. The
+     * run leaves its row and the next startup resumes it.
+     */
+    @EventListener(ContextClosedEvent.class)
+    public void stopOnShutdown() {
+        Thread running = worker;
+        if (running != null) {
+            running.interrupt();
+        }
+    }
+
     private boolean dispatch(LocalDate from, LocalDate to) {
         state.set(new DocAnalysisRunState(new Progress(from, to, 0, 0), null));
         try {
@@ -196,28 +211,54 @@ public class DocAnalysisRunService {
     }
 
     private void run(LocalDate from, LocalDate to) {
+        worker = Thread.currentThread();
         StopReason stopped = null;
-        boolean interrupted = false;
         try {
             stopped = classifyWindow(from, to);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            interrupted = true;
         } catch (RuntimeException e) {
-            interrupted = Thread.currentThread().isInterrupted();
-            if (!interrupted) {
+            if (!Thread.currentThread().isInterrupted()) {
                 log.error("Documentation analysis for {}..{} failed", from, to, e);
-                stopped = new StopReason.Failed();
+                stopped = new StopReason.Failed(retryAt());
             }
         } finally {
+            worker = null;
             state.set(new DocAnalysisRunState(null, stopped));
-            // An interrupt here is a shutdown: the row stays so the next startup resumes the run.
-            if (interrupted) {
+            // An interrupt is a shutdown, whatever the run came to: the row stays so the next startup
+            // resumes the run.
+            if (Thread.currentThread().isInterrupted()) {
                 log.warn("Documentation analysis for {}..{} interrupted; it resumes on startup", from, to);
             } else {
-                asyncJobRepository.deleteJob(JOB_ID);
+                releaseJob();
             }
         }
+    }
+
+    /** A row left behind would refuse every start until the next startup, so the delete is retried. */
+    private void releaseJob() {
+        for (int attempt = 0; ; attempt++) {
+            try {
+                asyncJobRepository.deleteJob(JOB_ID);
+                return;
+            } catch (RuntimeException e) {
+                if (attempt == JOB_RELEASE_WAITS.size()) {
+                    log.error("Could not delete the documentation analysis job; no run starts until a restart", e);
+                    return;
+                }
+                log.warn("Could not delete the documentation analysis job; trying again", e);
+            }
+            try {
+                sleeper.sleep(JOB_RELEASE_WAITS.get(attempt));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+        }
+    }
+
+    private Instant retryAt() {
+        return clock.instant().plus(props.runRetryDelay());
     }
 
     private @Nullable StopReason classifyWindow(LocalDate from, LocalDate to) throws InterruptedException {
@@ -229,12 +270,13 @@ public class DocAnalysisRunService {
         OpenResult opened = source.open();
         if (opened instanceof OpenResult.Unavailable unavailable) {
             log.warn("Documentation analysis for {}..{} not run: {}", from, to, unavailable.reason());
-            return new StopReason.SourceUnavailable(unavailable.reason());
+            return new StopReason.SourceUnavailable(unavailable.reason(), retryAt());
         }
         DocumentationSession session = ((OpenResult.Opened) opened).session();
 
         List<TicketToClassify> due = due(from, to, classifier.currentPromptId());
         log.info("Documentation analysis for {}..{}: {} ticket(s) due", from, to, due.size());
+        state.set(new DocAnalysisRunState(new Progress(from, to, 0, due.size()), null));
         List<TicketId> providerFailures = new ArrayList<>();
         int threadFetchFailures = 0;
         int done = 0;
@@ -250,7 +292,7 @@ public class DocAnalysisRunService {
             if (outcome instanceof ClassificationOutcome.ThreadFetchFailed) {
                 threadFetchFailures++;
                 if (threadFetchFailures == THREAD_FETCH_FAILURE_STREAK) {
-                    Instant retryAt = clock.instant().plus(props.runRetryDelay());
+                    Instant retryAt = retryAt();
                     log.warn(
                             "Documentation analysis stopped: Slack failed to return {} threads in a row; next run from {}",
                             THREAD_FETCH_FAILURE_STREAK,
@@ -264,7 +306,7 @@ public class DocAnalysisRunService {
                 providerFailures.add(failed.ticketId());
                 if (providerFailures.size() == PROVIDER_FAILURE_STREAK) {
                     repository.deleteFailedAttempts(providerFailures, ContextAnswer.Failed.PROVIDER_ERROR);
-                    Instant retryAt = clock.instant().plus(props.runRetryDelay());
+                    Instant retryAt = retryAt();
                     log.warn(
                             "Documentation analysis stopped: the provider failed {} tickets in a row; next run from {}",
                             PROVIDER_FAILURE_STREAK,
