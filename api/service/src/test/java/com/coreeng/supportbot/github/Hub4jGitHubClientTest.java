@@ -53,7 +53,8 @@ class Hub4jGitHubClientTest {
     }
 
     private final GitHub gitHub = mock(GitHub.class);
-    private final Hub4jGitHubClient client = new Hub4jGitHubClient(gitHub);
+    private final GitHubArchiveClient archives = mock(GitHubArchiveClient.class);
+    private final Hub4jGitHubClient client = new Hub4jGitHubClient(gitHub, archives);
 
     @Test
     void returnsPullRequestOnHappyPath() throws IOException {
@@ -193,6 +194,25 @@ class Hub4jGitHubClientTest {
                 .satisfies(
                         ex -> assertThat(((GitHubApiException) ex).statusCode()).isEqualTo(0))
                 .hasMessageContaining("my-org/my-repo#1");
+    }
+
+    @Test
+    void resolvesABranchThroughTheArchiveClient() {
+        // given
+        when(archives.getBranchHeadCommit("my-org/docs", "main")).thenReturn("abc123");
+
+        // when / then
+        assertThat(client.getBranchHeadCommit("my-org/docs", "main")).isEqualTo("abc123");
+    }
+
+    @Test
+    void downloadsAnArchiveThroughTheArchiveClient() {
+        // given
+        GitHubClient.ArchiveReader<String> reader = archive -> "read";
+        when(archives.downloadArchive("my-org/docs", "abc123", reader)).thenReturn("read");
+
+        // when / then
+        assertThat(client.downloadArchive("my-org/docs", "abc123", reader)).isEqualTo("read");
     }
 
     @Test

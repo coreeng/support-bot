@@ -4,8 +4,10 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.coreeng.supportbot.github.GitHubArchiveClient;
 import com.coreeng.supportbot.github.GitHubClient;
 import com.coreeng.supportbot.prtracking.PrTrackingGitHubConfig;
+import com.coreeng.supportbot.prtracking.source.PrSourceClient;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.security.KeyPairGenerator;
 import java.security.PrivateKey;
@@ -14,6 +16,7 @@ import java.util.Base64;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.kohsuke.github.GitHub;
+import org.kohsuke.github.authorization.AuthorizationProvider;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Bean;
@@ -54,6 +57,33 @@ class PrTrackingGitHubConfigTest {
         runner.run(context -> {
             assertThat(context).hasSingleBean(GitHub.class);
             assertThat(context).hasSingleBean(GitHubClient.class);
+            assertThat(context).hasSingleBean(PrSourceClient.class);
+        });
+    }
+
+    @Test
+    void doesNotCreateGitHubBeansForGitLabOnlyTrackingWithDocumentationAnalysisOff() {
+        // given
+        var runner = contextRunner.withPropertyValues(
+                "pr-review-tracking.enabled=true",
+                "pr-review-tracking.tags[0]=pr-review",
+                "pr-review-tracking.impact=low",
+                "pr-review-tracking.repositories[0].name=my-group/project",
+                "pr-review-tracking.repositories[0].provider=gitlab",
+                "pr-review-tracking.repositories[0].owning-team=wow",
+                "pr-review-tracking.repositories[0].sla.default=PT48H",
+                "pr-review-tracking.gitlab.api-base-url=https://gitlab.com/api/v4",
+                "pr-review-tracking.gitlab.token=test-token",
+                "documentation-analysis.enabled=false");
+
+        // when / then
+        runner.run(context -> {
+            assertThat(context).hasNotFailed();
+            assertThat(context).doesNotHaveBean(AuthorizationProvider.class);
+            assertThat(context).doesNotHaveBean(GitHub.class);
+            assertThat(context).doesNotHaveBean(GitHubArchiveClient.class);
+            assertThat(context).doesNotHaveBean(GitHubClient.class);
+            assertThat(context).doesNotHaveBean(PrSourceClient.class);
         });
     }
 
@@ -86,11 +116,14 @@ class PrTrackingGitHubConfigTest {
                 DEFAULT_SLA_DISCOVERY);
 
         // when
-        GitHub gitHub = config.gitHub(props, config.gitHubAuthorizationProvider(props));
+        AuthorizationProvider authorization = config.gitHubAuthorizationProvider(props);
+        GitHub gitHub = config.gitHub(props, authorization);
 
         // then
         assertThat(gitHub).isNotNull();
-        assertThat(config.gitHubClient(gitHub)).isNotNull().isInstanceOf(GitHubClient.class);
+        try (GitHubArchiveClient archives = config.gitHubArchiveClient(props, authorization)) {
+            assertThat(config.gitHubClient(gitHub, archives)).isNotNull().isInstanceOf(GitHubClient.class);
+        }
     }
 
     @Test
@@ -119,11 +152,14 @@ class PrTrackingGitHubConfigTest {
                 DEFAULT_SLA_DISCOVERY);
 
         // when
-        GitHub gitHub = config.gitHub(props, config.gitHubAuthorizationProvider(props));
+        AuthorizationProvider authorization = config.gitHubAuthorizationProvider(props);
+        GitHub gitHub = config.gitHub(props, authorization);
 
         // then
         assertThat(gitHub).isNotNull();
-        assertThat(config.gitHubClient(gitHub)).isNotNull().isInstanceOf(GitHubClient.class);
+        try (GitHubArchiveClient archives = config.gitHubArchiveClient(props, authorization)) {
+            assertThat(config.gitHubClient(gitHub, archives)).isNotNull().isInstanceOf(GitHubClient.class);
+        }
     }
 
     @Test

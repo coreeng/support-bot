@@ -1,6 +1,7 @@
 package com.coreeng.supportbot.prtracking;
 
 import com.coreeng.supportbot.config.PrTrackingProps;
+import com.coreeng.supportbot.github.GitHubArchiveClient;
 import com.coreeng.supportbot.github.GitHubClient;
 import com.coreeng.supportbot.github.GitHubGraphQlClient;
 import com.coreeng.supportbot.github.Hub4jGitHubClient;
@@ -35,18 +36,19 @@ import org.springframework.http.converter.json.MappingJackson2HttpMessageConvert
 import org.springframework.web.client.RestClient;
 
 /**
- * Wires the GitHub adapter for PR tracking. Only activates when at least one repository uses
- * {@code provider: github} (default), so a pure-GitLab deployment can start without a GitHub
- * token. Provider-neutral wiring (the {@link com.coreeng.supportbot.prtracking.source.PrSourceClients}
+ * Wires the GitHub client from the {@code pr-review-tracking.github} credentials, and the GitHub
+ * adapter for PR tracking. The client is built when PR tracking watches a GitHub repository or
+ * documentation analysis reads a GitHub repository, so a pure-GitLab deployment can start without a
+ * GitHub token. The PR-tracking adapter beans keep the PR-tracking conditions.
+ * Provider-neutral wiring (the {@link com.coreeng.supportbot.prtracking.source.PrSourceClients}
  * registry itself) lives in {@link PrTrackingSourceClientsConfig}.
  */
 @Configuration
-@ConditionalOnProperty(name = "pr-review-tracking.enabled", havingValue = "true")
-@Conditional(AnyGithubRepoCondition.class)
+@Conditional(GitHubClientNeededCondition.class)
 public class PrTrackingGitHubConfig {
 
     /**
-     * The authorization provider shared by the REST (hub4j) and GraphQL clients. APP mode returns the
+     * The authorization provider shared by the REST (hub4j), GraphQL and archive clients. APP mode returns the
      * AppInstallationAuthorizationProvider (rotating installation token, bound when {@link #gitHub} is
      * built). TOKEN mode uses the {@code token} scheme — matching hub4j's own {@code withOAuthToken}
      * (see {@code ImmutableAuthorizationProvider.fromOauthToken}) — rather than {@code Bearer}: GHES
@@ -57,6 +59,7 @@ public class PrTrackingGitHubConfig {
     @Bean
     public AuthorizationProvider gitHubAuthorizationProvider(PrTrackingProps props) {
         PrTrackingProps.GitHub config = props.github();
+        config.validate();
         if (config.authMode() == PrTrackingProps.AuthMode.APP) {
             PrivateKey privateKey = parsePrivateKey(config.privateKeyPem());
             long installationId = Long.parseLong(config.installationId());
@@ -81,8 +84,14 @@ public class PrTrackingGitHubConfig {
     }
 
     @Bean
-    public GitHubClient gitHubClient(GitHub gitHub) {
-        return new Hub4jGitHubClient(gitHub);
+    public GitHubArchiveClient gitHubArchiveClient(
+            PrTrackingProps props, AuthorizationProvider gitHubAuthorizationProvider) {
+        return new GitHubArchiveClient(props.github().apiBaseUrl(), gitHubAuthorizationProvider);
+    }
+
+    @Bean
+    public GitHubClient gitHubClient(GitHub gitHub, GitHubArchiveClient gitHubArchiveClient) {
+        return new Hub4jGitHubClient(gitHub, gitHubArchiveClient);
     }
 
     /**
@@ -92,6 +101,8 @@ public class PrTrackingGitHubConfig {
      * the request; the response is read as a raw String and parsed in {@link GitHubGraphQlClient}.
      */
     @Bean
+    @ConditionalOnProperty(name = "pr-review-tracking.enabled", havingValue = "true")
+    @Conditional(AnyGithubRepoCondition.class)
     public RestClient gitHubGraphQlRestClient(
             PrTrackingProps props, AuthorizationProvider gitHubAuthorizationProvider, ObjectMapper objectMapper) {
         ClientHttpRequestInterceptor authInterceptor = (request, body, execution) -> {
@@ -111,11 +122,15 @@ public class PrTrackingGitHubConfig {
     }
 
     @Bean
+    @ConditionalOnProperty(name = "pr-review-tracking.enabled", havingValue = "true")
+    @Conditional(AnyGithubRepoCondition.class)
     public GitHubGraphQlClient gitHubGraphQlClient(RestClient gitHubGraphQlRestClient) {
         return new GitHubGraphQlClient(gitHubGraphQlRestClient);
     }
 
     @Bean
+    @ConditionalOnProperty(name = "pr-review-tracking.enabled", havingValue = "true")
+    @Conditional(AnyGithubRepoCondition.class)
     public PrSourceClient gitHubPrSourceClient(
             GitHubClient gitHubClient, GitHubGraphQlClient gitHubGraphQlClient, PrTrackingProps props) {
         return new GitHubPrSourceClient(gitHubClient, gitHubGraphQlClient, props);
