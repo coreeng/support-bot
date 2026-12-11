@@ -69,7 +69,7 @@ export default function ResultDetails({
         if (!open) onClose();
       }}
     >
-      <DialogContent data-testid="doc-analysis-result-details" className="max-h-[90vh] max-w-3xl min-w-2xl overflow-y-auto">
+      <DialogContent data-testid="doc-analysis-result-details" className="max-h-[90vh] max-w-3xl overflow-y-auto sm:min-w-2xl">
         {result && <Details result={result} currentVersion={currentVersion} onOpenTicket={onOpenTicket} />}
       </DialogContent>
     </Dialog>

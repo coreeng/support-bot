@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import type { SummaryCount, SummaryTicket } from "@/lib/types/summary";
 import { formatUtcDateTime } from "@/lib/utils";
 import { ChevronDown } from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 
 /**
  * The ranked-breakdown widget used for every card on the Support Summary page: a title, one row per
@@ -58,7 +58,7 @@ export interface BreakdownCardProps {
   /** Show a stacked share bar above the rows; the string is its accessible label. */
   stackedBar?: string;
   /** Secondary text under a row's label. */
-  subtitle?: (count: SummaryCount) => string | undefined;
+  subtitle?: (count: SummaryCount) => ReactNode;
   emptyMessage?: string;
   testId?: string;
 }

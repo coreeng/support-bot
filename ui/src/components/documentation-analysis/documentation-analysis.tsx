@@ -215,7 +215,7 @@ function StatCard({
 }: {
   label: string;
   value: number;
-  description: string;
+  description: ReactNode;
   accent: keyof typeof STAT_ACCENTS;
   testId: string;
 }) {
@@ -267,7 +267,15 @@ function Counts({ data }: { data: DocAnalysisData }) {
       <StatCard
         label="Not yet classified"
         value={counts.unclassified}
-        description={counts.failed > 0 ? `${counts.failed.toLocaleString()} of them failed to classify` : "None failed to classify"}
+        description={
+          counts.failed > 0 ? (
+            <>
+              <Metric>{counts.failed.toLocaleString()}</Metric> of them failed to classify
+            </>
+          ) : (
+            "None failed to classify"
+          )
+        }
         accent="purple"
         testId="doc-analysis-count-unclassified"
       />
@@ -344,7 +352,13 @@ function Groupings({ data, onOpenTicket }: { data: DocAnalysisData; onOpenTicket
         accent="info"
         subtitle={(page) => {
           const split = pageSplits.get(page.label);
-          return split ? `${split.incorrect.toLocaleString()} conflicting · ${split.correct.toLocaleString()} correct` : undefined;
+          return (
+            split && (
+              <>
+                <Metric>{split.incorrect.toLocaleString()}</Metric> conflicting · <Metric>{split.correct.toLocaleString()}</Metric> correct
+              </>
+            )
+          );
         }}
         onOpenTicket={onOpenTicket}
         emptyMessage="No result cites a page yet."
