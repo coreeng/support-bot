@@ -171,12 +171,13 @@ the LLM provider. They exist only when the feature is enabled.
 | Label       | Values                                                                                      | Description                                              |
 |-------------|---------------------------------------------------------------------------------------------|----------------------------------------------------------|
 | `mode`      | `whole`, `routed`                                                                           | The context mode (`documentation-analysis.context-mode`) |
-| `outcome`   | `correct`, `missing`, `incorrect`, `not_applicable`, `failed`, `provider_error`             | (tickets only) How the ticket's analysis ended           |
+| `outcome`   | `correct`, `missing`, `incorrect`, `not_applicable`, `failed`, `provider_error`, `thread_fetch_failed` | (tickets only) How the ticket's analysis ended |
 | `call`      | `routing`, `classification`                                                                 | (calls and tokens) Which model call                      |
 | `direction` | `input`, `output`                                                                           | (tokens only) Tokens sent or generated                   |
 
 `failed` is a failed attempt saved with its reason code; `provider_error` is a ticket whose model call
-failed on every retry.
+failed on every retry; `thread_fetch_failed` is a ticket whose thread Slack did not return, for a
+reason that is not about the ticket, so nothing was saved for it.
 
 > **Note**: The bot reports tokens, not money. A call that fails, or a provider that returns no token
 > usage, counts as a call with no tokens, so with such a provider these metrics report calls only.
