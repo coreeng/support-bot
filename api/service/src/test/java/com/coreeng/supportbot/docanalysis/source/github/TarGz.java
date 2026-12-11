@@ -37,6 +37,10 @@ final class TarGz {
         return file(new TarArchiveEntry(TOP + path), content.getBytes(UTF_8));
     }
 
+    TarGz file(String path, byte[] content) {
+        return file(new TarArchiveEntry(TOP + path), content);
+    }
+
     TarGz file(String path, int size) {
         return file(new TarArchiveEntry(TOP + path), new byte[size]);
     }

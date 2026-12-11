@@ -1,8 +1,10 @@
 package com.coreeng.supportbot.docanalysis.source.github;
 
 import static com.coreeng.supportbot.docanalysis.source.github.TarGz.archive;
+import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -26,19 +28,28 @@ import com.coreeng.supportbot.github.GitHubClient;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.file.DirectoryStream;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.slf4j.LoggerFactory;
+import org.springframework.util.FileSystemUtils;
 import org.springframework.util.unit.DataSize;
 
 class GitHubDocumentationSourceTest {
@@ -50,6 +61,7 @@ class GitHubDocumentationSourceTest {
     Path temp;
 
     private final GitHubClient gitHub = mock(GitHubClient.class);
+    private final SignallingClock clock = new SignallingClock(FETCHED_AT);
     private final RecordingMode mode = new RecordingMode("recording", "recording fingerprint");
     private final Logger sourceLogger = (Logger) LoggerFactory.getLogger(GitHubDocumentationSource.class);
     private final ListAppender<ILoggingEvent> logged = new ListAppender<>();
@@ -144,6 +156,31 @@ class GitHubDocumentationSourceTest {
     }
 
     @Test
+    void isUnavailableNamingTheFileNamesWhenEveryFileIsLeftOut() {
+        headIs("c1", archive().file("docs/say \"hi\".md", "quote").file("docs/ /setup.md", "blank directory"));
+
+        OpenResult result = source().open();
+
+        assertThat(result).isEqualTo(new OpenResult.Unavailable(GitHubDocumentationSource.EVERY_FILE_LEFT_OUT));
+        assertThat(mode.openings()).isEmpty();
+    }
+
+    @Test
+    void isUnavailableWhenTheCopyHeldIsGoneAndCannotBeFetchedAgain() throws IOException {
+        headIs("c1", archive().file("docs/a.md", "a"));
+        GitHubDocumentationSource source = source();
+        source.open();
+        FileSystemUtils.deleteRecursively(heldDirectory());
+        when(gitHub.getBranchHeadCommit(eq(REPOSITORY), anyString()))
+                .thenThrow(new GitHubApiException(503, "unavailable"));
+
+        OpenResult result = source.open();
+
+        assertThat(result).isEqualTo(new OpenResult.Unavailable(GitHubDocumentationSource.UNREADABLE_COPY));
+        assertThat(mode.openings()).hasSize(1);
+    }
+
+    @Test
     void leavesOutFilesWhosePathCannotIdentifyAPageAndWarnsOnceWithTheirCount() {
         headIs(
                 "c1",
@@ -160,6 +197,99 @@ class GitHubDocumentationSourceTest {
                 .filteredOn(event -> event.getLevel() == Level.WARN)
                 .singleElement()
                 .satisfies(event -> assertThat(event.getFormattedMessage()).contains("Left out 3"));
+    }
+
+    @Test
+    void leavesOutAFileWhoseDirectoryDirectlyUnderThePathHasABlankName() {
+        headIs(
+                "c1",
+                archive()
+                        .file("docs/kept.md", "kept")
+                        .file("docs/ /setup.md", "blank directory")
+                        .file("docs/guides/ /nested.md", "blank further down"));
+
+        source().open();
+
+        assertThat(mode.onlyOpening().pages())
+                .containsExactly(
+                        new DocumentationPage("guides/ /nested.md", "guides", "blank further down"),
+                        new DocumentationPage("kept.md", null, "kept"));
+        assertThat(logged.list)
+                .filteredOn(event -> event.getLevel() == Level.WARN)
+                .singleElement()
+                .satisfies(event -> assertThat(event.getFormattedMessage()).contains("Left out 1"));
+    }
+
+    @Test
+    void readsAFileThatIsNotValidUtf8WithTheBrokenBytesReplaced() {
+        headIs("c1", archive().file("docs/broken.md", new byte[] {'a', (byte) 0xC3, (byte) 0x28, 'b'}));
+
+        source().open();
+
+        assertThat(mode.onlyOpening().pages()).containsExactly(new DocumentationPage("broken.md", null, "a\uFFFD(b"));
+    }
+
+    @Test
+    void doesNotReadThroughASymbolicLinkInTheCopy() throws IOException {
+        headIs("c1", archive().file("docs/a.md", "a"));
+        GitHubDocumentationSource source = source();
+        source.open();
+        Path outside = Files.writeString(temp.resolve("outside.md"), "not documentation");
+        Files.createSymbolicLink(heldDirectory().resolve("link.md"), outside);
+
+        source.open();
+
+        assertThat(mode.openings().getLast().pages())
+                .extracting(DocumentationPage::id)
+                .containsExactly("a.md");
+    }
+
+    @Test
+    void readsTheNewerCommitOnceTheCopyHasExpiredAndTheBranchHasMoved() {
+        headIs("c1", archive().file("docs/old.md", "old"));
+        GitHubDocumentationSource source = source();
+        source.open();
+        clock.advance(Duration.ofHours(30));
+        headIs("c2", archive().file("docs/new.md", "new"));
+
+        source.open();
+
+        assertThat(mode.openings())
+                .containsExactly(
+                        new RecordingMode.Opening(List.of(new DocumentationPage("old.md", null, "old")), "c1", 1_000),
+                        new RecordingMode.Opening(List.of(new DocumentationPage("new.md", null, "new")), "c2", 1_000));
+        assertThat(source.status()).contains(new SourceStatus("c2", FETCHED_AT.plus(Duration.ofHours(30))));
+    }
+
+    @Test
+    void givesAnOpeningItsCompletePagesWhenAnotherFetchesANewerCommitMeanwhile() throws Exception {
+        // Enough pages that, without the source's lock, the read is still under way when the other
+        // opening deletes the directory.
+        int pages = 2_000;
+        TarGz first = archive();
+        for (int i = 0; i < pages; i++) {
+            first.file("docs/page-" + i + ".md", "first");
+        }
+        headIs("c1", first);
+        GitHubDocumentationSource source = source();
+        source.open();
+        headIs("c2", archive().file("docs/only.md", "second"));
+        CountDownLatch refreshing = clock.signalWhenNextRead();
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        try {
+            Future<OpenResult> readingTheFirst = executor.submit(source::open);
+            assertThat(refreshing.await(10, SECONDS)).isTrue();
+            clock.advance(Duration.ofHours(30));
+            source.open();
+            readingTheFirst.get(10, SECONDS);
+        } finally {
+            executor.shutdownNow();
+        }
+
+        assertThat(mode.openings())
+                .extracting(RecordingMode.Opening::version, opening -> opening.pages()
+                        .size())
+                .containsExactlyInAnyOrder(tuple("c1", pages), tuple("c1", pages), tuple("c2", 1));
     }
 
     @Test
@@ -243,7 +373,7 @@ class GitHubDocumentationSourceTest {
 
     private GitHubDocumentationSource source(
             DocumentationAnalysisProps.GitHub settings, ContextMode contextMode, int targetInputTokens) {
-        DocumentationCopy copy = new DocumentationCopy(gitHub, settings, Clock.fixed(FETCHED_AT, ZoneOffset.UTC));
+        DocumentationCopy copy = new DocumentationCopy(gitHub, settings, clock);
         return new GitHubDocumentationSource(copy, settings, contextMode, targetInputTokens);
     }
 
@@ -257,7 +387,17 @@ class GitHubDocumentationSourceTest {
                 temp.resolve("documentation-analysis").toString(),
                 Duration.ofHours(24),
                 DataSize.ofKilobytes(100),
-                100);
+                5_000);
+    }
+
+    private Path heldDirectory() throws IOException {
+        try (DirectoryStream<Path> copies =
+                Files.newDirectoryStream(temp.resolve("documentation-analysis"), "copy-*")) {
+            List<Path> held = new ArrayList<>();
+            copies.forEach(held::add);
+            assertThat(held).hasSize(1);
+            return held.getFirst();
+        }
     }
 
     private void headIs(String commit, TarGz archive) {
@@ -279,7 +419,7 @@ class GitHubDocumentationSourceTest {
         private final String label;
         private String fingerprint;
         private @Nullable RuntimeException fingerprintFailure;
-        private final List<Opening> openings = new ArrayList<>();
+        private final List<Opening> openings = new CopyOnWriteArrayList<>();
         private OpenResult answer = new OpenResult.Unavailable("no canned answer");
 
         RecordingMode(String label, String fingerprint) {
@@ -325,6 +465,45 @@ class GitHubDocumentationSourceTest {
         public OpenResult open(List<DocumentationPage> pages, String version, int targetInputTokens) {
             openings.add(new Opening(pages, version, targetInputTokens));
             return answer;
+        }
+    }
+
+    private static final class SignallingClock extends Clock {
+        private volatile Instant now;
+        private volatile @Nullable CountDownLatch nextRead;
+
+        SignallingClock(Instant now) {
+            this.now = now;
+        }
+
+        void advance(Duration duration) {
+            now = now.plus(duration);
+        }
+
+        CountDownLatch signalWhenNextRead() {
+            CountDownLatch read = new CountDownLatch(1);
+            nextRead = read;
+            return read;
+        }
+
+        @Override
+        public Instant instant() {
+            Instant read = now;
+            CountDownLatch signal = nextRead;
+            if (signal != null) {
+                signal.countDown();
+            }
+            return read;
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            return this;
         }
     }
 }
