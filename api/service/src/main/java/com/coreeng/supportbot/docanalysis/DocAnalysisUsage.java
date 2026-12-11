@@ -63,6 +63,7 @@ public class DocAnalysisUsage {
             calls(mode, call);
             tokens(mode, call, "input");
             tokens(mode, call, "output");
+            tokens(mode, call, "thinking");
         }
     }
 
@@ -91,7 +92,7 @@ public class DocAnalysisUsage {
         tickets(mode, label).increment();
         log.info(
                 "Documentation analysis of ticket {} ended: mode={} outcome={} pages_sent={} estimated_tokens={}"
-                        + " model_calls={} input_tokens={} output_tokens={}",
+                        + " model_calls={} input_tokens={} output_tokens={} thinking_tokens={}",
                 ticketId.id(),
                 mode,
                 label,
@@ -99,7 +100,8 @@ public class DocAnalysisUsage {
                 ticket.estimatedTokens,
                 ticket.calls,
                 ticket.inputTokens,
-                ticket.outputTokens);
+                ticket.outputTokens,
+                ticket.thinkingTokens);
     }
 
     private void record(String mode, String call, @Nullable ChatResponse response) {
@@ -118,6 +120,13 @@ public class DocAnalysisUsage {
         if (output != null) {
             tokens(mode, call, "output").increment(output);
             ticket.outputTokens += output;
+        }
+        // Some providers report a model's thinking apart from its output, and only in the total.
+        Integer total = usage.totalTokenCount();
+        if (total != null && input != null && output != null && total > input + output) {
+            int thinking = total - input - output;
+            tokens(mode, call, "thinking").increment(thinking);
+            ticket.thinkingTokens += thinking;
         }
     }
 
@@ -162,5 +171,6 @@ public class DocAnalysisUsage {
         private int calls;
         private long inputTokens;
         private long outputTokens;
+        private long thinkingTokens;
     }
 }
