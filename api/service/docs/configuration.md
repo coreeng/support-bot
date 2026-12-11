@@ -740,11 +740,11 @@ feature is being built and has no page yet; these settings exist so that it can 
 
 `context-mode` sets how pages are chosen for a ticket, whatever the source. Its only value, and the
 default, is `whole`: every page is sent with every ticket, in the order the source gives them, so
-the documentation as a whole has to fit in `target-input-tokens` with room left for the thread and the
-prompt. When it does not, the analysis reports the source as unavailable and classifies no ticket.
-A ticket whose thread takes the total over the limit fails with `context_too_large`. Any other
-value fails startup when the feature is enabled. Changing `context-mode` makes earlier results
-stale, so their tickets are classified again.
+the documentation as a whole has to fit in `target-input-tokens` less 10,000 tokens, a fixed reserve
+kept for the thread and the prompt. When its estimated size is more than that, the analysis reports
+the source as unavailable and classifies no ticket. A ticket whose thread takes the total over the
+limit fails with `context_too_large`. Any other value fails startup when the feature is enabled.
+Changing `context-mode` makes earlier results stale, so their tickets are classified again.
 
 ### GitHub source
 
@@ -779,7 +779,7 @@ Set these on the **API**:
 | `DOCUMENTATION_ANALYSIS_FAILURE_RETRY_DELAY` | Wait before a failed ticket is attempted again. Default `24h`. |
 | `DOCUMENTATION_ANALYSIS_MAX_ATTEMPTS` | Failed attempts before a ticket waits for a prompt or setting change. Default `3`. |
 | `DOCUMENTATION_ANALYSIS_RUN_RETRY_DELAY` | Wait before a run starts again after the LLM provider stopped one. Default `15m`. |
-| `DOCUMENTATION_ANALYSIS_CONTEXT_MODE` | How pages are chosen for a ticket. Default `whole`, the only value: every page with every ticket, so the documentation has to fit in `target-input-tokens`. |
+| `DOCUMENTATION_ANALYSIS_CONTEXT_MODE` | How pages are chosen for a ticket. Default `whole`, the only value: every page with every ticket, so the documentation has to fit in `target-input-tokens` less the 10,000 tokens kept for the thread and the prompt. |
 | `DOCUMENTATION_ANALYSIS_SOURCE_TYPE` | The documentation source. Default `github`, the only one. |
 | `DOCUMENTATION_ANALYSIS_SOURCE_GITHUB_REPOSITORY` | The documentation repository, `owner/name`. Required with the GitHub source. |
 | `DOCUMENTATION_ANALYSIS_SOURCE_GITHUB_BRANCH` | The branch to read. Default `main`. |
