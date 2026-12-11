@@ -5,8 +5,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.coreeng.supportbot.config.DocumentationAnalysisProps;
-import com.coreeng.supportbot.config.LlmProps;
+import com.coreeng.supportbot.docanalysis.DocAnalysisReportService;
 import com.coreeng.supportbot.security.AllowListService;
 import com.coreeng.supportbot.security.AuthCodeStore;
 import com.coreeng.supportbot.security.JwtAuthenticationToken;
@@ -21,9 +20,9 @@ import com.coreeng.supportbot.teams.Team;
 import com.coreeng.supportbot.teams.TeamService;
 import com.coreeng.supportbot.teams.TeamType;
 import com.google.common.collect.ImmutableList;
+import java.time.Clock;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
@@ -38,7 +37,7 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
  * unlike {@code GET /documentation-analysis}, which is for leadership and support engineers.
  */
 @WebMvcTest(
-        controllers = DocAnalysisEnabledController.class,
+        controllers = {DocAnalysisEnabledController.class, DocAnalysisController.class},
         properties = {
             "llm.provider=vertex",
             "llm.model-name=gemini-2.5-flash",
@@ -50,13 +49,20 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
             "security.test-bypass.enabled=false"
         })
 @Import(SecurityConfig.class)
-// A @WebMvcTest slice does not run the application's @ConfigurationPropertiesScan, so the switches
-// the controller reads have to be bound explicitly.
-@EnableConfigurationProperties({LlmProps.class, DocumentationAnalysisProps.class})
 class DocAnalysisEnabledAuthorizationTest {
 
     @Autowired
     private MockMvc mockMvc;
+
+    // The check answers by whether the results endpoint exists, so the slice has to hold it.
+    @MockitoBean
+    private DocAnalysisReportService reportService;
+
+    @MockitoBean
+    private DocAnalysisMapper mapper;
+
+    @MockitoBean
+    private Clock clock;
 
     @MockitoBean
     private JwtService jwtService;

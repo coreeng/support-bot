@@ -316,17 +316,6 @@ class DocAnalysisControllerTest {
     }
 
     @Test
-    void treatsAnOutageWhoseRetryTimeHasPassedAsOver() throws Exception {
-        givenRun(
-                StartResult.STARTED, new DocAnalysisRunState(null, new StopReason.ProviderOutage(NOW.minusSeconds(1))));
-
-        mockMvc.perform(get(WINDOW).with(authentication(authTokenWithRoles(Role.USER, Role.LEADERSHIP))))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.run.state").value("idle"))
-                .andExpect(jsonPath("$.run.retryAt").doesNotExist());
-    }
-
-    @Test
     void reportsARunThatFailedWithItsRetryTime() throws Exception {
         givenRun(StartResult.STARTED, new DocAnalysisRunState(null, new StopReason.Failed(NOW.plusSeconds(600))));
 
@@ -513,7 +502,7 @@ class DocAnalysisControllerTest {
                 "unclassified": 3,
                 "failed": 1
               },
-              "productAreas": [
+              "areas": [
                 {"area": "access", "total": 2, "correct": 1, "missing": 0, "incorrect": 1, "notApplicable": 0},
                 {"area": "builds", "total": 1, "correct": 0, "missing": 1, "incorrect": 0, "notApplicable": 0},
                 {"total": 2, "correct": 0, "missing": 1, "incorrect": 0, "notApplicable": 1}
@@ -538,8 +527,8 @@ class DocAnalysisControllerTest {
                   "docPaths": ["guides/keys.md"],
                   "evidenceQuote": "To rotate a key, run the rotate command.",
                   "rationale": "The page says tenants rotate keys; support said they cannot.",
-                  "productArea": "access",
-                  "productAreas": ["access"],
+                  "area": "access",
+                  "areas": ["access"],
                   "docsVersion": "commit-a",
                   "analysedAt": "2026-03-24T08:00:00Z"
                 },
@@ -553,8 +542,8 @@ class DocAnalysisControllerTest {
                   "tags": [],
                   "docPaths": ["guides/builds.md"],
                   "rationale": "Rationale 4.",
-                  "productArea": "builds",
-                  "productAreas": ["builds"],
+                  "area": "builds",
+                  "areas": ["builds"],
                   "docsVersion": "commit-b",
                   "analysedAt": "2026-03-25T08:00:00Z"
                 },
@@ -568,7 +557,7 @@ class DocAnalysisControllerTest {
                   "tags": [],
                   "docPaths": [],
                   "rationale": "Rationale 2.",
-                  "productAreas": [],
+                  "areas": [],
                   "docsVersion": "commit-b",
                   "analysedAt": "2026-03-25T08:00:00Z"
                 },
@@ -583,8 +572,8 @@ class DocAnalysisControllerTest {
                   "docPaths": ["guides/keys.md"],
                   "evidenceQuote": "Quoted passage 3.",
                   "rationale": "Rationale 3.",
-                  "productArea": "access",
-                  "productAreas": ["access"],
+                  "area": "access",
+                  "areas": ["access"],
                   "docsVersion": "commit-b",
                   "analysedAt": "2026-03-25T08:00:00Z"
                 },
@@ -598,7 +587,7 @@ class DocAnalysisControllerTest {
                   "tags": [],
                   "docPaths": [],
                   "rationale": "Rationale 5.",
-                  "productAreas": [],
+                  "areas": [],
                   "docsVersion": "commit-b",
                   "analysedAt": "2026-03-25T08:00:00Z"
                 }

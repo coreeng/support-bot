@@ -7,8 +7,6 @@ import com.coreeng.supportbot.docanalysis.DocAnalysisReport.RunStatus;
 import com.coreeng.supportbot.docanalysis.DocAnalysisRunService.StartResult;
 import com.coreeng.supportbot.docanalysis.DocAnalysisRunState.Progress;
 import com.coreeng.supportbot.docanalysis.DocAnalysisRunState.StopReason;
-import java.time.Clock;
-import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -29,7 +27,6 @@ public class DocAnalysisReportService {
     private final DocAnalysisRepository repository;
     private final DocumentationSource source;
     private final SlackChannelRegistry channelRegistry;
-    private final Clock clock;
 
     /**
      * Starts a run over the window when one is due, without waiting for it, and reports the window.
@@ -84,14 +81,11 @@ public class DocAnalysisReportService {
         if (started == StartResult.ALREADY_ACTIVE) {
             return new RunStatus.Busy(null);
         }
+        // A run that starts clears the last stop, so one still held is this window's: its run has
+        // just stopped, or was refused because of it.
         StopReason stopped = state.stopped();
-        if (started == StartResult.NOTHING_DUE || stopped == null) {
-            return new RunStatus.Idle();
-        }
-        Instant retryAt = stopped.retryAt();
-        if (retryAt != null && !clock.instant().isBefore(retryAt)) {
-            return new RunStatus.Idle();
-        }
-        return new RunStatus.Stopped(stopped);
+        return started == StartResult.NOTHING_DUE || stopped == null
+                ? new RunStatus.Idle()
+                : new RunStatus.Stopped(stopped);
     }
 }
