@@ -63,6 +63,10 @@ function Spinner() {
   return <span className="border-primary inline-block h-4 w-4 shrink-0 animate-spin rounded-full border-b-2" />;
 }
 
+function retryText(retryAt: string | undefined, what: "resumes" | "is tried again") {
+  return retryAt ? `It ${what} on a visit after ${formatUtcDateTime(retryAt)} UTC.` : `It ${what} on a later visit.`;
+}
+
 function Notice({ tone, children }: { tone: "progress" | "warning" | "destructive"; children: ReactNode }) {
   return (
     <div className="bg-card rounded-xl border p-6" role="status" data-testid="doc-analysis-run">
@@ -138,24 +142,21 @@ function RunNotice({ run }: { run: DocAnalysisRun }) {
         <Notice tone="destructive">
           <p className="font-medium">The documentation could not be read, so no tickets are being classified.</p>
           {run.reason && <p className="text-muted-foreground">{run.reason}</p>}
+          <p className="text-muted-foreground">{retryText(run.retryAt, "is tried again")}</p>
         </Notice>
       );
     case "provider_outage":
       return (
         <Notice tone="warning">
           <p className="font-medium">The LLM provider is failing, so classification has paused.</p>
-          <p className="text-muted-foreground">
-            {run.retryAt ? `It resumes on a visit after ${formatUtcDateTime(run.retryAt)} UTC.` : "It resumes on a later visit."}
-          </p>
+          <p className="text-muted-foreground">{retryText(run.retryAt, "resumes")}</p>
         </Notice>
       );
     case "slack_outage":
       return (
         <Notice tone="warning">
           <p className="font-medium">Slack is not returning ticket threads, so classification has paused.</p>
-          <p className="text-muted-foreground">
-            {run.retryAt ? `It resumes on a visit after ${formatUtcDateTime(run.retryAt)} UTC.` : "It resumes on a later visit."}
-          </p>
+          <p className="text-muted-foreground">{retryText(run.retryAt, "resumes")}</p>
         </Notice>
       );
     case "daily_limit_reached":
@@ -169,7 +170,7 @@ function RunNotice({ run }: { run: DocAnalysisRun }) {
       return (
         <Notice tone="destructive">
           <p className="font-medium">The analysis run failed.</p>
-          <p className="text-muted-foreground">Reload the page to try again.</p>
+          <p className="text-muted-foreground">{retryText(run.retryAt, "is tried again")}</p>
         </Notice>
       );
     case "no_prompt":

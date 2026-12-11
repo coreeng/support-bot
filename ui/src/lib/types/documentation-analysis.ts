@@ -97,7 +97,7 @@ export interface DocAnalysisRun {
   progress?: DocAnalysisProgress;
   /** Why the source is unavailable; safe to show. */
   reason?: string;
-  /** During a provider or Slack outage: no run starts before it. */
+  /** When a run stopped for anything but the daily limit: no run starts before it. */
   retryAt?: string;
 }
 
