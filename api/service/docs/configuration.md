@@ -765,11 +765,13 @@ results stale, so their tickets are classified again.
   switch to `routed`. A ticket whose thread takes the total over the target fails with
   `context_too_large`.
 - **`routed`**: for documentation too large to send whole. Each ticket first gets a routing call to
-  the model, given an index of the pages that belong to an area and the thread. It states the question, tags it, decides
+  the model, given an index of the pages and the thread. It states the question, tags it, decides
   whether it is a documentation question at all, and picks up to `routed.max-areas-per-ticket`
   (default `2`) areas, most likely first. Only the pages of those areas and the pages that belong
-  to no area are sent to the classification. A ticket that is not a documentation question, or
-  that no area covers, is saved as `not_applicable` or `missing` without the classification call.
+  to no area are sent to the classification. A ticket that is not a documentation question is
+  saved as `not_applicable` without the classification call. A ticket that no area covers is
+  classified against the pages that belong to no area alone, or saved as `missing` without the
+  classification call when there are none.
   The routing prompt is stored in `analysis_prompt` with the type `documentation_routing`;
   changing it or `routed.max-areas-per-ticket` makes earlier results stale.
 

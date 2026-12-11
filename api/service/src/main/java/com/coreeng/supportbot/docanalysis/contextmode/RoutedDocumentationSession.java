@@ -19,7 +19,7 @@ import lombok.extern.slf4j.Slf4j;
 
 /**
  * Asks the model which areas could answer each thread, and returns their pages with the pages that
- * belong to no area.
+ * belong to no area, or those pages alone when no area could.
  */
 @Slf4j
 final class RoutedDocumentationSession implements DocumentationSession {
@@ -83,17 +83,26 @@ final class RoutedDocumentationSession implements DocumentationSession {
 
         Optional<RoutingAnswer> parsed =
                 RoutingAnswer.parse(response.aiMessage().text());
-        if (parsed.isEmpty() || parsed.get().areas().size() > maxAreas) {
+        if (parsed.isEmpty()) {
             return ContextAnswer.Failed.invalidResponse();
         }
         RoutingAnswer answer = parsed.get();
+        // The pages of no area are sent whatever is chosen, so naming their heading chooses nothing.
+        List<String> areas = answer.areas().stream()
+                .filter(area -> !area.equals(PageIndex.NO_AREA))
+                .toList();
+        if (areas.size() > maxAreas) {
+            return ContextAnswer.Failed.invalidResponse();
+        }
         DistilledQuestion question = new DistilledQuestion(answer.question(), answer.tags());
         if (!answer.documentationQuestion()) {
             return new ContextAnswer.NotADocumentationQuestion(answer.reason(), question);
         }
-        List<String> areas = answer.areas();
         if (areas.isEmpty()) {
-            return new ContextAnswer.NothingCovers(answer.reason(), question);
+            // No area covers the question, but a page of no area may still answer it.
+            return index.hasPagesWithoutArea()
+                    ? index.answer(List.of(), question)
+                    : new ContextAnswer.NothingCovers(answer.reason(), question);
         }
         if (!index.areaNames().containsAll(areas)) {
             return new ContextAnswer.Failed(UNKNOWN_AREA, true);

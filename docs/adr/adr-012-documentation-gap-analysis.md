@@ -74,8 +74,10 @@ pages of any source that holds pages, so it is not tied to GitHub.
 - **Narrowing by area, for documentation too large to send whole.** A first model call reads the
   thread and an index of the documentation's pages, and chooses the areas of the documentation the
   question belongs to. The classifying call is then given the pages of those areas only. When the
-  first call finds that the thread is not a documentation question, or that no area covers it, the
-  ticket is recorded as `not_applicable` or `missing` without a classifying call.
+  first call finds that the thread is not a documentation question, the ticket is recorded as
+  `not_applicable` without a classifying call. When it finds that no area covers the question, the
+  classifying call is given the pages that belong to no area; documentation with no such pages has
+  nothing left to read, and the ticket is recorded as `missing` without a classifying call.
 - **Whole pages, not fragments.** However the pages are chosen, the classifying call sees each one
   in full. It is also told which areas it was not given. When the question belongs to one of
   those, it answers that it cannot tell, and not `missing`.
@@ -105,10 +107,12 @@ pages of any source that holds pages, so it is not tied to GitHub.
 - ⚠️ **Narrowing can leave out the page that answers the question.** The first call may choose the
   wrong area. A `missing` verdict can then be wrong. How often this happens has to be measured on
   real tickets.
-- ⚠️ **Narrowing by area can answer `missing` without reading a page.** When the first call finds
-  no area that covers the question, the ticket is recorded as `missing` from the index alone: each
-  page's path, title and description, not its text. Pages that belong to no area are not in the
-  index. A page that answers the question under a poor title can be missed this way.
+- ⚠️ **Narrowing by area can answer `missing` without reading an area's pages.** When the first
+  call finds no area that covers the question, that is decided from the index alone: each page's
+  path, title and description, not its text. Only the pages that belong to no area are then read,
+  and the ticket is recorded as `missing` when they do not answer it, or without any page being
+  read when there are none. A page that answers the question under a poor title can be missed this
+  way.
 - ⚠️ **Narrowing by area depends on how the documentation is organised.** A repository that is not
   arranged in areas, or that has one very large area, does not fit.
 - ⚠️ **Two ways to supply documentation** have to be maintained, documented and chosen between.

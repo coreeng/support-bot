@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -22,6 +23,9 @@ import org.jspecify.annotations.Nullable;
  * answer, the pages of each area, and the index the routing call reads.
  */
 final class PageIndex {
+
+    /** The heading the index lists the pages that belong to no area under. It is not an area. */
+    static final String NO_AREA = "(no area)";
 
     private static final ObjectMapper YAML = new ObjectMapper(new YAMLFactory());
     private static final Pattern FRONTMATTER = Pattern.compile(
@@ -57,14 +61,19 @@ final class PageIndex {
                 areas.computeIfAbsent(area, name -> new ArrayList<>()).add(page);
             }
         }
+        Map<String, List<DocumentationPage>> sections = new LinkedHashMap<>();
+        if (!withoutArea.isEmpty()) {
+            sections.put(NO_AREA, withoutArea);
+        }
+        sections.putAll(areas);
         StringBuilder text = new StringBuilder();
         int unreadable = 0;
-        for (Map.Entry<String, List<DocumentationPage>> area : areas.entrySet()) {
+        for (Map.Entry<String, List<DocumentationPage>> section : sections.entrySet()) {
             if (!text.isEmpty()) {
                 text.append('\n');
             }
-            text.append("## ").append(area.getKey()).append('\n');
-            for (DocumentationPage page : area.getValue()) {
+            text.append("## ").append(section.getKey()).append('\n');
+            for (DocumentationPage page : section.getValue()) {
                 Entry entry = Entry.of(page.text());
                 if (!entry.readable()) {
                     unreadable++;
@@ -78,9 +87,16 @@ final class PageIndex {
         return new PageIndex(List.copyOf(withoutArea), areas, text.toString(), unreadable);
     }
 
-    /** Every page of each area, a line {@code path | title | description}, under a heading naming the area. */
+    /**
+     * Every page, a line {@code path | title | description}: the pages that belong to no area under
+     * the heading {@link #NO_AREA}, then the pages of each area under a heading naming the area.
+     */
     String text() {
         return text;
+    }
+
+    boolean hasPagesWithoutArea() {
+        return !pagesWithoutArea.isEmpty();
     }
 
     Set<String> areaNames() {
@@ -104,7 +120,8 @@ final class PageIndex {
      * The pages that belong to no area, then the pages of {@code chosen} by area name and path, so
      * that answers for the same areas start with the same text.
      *
-     * @param chosen areas of the index, most likely first
+     * @param chosen areas of the index, most likely first; may be empty when the index has pages
+     *     that belong to no area
      */
     ContextAnswer.Pages answer(List<String> chosen, DistilledQuestion question) {
         List<DocumentationPage> pages = new ArrayList<>(pagesWithoutArea);

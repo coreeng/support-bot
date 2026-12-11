@@ -64,16 +64,15 @@ documentation the bot sends:
 
 - **`whole`**, the default, sends the **whole documentation with every ticket**. Use it when the
   documentation fits in `target-input-tokens`.
-- **`routed`** first makes a **routing call** for each ticket, given an index of the pages that
-  belong to an area (path, and the title and description from each page's frontmatter) and the
-  thread. It picks up to
+- **`routed`** first makes a **routing call** for each ticket, given an index of the pages (path,
+  and the title and description from each page's frontmatter) and the thread. It picks up to
   `routed.max-areas-per-ticket` (default `2`) areas, and only their pages, with the pages that
   belong to no area, are sent to the classification. With the GitHub source an area is a directory
   directly under `path`. Use it when the documentation does not fit in `target-input-tokens`. Each
   ticket then costs two calls, except a ticket the routing call finds is not a documentation
-  question, or that no area covers, which is saved as `not_applicable` or `missing` after the
-  routing call alone. The pages that belong to no area are not in the index, so a question that
-  only one of them answers can be saved as `missing`.
+  question, which is saved as `not_applicable` after the routing call alone. A ticket that no
+  area covers is classified against the pages that belong to no area; when the documentation has
+  none, it is saved as `missing` after the routing call alone.
 
 Three limits follow:
 
