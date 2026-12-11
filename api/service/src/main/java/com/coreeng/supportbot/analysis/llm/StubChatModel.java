@@ -1,5 +1,6 @@
 package com.coreeng.supportbot.analysis.llm;
 
+import com.coreeng.supportbot.docanalysis.EvidenceQuote;
 import com.coreeng.supportbot.docanalysis.InputTag;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -59,7 +60,6 @@ public class StubChatModel implements ChatModel {
             Pattern.DOTALL);
     private static final Pattern QUESTION = Pattern.compile(
             "<" + InputTag.QUESTION.tagName() + ">\n(.*?)</" + InputTag.QUESTION.tagName() + ">", Pattern.DOTALL);
-    private static final int MAX_QUOTE_LENGTH = 200;
     private static final ObjectMapper JSON = new ObjectMapper();
 
     // Values drawn from the controlled taxonomy in the seeded classification prompt (V43), so the
@@ -140,8 +140,9 @@ public class StubChatModel implements ChatModel {
 
     /**
      * A JSON answer that passes the documentation classification's checks: {@code correct} quoting the
-     * start of the first page, {@code missing} naming it as the closest page, or
-     * {@code not_applicable}, varying with the request so the page shows more than one bucket.
+     * first line of the first page that holds more than emphasis markers, {@code missing} naming that
+     * page as the closest, or {@code not_applicable}, varying with the request so the page shows more
+     * than one bucket.
      */
     private static String documentationClassification(String prompt) {
         int seed = Math.floorMod(prompt.hashCode(), Integer.MAX_VALUE);
@@ -156,8 +157,12 @@ public class StubChatModel implements ChatModel {
             classification = "missing";
         } else {
             String path = page.group(1);
-            String opening =
-                    page.group(2).strip().lines().findFirst().orElse("").strip();
+            String opening = page.group(2)
+                    .lines()
+                    .map(EvidenceQuote::normalise)
+                    .filter(line -> !line.isEmpty())
+                    .findFirst()
+                    .orElse("");
             classification = switch (seed % 3) {
                 case 0 -> opening.isEmpty() ? "missing" : "correct";
                 case 1 -> "missing";
@@ -167,7 +172,7 @@ public class StubChatModel implements ChatModel {
                 paths = List.of(path);
             }
             if (classification.equals("correct")) {
-                quote = opening.substring(0, Math.min(opening.length(), MAX_QUOTE_LENGTH));
+                quote = opening.substring(0, Math.min(opening.length(), EvidenceQuote.MAX_LENGTH));
             }
         }
         answer.put("classification", classification);
