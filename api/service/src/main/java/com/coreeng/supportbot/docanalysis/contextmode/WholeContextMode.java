@@ -17,6 +17,13 @@ import org.springframework.stereotype.Component;
 @ConditionalOnProperty(name = "documentation-analysis.context-mode", havingValue = "whole", matchIfMissing = true)
 final class WholeContextMode implements ContextMode {
 
+    /**
+     * Tokens of {@code target-input-tokens} kept for the thread and the classification prompt. Each
+     * ticket's budget is the limit less those two, so documentation that only just fits the limit
+     * would open and then fail every ticket.
+     */
+    static final int THREAD_AND_PROMPT_RESERVE = 10_000;
+
     @Override
     public String label() {
         return ContextModeType.WHOLE.configValue();
@@ -40,11 +47,12 @@ final class WholeContextMode implements ContextMode {
                 List.of(),
                 null);
         int tokens = whole.estimatedTokens();
-        if (tokens > targetInputTokens) {
+        if (tokens > targetInputTokens - THREAD_AND_PROMPT_RESERVE) {
             return new OpenResult.Unavailable("The documentation is estimated at " + tokens
-                    + " tokens, more than documentation-analysis.target-input-tokens (" + targetInputTokens + ")."
+                    + " tokens, more than documentation-analysis.target-input-tokens (" + targetInputTokens + ") less the "
+                    + THREAD_AND_PROMPT_RESERVE + " tokens kept for the thread and the prompt."
                     + " With documentation-analysis.context-mode set to " + label()
-                    + ", every page is sent with every ticket, so the documentation has to fit within that limit.");
+                    + ", every page is sent with every ticket, so the documentation has to fit within that.");
         }
         return new OpenResult.Opened(new WholeDocumentationSession(version, whole));
     }
