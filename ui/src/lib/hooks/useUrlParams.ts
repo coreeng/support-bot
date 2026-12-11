@@ -107,7 +107,8 @@ export const isoDateValidator: ParamValidator = (raw: string, defaultValue: stri
  * - Only keys present in `defaults` are managed; all other search params
  *   (e.g. the global `team` param) are left untouched when the setter is called.
  * - Empty-string values are **removed** from the URL to keep it clean.
- * - Uses `router.replace()` so filter changes do not add browser-history entries.
+ * - Uses `router.replace()` so filter changes do not add browser-history entries,
+ *   with `scroll: false` so a change made further down the page keeps its place.
  * - When `validators` are provided, any URL param whose raw value fails
  *   validation is silently corrected in the URL (via a `router.replace` in a
  *   `useEffect`). The corrected `params` object is returned immediately so the
@@ -175,7 +176,7 @@ export function useUrlParams<T extends StringRecord>(defaults: T, validators?: P
 
     if (!hasCorrection) return;
     const qs = next.toString();
-    router.replace(qs ? `${pathname}?${qs}` : pathname);
+    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
   }, [params, searchParams, stableDefaults, stableValidators, router, pathname]);
 
   const setParams = useCallback(
@@ -194,7 +195,7 @@ export function useUrlParams<T extends StringRecord>(defaults: T, validators?: P
       }
 
       const qs = next.toString();
-      router.replace(qs ? `${pathname}?${qs}` : pathname);
+      router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
     },
     [router, pathname, searchParams]
   );
