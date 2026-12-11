@@ -334,6 +334,21 @@ class DocumentationCopyTest {
     }
 
     @Test
+    void fetchesAgainWhenTheDirectoryOfARecentCopyIsGone() throws IOException {
+        headIs("c1", archive().file("docs/index.md", "index"));
+        DocumentationCopy documentation = newCopy();
+        HeldCopy lost = documentation.refresh().orElseThrow();
+        deleteRecursively(lost.directory());
+
+        HeldCopy refetched = documentation.refresh().orElseThrow();
+
+        assertThat(refetched.commit()).isEqualTo("c1");
+        assertThat(filesIn(refetched.directory())).containsExactly("index.md");
+        assertOnlyTheHeldCopyIsOnDisk(refetched);
+        verify(gitHub, times(2)).downloadArchive(eq(REPOSITORY), eq("c1"), any());
+    }
+
+    @Test
     void fallsBackToTheCopyHeldWhenTheFetchFailsUnexpectedly() throws IOException {
         headIs("c1", archive().file("docs/index.md", "index"));
         DocumentationCopy documentation = newCopy();
@@ -461,8 +476,7 @@ class DocumentationCopyTest {
                 location().toString(),
                 Duration.ofHours(24),
                 DataSize.ofBytes(1_000),
-                3,
-                2);
+                3);
     }
 
     private Path location() {
