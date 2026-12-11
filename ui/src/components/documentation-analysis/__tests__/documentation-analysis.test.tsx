@@ -4,7 +4,7 @@
  * backend's `DocAnalysisUI`.
  */
 
-import { clearMockUrlParamsInitial, useMockUrlParams as mockUseUrlParams } from "@/test-utils/mock-url-params";
+import { clearMockUrlParamsInitial, useMockUrlParams as mockUseUrlParams, setMockUrlParamsInitial } from "@/test-utils/mock-url-params";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -186,6 +186,34 @@ function renderPage() {
 
 const findBody = () => screen.findByTestId("doc-analysis-body");
 const results = () => screen.getAllByTestId("doc-analysis-result");
+const ticketNumbers = () => results().map((row) => within(row).getByText(/^#\d+$/).textContent);
+
+async function openDetails(row: HTMLElement) {
+  fireEvent.click(row);
+  return screen.findByTestId("doc-analysis-result-details");
+}
+
+async function closeDetails() {
+  fireEvent.click(within(screen.getByTestId("doc-analysis-result-details")).getByRole("button", { name: "Close" }));
+  await waitFor(() => expect(screen.queryByTestId("doc-analysis-result-details")).not.toBeInTheDocument());
+}
+
+async function pickFilter(user: ReturnType<typeof userEvent.setup>, title: RegExp, option: string) {
+  await user.click(within(screen.getByTestId("doc-analysis-filters")).getByRole("button", { name: title }));
+  await user.click(await screen.findByRole("option", { name: option }));
+}
+
+/** More tickets than one page of the table holds, all missing, numbered from 101. */
+function manyResults(count: number): DocAnalysisData {
+  return {
+    ...example,
+    results: Array.from({ length: count }, (_, index) => ({
+      ...example.results[1],
+      ticketId: String(101 + index),
+      queryTs: `1710000${101 + index}.000100`,
+    })),
+  };
+}
 
 describe("DocumentationAnalysisPage", () => {
   beforeEach(() => {
@@ -316,22 +344,34 @@ describe("DocumentationAnalysisPage", () => {
       renderPage();
       await findBody();
 
-      expect(results().map((item) => within(item).getByText(/^Ticket/).textContent)).toEqual([
-        expect.stringContaining("#1"),
-        expect.stringContaining("#4"),
-        expect.stringContaining("#2"),
-        expect.stringContaining("#3"),
-        expect.stringContaining("#5"),
-      ]);
+      expect(ticketNumbers()).toEqual(["#1", "#4", "#2", "#3", "#5"]);
       expect(within(results()[0]).getByText("Conflicts with support's answer")).toBeInTheDocument();
       expect(screen.queryByText(/incorrect/i)).not.toBeInTheDocument();
     });
 
-    it("shows a conflict's quoted passage beside support's answer, with its page, rationale and tags", async () => {
+    it("shows each ticket's question, area, tags, page and when it was raised in its row", async () => {
       renderPage();
       await findBody();
 
       const conflict = results()[0];
+      expect(within(conflict).getByText("How do I rotate a deploy key?")).toBeInTheDocument();
+      expect(within(conflict).getByText("access")).toBeInTheDocument();
+      expect(within(conflict).getByText("deploy-key")).toBeInTheDocument();
+      expect(within(conflict).getByText("guides/keys.md")).toBeInTheDocument();
+      expect(within(conflict).getByText("11 Mar 2026, 10:00")).toBeInTheDocument();
+      expect(within(conflict).queryByText("The documentation says")).not.toBeInTheDocument();
+      expect(within(results()[2]).getByText("No area")).toBeInTheDocument();
+      expect(screen.queryByTestId("doc-analysis-result-details")).not.toBeInTheDocument();
+    });
+
+    it("opens a conflict's quoted passage beside support's answer, with its page, rationale and tags, from its row", async () => {
+      renderPage();
+      await findBody();
+
+      const conflict = await openDetails(results()[0]);
+      expect(within(conflict).getByText("#1")).toBeInTheDocument();
+      expect(within(conflict).getByText("Conflicts with support's answer")).toBeInTheDocument();
+      expect(within(conflict).getByText("Raised 11 Mar 2026, 10:00 UTC")).toBeInTheDocument();
       expect(within(conflict).getByText("How do I rotate a deploy key?")).toBeInTheDocument();
       expect(within(conflict).getByText("The documentation says")).toBeInTheDocument();
       expect(within(conflict).getByText("To rotate a key, run the rotate command.")).toBeInTheDocument();
@@ -344,14 +384,29 @@ describe("DocumentationAnalysisPage", () => {
       expect(within(conflict).getByText("access")).toBeInTheDocument();
     });
 
+    it("opens the details from the keyboard and closes them", async () => {
+      renderPage();
+      await findBody();
+
+      fireEvent.keyDown(results()[1], { key: "Enter" });
+      expect(within(await screen.findByTestId("doc-analysis-result-details")).getByText("#4")).toBeInTheDocument();
+
+      await closeDetails();
+      expect(results()).toHaveLength(5);
+    });
+
     it("shows a missing ticket's closest page, and No area when it has none", async () => {
       renderPage();
       await findBody();
 
-      expect(within(results()[1]).getByText("Closest page")).toBeInTheDocument();
-      expect(within(results()[1]).getByText("guides/builds.md")).toBeInTheDocument();
-      expect(within(results()[2]).getByText("No area")).toBeInTheDocument();
-      expect(within(results()[2]).queryByText(/Closest/)).not.toBeInTheDocument();
+      const withPage = await openDetails(results()[1]);
+      expect(within(withPage).getByText("Closest page")).toBeInTheDocument();
+      expect(within(withPage).getByText("guides/builds.md")).toBeInTheDocument();
+      await closeDetails();
+
+      const withoutPage = await openDetails(results()[2]);
+      expect(within(withoutPage).getByText("No area")).toBeInTheDocument();
+      expect(within(withoutPage).queryByText(/Closest/)).not.toBeInTheDocument();
     });
 
     it("leaves out the question line of a ticket that asked nothing", async () => {
@@ -361,19 +416,24 @@ describe("DocumentationAnalysisPage", () => {
       renderPage();
       await findBody();
 
-      expect(within(results()[0]).getByTestId("doc-analysis-question")).toHaveTextContent("How do I rotate a deploy key?");
-      expect(within(results()[1]).queryByTestId("doc-analysis-question")).not.toBeInTheDocument();
+      expect(within(await openDetails(results()[0])).getByTestId("doc-analysis-question")).toHaveTextContent(
+        "How do I rotate a deploy key?"
+      );
+      await closeDetails();
+      expect(within(await openDetails(results()[1])).queryByTestId("doc-analysis-question")).not.toBeInTheDocument();
     });
 
     it("shows each result's documentation version, shortened, and marks one that is not the current version", async () => {
       renderPage();
       await findBody();
 
-      expect(within(results()[0]).getByTestId("doc-analysis-result-version")).toHaveTextContent(
+      expect(within(await openDetails(results()[0])).getByTestId("doc-analysis-result-version")).toHaveTextContent(
         "Made against documentation a1b2c3d (not the current version)"
       );
-      expect(within(results()[1]).getByTestId("doc-analysis-result-version")).toHaveTextContent("Made against documentation b2c3d4e");
-      expect(within(results()[1]).getByTestId("doc-analysis-result-version")).not.toHaveTextContent("not the current version");
+      await closeDetails();
+      const current = within(await openDetails(results()[1])).getByTestId("doc-analysis-result-version");
+      expect(current).toHaveTextContent("Made against documentation b2c3d4e");
+      expect(current).not.toHaveTextContent("not the current version");
     });
 
     it("shows the documentation's current version and last refresh", async () => {
@@ -394,29 +454,97 @@ describe("DocumentationAnalysisPage", () => {
       expect(screen.getByTestId("doc-analysis-documentation")).toHaveTextContent("The documentation has not been fetched yet.");
     });
 
-    it("links each ticket to its Slack thread and opens the ticket", async () => {
+    it("links each ticket to its Slack thread and opens the ticket in place of the details", async () => {
       renderPage();
       await findBody();
 
-      expect(within(results()[0]).getByRole("link", { name: "Open ticket 1 in Slack" })).toHaveAttribute(
+      const details = await openDetails(results()[0]);
+      expect(within(details).getByRole("link", { name: "Open ticket 1 in Slack" })).toHaveAttribute(
         "href",
         "https://slack.com/archives/C123/p1710000001000100"
       );
-      fireEvent.click(within(results()[0]).getByRole("button", { name: "View ticket 1" }));
+      fireEvent.click(within(details).getByRole("button", { name: "View ticket" }));
+
       expect(screen.getByTestId("edit-ticket-modal")).toHaveTextContent("Ticket modal for 1");
+      await waitFor(() => expect(screen.queryByTestId("doc-analysis-result-details")).not.toBeInTheDocument());
     });
 
-    it("filters the list to one classification in the browser", async () => {
+    it("filters the table by classification, product area and tag in the browser", async () => {
+      const user = userEvent.setup();
+      renderPage();
+      await findBody();
+      expect(screen.getByTestId("doc-analysis-results-count")).toHaveTextContent("5 classified");
+
+      await pickFilter(user, /Classification/, "Missing");
+      await waitFor(() => expect(ticketNumbers()).toEqual(["#4", "#2"]));
+      expect(screen.getByTestId("doc-analysis-results-count")).toHaveTextContent("2 of 5 classified");
+
+      await pickFilter(user, /Product area/, "No area");
+      await waitFor(() => expect(ticketNumbers()).toEqual(["#2"]));
+
+      await pickFilter(user, /Tag/, "deploy-key");
+      expect(await screen.findByText("No ticket matches these filters.")).toBeInTheDocument();
+      expect(screen.queryByTestId("doc-analysis-result")).not.toBeInTheDocument();
+      expect(analysisRequests()).toHaveLength(1);
+    });
+
+    it("filters by the area a ticket is counted under and by tag", async () => {
       const user = userEvent.setup();
       renderPage();
       await findBody();
 
-      await user.click(within(screen.getByTestId("doc-analysis-filter")).getByRole("button", { name: /Classification/ }));
-      await user.click(await screen.findByRole("option", { name: "Missing" }));
+      await pickFilter(user, /Product area/, "access");
+      await waitFor(() => expect(ticketNumbers()).toEqual(["#1", "#3"]));
 
-      await waitFor(() => expect(results()).toHaveLength(2));
-      expect(results().every((item) => within(item).queryByText("Missing") !== null)).toBe(true);
-      expect(analysisRequests()).toHaveLength(1);
+      await pickFilter(user, /Tag/, "deploy-key");
+      await waitFor(() => expect(ticketNumbers()).toEqual(["#1"]));
+    });
+
+    it("applies the filters and page a link carries, and ignores a filter that names nothing in the window", async () => {
+      setMockUrlParamsInitial({ classification: "missing", area: "an-area-of-another-window", tag: "no-such-tag", page: "7" });
+
+      renderPage();
+      await findBody();
+
+      expect(ticketNumbers()).toEqual(["#4", "#2"]);
+    });
+
+    it("shows 15 tickets a page and moves between pages", async () => {
+      mockApi(ok(manyResults(32)));
+      renderPage();
+      await findBody();
+
+      const card = screen.getByTestId("doc-analysis-results");
+      expect(results()).toHaveLength(15);
+      expect(ticketNumbers()[0]).toBe("#101");
+      expect(within(card).getByText("Page 1 of 3")).toBeInTheDocument();
+      expect(within(card).getByRole("button", { name: "Previous" })).toBeDisabled();
+
+      fireEvent.click(within(card).getByRole("button", { name: "Next" }));
+      expect(ticketNumbers()[0]).toBe("#116");
+      fireEvent.click(within(card).getByRole("button", { name: "Next" }));
+
+      expect(ticketNumbers()).toEqual(["#131", "#132"]);
+      expect(within(card).getByText("Page 3 of 3")).toBeInTheDocument();
+      expect(within(card).getByRole("button", { name: "Next" })).toBeDisabled();
+
+      fireEvent.click(within(card).getByRole("button", { name: "Previous" }));
+      expect(ticketNumbers()[0]).toBe("#116");
+    });
+
+    it("goes back to the first page when a filter changes, and shows no page controls for one page", async () => {
+      const user = userEvent.setup();
+      mockApi(ok({ ...manyResults(20), results: [...manyResults(20).results, example.results[0]] }));
+      renderPage();
+      await findBody();
+      const card = screen.getByTestId("doc-analysis-results");
+      fireEvent.click(within(card).getByRole("button", { name: "Next" }));
+      expect(results()).toHaveLength(6);
+
+      await pickFilter(user, /Classification/, "Conflicts with support's answer");
+
+      await waitFor(() => expect(ticketNumbers()).toEqual(["#1"]));
+      expect(within(card).queryByRole("button", { name: "Next" })).not.toBeInTheDocument();
     });
 
     it("says when no closed tickets were raised in the window", async () => {
