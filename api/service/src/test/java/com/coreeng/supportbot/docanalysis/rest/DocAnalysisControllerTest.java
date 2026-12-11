@@ -278,16 +278,19 @@ class DocAnalysisControllerTest {
     }
 
     @Test
-    void reportsTheSourceUnavailableWithItsReason() throws Exception {
+    void reportsTheSourceUnavailableWithItsReasonAndRetryTime() throws Exception {
         givenRun(
-                StartResult.STARTED,
+                StartResult.HELD_OFF,
                 new DocAnalysisRunState(
-                        null, new StopReason.SourceUnavailable("The documentation could not be fetched")));
+                        null,
+                        new StopReason.SourceUnavailable(
+                                "The documentation could not be fetched", NOW.plusSeconds(600))));
 
         mockMvc.perform(get(WINDOW).with(authentication(authTokenWithRoles(Role.USER, Role.LEADERSHIP))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.run.state").value("source_unavailable"))
-                .andExpect(jsonPath("$.run.reason").value("The documentation could not be fetched"));
+                .andExpect(jsonPath("$.run.reason").value("The documentation could not be fetched"))
+                .andExpect(jsonPath("$.run.retryAt").value("2026-03-26T09:25:00Z"));
     }
 
     @Test
@@ -324,12 +327,13 @@ class DocAnalysisControllerTest {
     }
 
     @Test
-    void reportsARunThatFailed() throws Exception {
-        givenRun(StartResult.STARTED, new DocAnalysisRunState(null, new StopReason.Failed()));
+    void reportsARunThatFailedWithItsRetryTime() throws Exception {
+        givenRun(StartResult.STARTED, new DocAnalysisRunState(null, new StopReason.Failed(NOW.plusSeconds(600))));
 
         mockMvc.perform(get(WINDOW).with(authentication(authTokenWithRoles(Role.USER, Role.LEADERSHIP))))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.run.state").value("failed"));
+                .andExpect(jsonPath("$.run.state").value("failed"))
+                .andExpect(jsonPath("$.run.retryAt").value("2026-03-26T09:25:00Z"));
     }
 
     @Test

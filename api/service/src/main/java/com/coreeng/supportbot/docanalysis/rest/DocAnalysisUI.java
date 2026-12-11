@@ -101,7 +101,8 @@ public record DocAnalysisUI(
      *     no_prompt}
      * @param progress present when running, and when busy with a run this instance holds
      * @param reason present when the source is unavailable; safe to show
-     * @param retryAt present during a provider or Slack outage: no run starts before it
+     * @param retryAt present when a run stopped for anything but the daily limit: no run starts before
+     *     it
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record RunUI(
