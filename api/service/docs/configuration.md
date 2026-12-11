@@ -724,6 +724,8 @@ feature is being built and has no page yet; these settings exist so that it can 
   sends documentation to the LLM provider and costs more per ticket. Leave it off until the feature
   is released: turning it on today only validates the settings and the GitHub credentials, and
   later releases will start work that calls the LLM provider.
+- **Model.** Each classification call asks for structured (JSON schema) output, so the configured
+  model, and any gateway in front of it, must accept it.
 - **Validation.** While `enabled` is `false` the values are not checked, but a value that cannot
   be read as its type at all (`target-input-tokens: abc`, or `DOCUMENTATION_ANALYSIS_ENABLED` set to
   an empty string) still fails startup. When `enabled` is `true`, startup fails with a message
