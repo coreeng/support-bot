@@ -212,7 +212,7 @@ public class DocClassifier {
                 answer.answerSummary(),
                 pages.areasSupplied(),
                 docPaths,
-                cites(verdict) ? quote : null,
+                cites(verdict) ? EvidenceQuote.stored(answer.evidenceQuote()) : null,
                 answer.rationale()));
     }
 

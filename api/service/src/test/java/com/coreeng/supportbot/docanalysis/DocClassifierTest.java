@@ -194,7 +194,7 @@ class DocClassifierTest {
     }
 
     @Test
-    void savesACorrectResultCitingASuppliedPageWithTheQuoteNormalised() {
+    void savesACorrectResultCitingASuppliedPageWithTheQuoteOnOneLineAndItsMarkersKept() {
         Map<String, Object> answer = answer("correct");
         answer.put("doc_paths", List.of(KEYS.id()));
         answer.put("evidence_quote", "To rotate a key, run **the rotate\ncommand** from the `console`.");
@@ -204,7 +204,7 @@ class DocClassifierTest {
 
         assertThat(result.classification()).isEqualTo(DocClassification.CORRECT);
         assertThat(result.docPaths()).containsExactly(KEYS.id());
-        assertThat(result.evidenceQuote()).isEqualTo(QUOTE);
+        assertThat(result.evidenceQuote()).isEqualTo("To rotate a key, run **the rotate command** from the `console`.");
         assertThat(result.productAreas()).containsExactly("access", "builds");
         assertThat(result.source()).isEqualTo("github");
         assertThat(result.docsVersion()).isEqualTo(StubDocumentationSource.DEFAULT_VERSION);
@@ -315,6 +315,20 @@ class DocClassifierTest {
                 .endsWith("word\u2026");
         assertThat(result.rationale()).isEqualTo("r".repeat(DocClassifier.MAX_RATIONALE_LENGTH));
         assertThat(result.tags()).containsExactly("a".repeat(DocClassifier.MAX_TAG_LENGTH - 1), "deploy-key");
+    }
+
+    @Test
+    void cutsAStoredQuoteThatItsEmphasisMarkersMakeLong() {
+        Map<String, Object> answer = answer("correct");
+        answer.put("doc_paths", List.of(KEYS.id()));
+        answer.put("evidence_quote", "*".repeat(EvidenceQuote.MAX_STORED_LENGTH) + QUOTE);
+        model.answer(json(answer));
+
+        DocAnalysis.Result result = classified(classify(THREAD));
+
+        assertThat(result.evidenceQuote())
+                .hasSize(EvidenceQuote.MAX_STORED_LENGTH)
+                .endsWith("*\u2026");
     }
 
     @Test
