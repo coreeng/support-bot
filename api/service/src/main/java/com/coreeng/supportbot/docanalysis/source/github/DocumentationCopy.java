@@ -98,17 +98,19 @@ final class DocumentationCopy {
     }
 
     /**
-     * Fetches when no copy is held or it is older than {@code max-copy-age}, downloading only when
-     * the branch has moved. When that fails, the copy held before is still used, however old, and
-     * no fetch is tried again for the shorter of {@code max-copy-age} and {@link
-     * #MAX_FETCH_RETRY_DELAY}.
+     * Fetches when no copy is held, it is older than {@code max-copy-age} or its directory is gone,
+     * downloading only when the branch has moved or the directory is gone. When that fails, the
+     * copy held before is still used, however old, and no fetch is tried again for the shorter of
+     * {@code max-copy-age} and {@link #MAX_FETCH_RETRY_DELAY}.
      *
      * @return the copy to read from; empty only when none is held and no fetch has succeeded
      */
     synchronized Optional<HeldCopy> refresh() {
         HeldCopy before = held;
         Instant now = clock.instant();
-        if (before != null && now.isBefore(before.fetchedAt().plus(settings.maxCopyAge()))) {
+        if (before != null
+                && now.isBefore(before.fetchedAt().plus(settings.maxCopyAge()))
+                && Files.isDirectory(before.directory())) {
             return Optional.of(before);
         }
         if (failedAt != null && now.isBefore(failedAt.plus(fetchRetryDelay))) {
