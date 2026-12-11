@@ -115,6 +115,7 @@ clears it.
 | `idle` | No ticket of the window is due: each has a current result, failed too recently, is out of attempts, or failed in a way another try cannot help. | Nothing. Check the [failed tickets](#failure-reason-codes) if the "Not yet classified" count stays above zero. |
 | `source_unavailable` | The run could not open the documentation; the page shows the reason. No ticket is classified. | See [A failed fetch](#a-failed-fetch). |
 | `provider_outage` | Five tickets in a row failed on the provider. The run stopped and no run starts before the time shown (`run-retry-delay`, default `15m`). | Check the provider's status, quota and the timeouts above. The five failures are not kept, so those tickets are tried again on the next run. |
+| `slack_outage` | Three tickets in a row could not have their thread fetched, for a reason that is not about the ticket: Slack refused the bot's token or a scope, kept rate limiting, failed or could not be reached. The run stopped and no run starts before the time shown (`run-retry-delay`, default `15m`). | Check Slack's status and the bot's token and scopes. The API logs `Could not fetch the thread of ticket <id>` with the cause. Nothing is recorded against those tickets, so they are tried again on the next run. |
 | `daily_limit_reached` | The run stopped at `max-tickets-per-day`, or none could start because the limit is reached. | Wait, or raise the limit. |
 | `failed` | The run ended on an unexpected error. The API logs `Documentation analysis for <from>..<to> failed` with the cause. | Fix the cause. The next visit starts a new run. |
 | `no_prompt` | No documentation classification prompt is in use, so nothing can be classified. Every ticket counts as not yet classified. | Put a version in use (below). |
@@ -148,13 +149,14 @@ GROUP BY failure_reason, retryable;
 | Code | What it means | What to do |
 |---|---|---|
 | `provider_error` | The provider call failed after three retries (waits of 5, 20 and 60 seconds): a rate limit, a timeout, a server or network error. | Check the timeouts and rate limits above. Five in a row stop the run as a provider outage instead. |
-| `invalid_response` | The model answered, but the answer could not be read or broke the contract: a classification outside the four, no page or quote where one is required, no summary of support's answer for a conflict. | Occasional ones are expected and are retried. Many suggest the model is unsuited, or that its output is cut off (on Anthropic, check `ANTHROPIC_MAX_TOKENS`). |
+| `invalid_response` | The model answered, but the answer could not be read or broke the contract: a classification outside the four, no question, not exactly one page or no quote where one is required, a quote over 200 characters, no summary of support's answer for a conflict. | Occasional ones are expected and are retried. Many suggest the model is unsuited, or that its output is cut off (on Anthropic, check `ANTHROPIC_MAX_TOKENS`). |
 | `quote_not_found` | A `correct` or `incorrect` answer quoted a passage that is not in the page it cites. | None; retried. This keeps unsupported verdicts off the page. |
-| `unknown_page` | The answer named a page the documentation does not hold. | None; retried. |
+| `unknown_page` | The answer named a page it was not given. For `missing`, only the first three pages it names are kept and checked. | None; retried. |
 | `no_support_answer` | The answer was `incorrect`, but the thread has no message from a support engineer to conflict with. | None; retried. |
-| `undetermined` | The model said the documentation it was given cannot settle the question, or the thread is too unclear. | None; retried. It is not a fifth classification. |
-| `context_too_large` | The thread, the prompt and the documentation together are over `target-input-tokens`. | Not retried until a setting changes. See [Size, context and timeouts](#size-context-and-timeouts). |
-| `thread_unavailable` | The Slack thread could not be fetched. | Check the bot's Slack access to the channel. |
+| `undetermined` | The model said the page that would settle the question may be in an area it was not given. With `context-mode` set to `whole` it is given every page, so this should not appear. | None; retried. It is not a fifth classification. |
+| `context_too_large` | The thread, the prompt and the pages for the ticket, with the tags around them, are over `target-input-tokens`. A thread that is too long on its own fails this way too. | Not retried until a setting changes. See [Size, context and timeouts](#size-context-and-timeouts). |
+| `thread_unavailable` | Slack answered that the bot cannot see the thread: `thread_not_found`, `channel_not_found` or `not_in_channel`. Any other Slack failure records nothing (see `slack_outage` under [Run states](#run-states)). | Check that the bot is in the channel and the thread still exists. Retried. |
+| `empty_thread` | The thread was fetched and holds no text to classify. | Not retried until the prompt or a setting changes. |
 | `source_error` | The documentation source failed on this ticket. | Check the API log at the time of the failure. |
 
 ## A failed fetch

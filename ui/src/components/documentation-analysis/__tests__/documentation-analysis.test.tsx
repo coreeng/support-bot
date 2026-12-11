@@ -354,6 +354,17 @@ describe("DocumentationAnalysisPage", () => {
       expect(within(results()[2]).queryByText(/Closest/)).not.toBeInTheDocument();
     });
 
+    it("leaves out the question line of a ticket that asked nothing", async () => {
+      const asksNothing = { ...example.results[4], question: "" };
+      mockApi(ok({ ...example, results: [example.results[0], asksNothing] }));
+
+      renderPage();
+      await findBody();
+
+      expect(within(results()[0]).getByTestId("doc-analysis-question")).toHaveTextContent("How do I rotate a deploy key?");
+      expect(within(results()[1]).queryByTestId("doc-analysis-question")).not.toBeInTheDocument();
+    });
+
     it("shows each result's documentation version, shortened, and marks one that is not the current version", async () => {
       renderPage();
       await findBody();
@@ -498,6 +509,11 @@ describe("DocumentationAnalysisPage", () => {
         "provider outage",
         { state: "provider_outage", retryAt: "2026-03-26T09:25:00Z" },
         ["The LLM provider is failing, so classification has paused.", "It resumes on a visit after 26 Mar 2026, 09:25 UTC."],
+      ],
+      [
+        "Slack outage",
+        { state: "slack_outage", retryAt: "2026-03-26T09:25:00Z" },
+        ["Slack is not returning ticket threads, so classification has paused.", "It resumes on a visit after 26 Mar 2026, 09:25 UTC."],
       ],
       [
         "daily limit reached",

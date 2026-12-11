@@ -77,6 +77,7 @@ export type DocAnalysisRunState =
   | "idle"
   | "source_unavailable"
   | "provider_outage"
+  | "slack_outage"
   | "daily_limit_reached"
   | "failed"
   | "no_prompt";
@@ -96,7 +97,7 @@ export interface DocAnalysisRun {
   progress?: DocAnalysisProgress;
   /** Why the source is unavailable; safe to show. */
   reason?: string;
-  /** During a provider outage: no run starts before it. */
+  /** During a provider or Slack outage: no run starts before it. */
   retryAt?: string;
 }
 
