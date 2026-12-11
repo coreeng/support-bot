@@ -3,7 +3,6 @@ package com.coreeng.supportbot.docanalysis.contextmode;
 import com.coreeng.supportbot.docanalysis.ContextAnswer;
 import com.coreeng.supportbot.docanalysis.DistilledQuestion;
 import com.coreeng.supportbot.docanalysis.DocumentationPage;
-import com.coreeng.supportbot.docanalysis.TokenEstimator;
 import com.fasterxml.jackson.core.JacksonException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -116,9 +115,7 @@ final class PageIndex {
     }
 
     private static int tokens(List<DocumentationPage> pages) {
-        return pages.stream()
-                .mapToInt(page -> TokenEstimator.estimate(page.text()))
-                .sum();
+        return pages.stream().mapToInt(DocumentationPage::estimatedTokens).sum();
     }
 
     /**

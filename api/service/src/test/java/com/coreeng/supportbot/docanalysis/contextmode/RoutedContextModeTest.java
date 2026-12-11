@@ -45,18 +45,17 @@ import org.slf4j.LoggerFactory;
 
 class RoutedContextModeTest {
 
-    private static final String TEN_TOKENS = "x".repeat(35);
     private static final DistilledQuestion QUESTION =
             new DistilledQuestion("How does a tenant pay an invoice?", List.of("invoices", "payment"));
     private static final String REASON = "Paying is documented under billing.";
 
-    /** One page of no area of 10 tokens; billing of 20 over two pages; network and security of 10 each. */
+    /** One page of no area of 20 tokens; billing of 40 over two pages; network and security of 20 each. */
     private static final List<DocumentationPage> AREAS = List.of(
-            new DocumentationPage("index.md", null, TEN_TOKENS),
-            new DocumentationPage("billing/refunds.md", "billing", TEN_TOKENS),
-            new DocumentationPage("billing/invoices.md", "billing", TEN_TOKENS),
-            new DocumentationPage("network/ingress.md", "network", TEN_TOKENS),
-            new DocumentationPage("security/keys.md", "security", TEN_TOKENS));
+            twentyTokens("index.md", null),
+            twentyTokens("billing/refunds.md", "billing"),
+            twentyTokens("billing/invoices.md", "billing"),
+            twentyTokens("network/ingress.md", "network"),
+            twentyTokens("security/keys.md", "security"));
 
     private final AnalysisService analysisService = mock(AnalysisService.class);
     private FakeChatModel model = new FakeChatModel();
@@ -177,7 +176,7 @@ class RoutedContextModeTest {
     void returnsTheFirstAreaAloneWhenTheChosenAreasTogetherExceedTheBudget() {
         model.answer(routing(true, "network", "billing"));
 
-        ContextAnswer answer = open(AREAS, 1_000).findContext("[tenant] how do I pay?", 39);
+        ContextAnswer answer = open(AREAS, 1_000).findContext("[tenant] how do I pay?", 79);
 
         assertThat(answer).isInstanceOfSatisfying(ContextAnswer.Pages.class, pages -> {
             assertThat(pages.pages())
@@ -193,7 +192,7 @@ class RoutedContextModeTest {
     void failsAndIsNotRetriedWhenTheFirstAreaAloneExceedsTheBudget() {
         model.answer(routing(true, "billing", "network"));
 
-        ContextAnswer answer = open(AREAS, 1_000).findContext("[tenant] how do I pay?", 29);
+        ContextAnswer answer = open(AREAS, 1_000).findContext("[tenant] how do I pay?", 59);
 
         assertThat(answer).isEqualTo(new ContextAnswer.Failed(RoutedDocumentationSession.AREA_TOO_LARGE, false));
     }
@@ -261,28 +260,28 @@ class RoutedContextModeTest {
     @Test
     void isUnavailableWithoutNamingASourceWhenThePagesOfNoAreaAloneExceedTheInputLimit() {
         List<DocumentationPage> pages = List.of(
-                new DocumentationPage("index.md", null, TEN_TOKENS),
-                new DocumentationPage("glossary.md", null, TEN_TOKENS),
+                twentyTokens("index.md", null),
+                twentyTokens("glossary.md", null),
                 new DocumentationPage("billing/invoices.md", "billing", "invoices"));
 
-        assertThat(mode(2).open(pages, "v1", 19))
+        assertThat(mode(2).open(pages, "v1", 39))
                 .isInstanceOfSatisfying(OpenResult.Unavailable.class, unavailable -> assertThat(unavailable.reason())
-                        .contains("pages that belong to no area are estimated at 20 tokens")
-                        .contains("documentation-analysis.target-input-tokens (19)")
+                        .contains("pages that belong to no area are estimated at 40 tokens")
+                        .contains("documentation-analysis.target-input-tokens (39)")
                         .contains("documentation-analysis.context-mode set to routed")
                         .satisfies(RoutedContextModeTest::namesNoSourceAndNoOtherMode));
-        assertThat(mode(2).open(pages, "v1", 20)).isInstanceOf(OpenResult.Opened.class);
+        assertThat(mode(2).open(pages, "v1", 40)).isInstanceOf(OpenResult.Opened.class);
     }
 
     @Test
     void warnsWithoutNamingASourceOfAnAreaThatWithThePagesOfNoAreaExceedsTheInputLimit() {
-        assertThat(mode(2).open(AREAS, "v1", 29)).isInstanceOf(OpenResult.Opened.class);
+        assertThat(mode(2).open(AREAS, "v1", 59)).isInstanceOf(OpenResult.Opened.class);
 
         assertThat(logged.list)
                 .filteredOn(event -> event.getLevel() == Level.WARN)
                 .singleElement()
                 .satisfies(event -> assertThat(event.getFormattedMessage())
-                        .startsWith("Area billing is estimated at 30 tokens with the pages that belong to no area")
+                        .startsWith("Area billing is estimated at 60 tokens with the pages that belong to no area")
                         .contains(RoutedDocumentationSession.AREA_TOO_LARGE)
                         .satisfies(RoutedContextModeTest::namesNoSourceAndNoOtherMode));
     }
@@ -336,6 +335,12 @@ class RoutedContextModeTest {
                 .thenReturn(null);
 
         assertThatThrownBy(() -> mode(2).fingerprint()).isInstanceOf(AnalysisPromptLoadException.class);
+    }
+
+    /** A page that is 70 characters as it is sent, inside the tag that names its path: 20 tokens. */
+    private static DocumentationPage twentyTokens(String path, @Nullable String area) {
+        int tagLength = ("<page path=\"" + path + "\">\n\n</page>\n").length();
+        return new DocumentationPage(path, area, "x".repeat(70 - tagLength));
     }
 
     private static void namesNoSourceAndNoOtherMode(String text) {
