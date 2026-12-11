@@ -9,14 +9,17 @@ import static org.mockito.Mockito.when;
 
 import com.coreeng.supportbot.config.LlmProps;
 import com.coreeng.supportbot.config.LlmProvider;
+import com.coreeng.supportbot.docanalysis.ClassificationResponseFormat;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.langchain4j.data.message.UserMessage;
 import dev.langchain4j.http.client.HttpClient;
 import dev.langchain4j.http.client.HttpClientBuilder;
 import dev.langchain4j.http.client.HttpMethod;
 import dev.langchain4j.http.client.HttpRequest;
 import dev.langchain4j.http.client.SuccessfulHttpResponse;
 import dev.langchain4j.model.chat.ChatModel;
+import dev.langchain4j.model.chat.request.ChatRequest;
 import java.time.Duration;
 import java.util.Locale;
 import org.junit.jupiter.api.Test;
@@ -87,6 +90,42 @@ class AnthropicChatModelContractTest {
         ChatModel model = anthropicModel("", Duration.ofSeconds(5));
 
         assertThat(model.defaultRequestParameters().modelName()).isEqualTo(MODEL_NAME);
+    }
+
+    @Test
+    void asksForTheDocumentationClassificationSchema() throws Exception {
+        anthropicModel("", Duration.ofSeconds(5))
+                .chat(ChatRequest.builder()
+                        .messages(UserMessage.from("classify this"))
+                        .responseFormat(ClassificationResponseFormat.get())
+                        .build());
+
+        ObjectMapper json = new ObjectMapper();
+        JsonNode body = json.readTree(capturedRequest().body());
+        assertThat(body.at("/output_config/format")).isEqualTo(json.readTree("""
+                {
+                  "type": "json_schema",
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "classification": {
+                        "type": "string",
+                        "enum": ["correct", "missing", "incorrect", "not_applicable", "undetermined"]
+                      },
+                      "question": {"type": "string"},
+                      "tags": {"type": "array", "items": {"type": "string"}},
+                      "answer_summary": {"type": "string"},
+                      "doc_paths": {"type": "array", "items": {"type": "string"}},
+                      "evidence_quote": {"type": "string"},
+                      "rationale": {"type": "string"}
+                    },
+                    "required": [
+                      "classification", "question", "tags", "answer_summary", "doc_paths", "evidence_quote", "rationale"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+                """));
     }
 
     @Test

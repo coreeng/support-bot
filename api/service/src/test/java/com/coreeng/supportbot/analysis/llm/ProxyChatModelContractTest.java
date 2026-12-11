@@ -9,14 +9,17 @@ import static org.mockito.Mockito.when;
 
 import com.coreeng.supportbot.config.LlmProps;
 import com.coreeng.supportbot.config.LlmProvider;
+import com.coreeng.supportbot.docanalysis.ClassificationResponseFormat;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.langchain4j.data.message.UserMessage;
 import dev.langchain4j.http.client.HttpClient;
 import dev.langchain4j.http.client.HttpClientBuilder;
 import dev.langchain4j.http.client.HttpMethod;
 import dev.langchain4j.http.client.HttpRequest;
 import dev.langchain4j.http.client.SuccessfulHttpResponse;
 import dev.langchain4j.model.chat.ChatModel;
+import dev.langchain4j.model.chat.request.ChatRequest;
 import java.time.Duration;
 import java.util.Locale;
 import org.junit.jupiter.api.Test;
@@ -72,6 +75,48 @@ class ProxyChatModelContractTest {
         JsonNode body = new ObjectMapper().readTree(request.body());
         assertThat(body.at("/contents/0/role").asText()).isEqualTo("user");
         assertThat(body.at("/contents/0/parts/0/text").asText()).contains("hello proxy");
+    }
+
+    @Test
+    void asksForTheDocumentationClassificationSchema() throws Exception {
+        when(httpClient.execute(any(HttpRequest.class)))
+                .thenReturn(SuccessfulHttpResponse.builder()
+                        .statusCode(200)
+                        .body(GEMINI_RESPONSE)
+                        .build());
+
+        proxyModel(Duration.ofSeconds(5))
+                .chat(ChatRequest.builder()
+                        .messages(UserMessage.from("classify this"))
+                        .responseFormat(ClassificationResponseFormat.get())
+                        .build());
+
+        ArgumentCaptor<HttpRequest> requestCaptor = ArgumentCaptor.forClass(HttpRequest.class);
+        verify(httpClient).execute(requestCaptor.capture());
+        ObjectMapper json = new ObjectMapper();
+        JsonNode generationConfig =
+                json.readTree(requestCaptor.getValue().body()).at("/generationConfig");
+        assertThat(generationConfig.at("/responseMimeType").asText()).isEqualTo("application/json");
+        assertThat(generationConfig.at("/responseSchema")).isEqualTo(json.readTree("""
+                {
+                  "type": "OBJECT",
+                  "properties": {
+                    "classification": {
+                      "type": "STRING",
+                      "enum": ["correct", "missing", "incorrect", "not_applicable", "undetermined"]
+                    },
+                    "question": {"type": "STRING"},
+                    "tags": {"type": "ARRAY", "items": {"type": "STRING"}},
+                    "answer_summary": {"type": "STRING"},
+                    "doc_paths": {"type": "ARRAY", "items": {"type": "STRING"}},
+                    "evidence_quote": {"type": "STRING"},
+                    "rationale": {"type": "STRING"}
+                  },
+                  "required": [
+                    "classification", "question", "tags", "answer_summary", "doc_paths", "evidence_quote", "rationale"
+                  ]
+                }
+                """));
     }
 
     @Test
