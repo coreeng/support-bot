@@ -198,7 +198,7 @@ class LlmConfigTest {
                     assertThat(context.getStartupFailure())
                             .rootCause()
                             .hasMessageContaining("llm.stub.acknowledge-synthetic-data=true")
-                            .hasMessageContaining("synthetic rows into analysis and summary_snapshot")
+                            .hasMessageContaining("synthetic rows into analysis, summary_snapshot and doc_analysis")
                             .hasMessageContaining("never be enabled against a shared database");
                 });
     }

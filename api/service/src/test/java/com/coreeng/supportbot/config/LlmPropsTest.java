@@ -18,7 +18,8 @@ class LlmPropsTest {
     private static final String BASE64_TOKEN = "dXNlcjpwYXNz";
     private static final String ANTHROPIC_KEY = "test-anthropic-key";
     private static final String STUB_GUARD = "llm.provider=stub also requires llm.stub.acknowledge-synthetic-data=true:"
-            + " the stub LLM provider writes synthetic rows into analysis and summary_snapshot,"
+            + " the stub LLM provider writes synthetic rows into analysis, summary_snapshot and"
+            + " doc_analysis,"
             + " is for local development only and must never be enabled against a shared database";
 
     @Test
