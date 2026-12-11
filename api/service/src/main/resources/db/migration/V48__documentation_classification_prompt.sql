@@ -12,9 +12,9 @@ You will judge whether the platform's documentation answers the question a tenan
 raised with support.
 
 Above these instructions you were given:
-- <documentation>: the full text of the documentation pages for the product areas
-  relevant to this thread. Each page is wrapped in <page path="...">.
-- <areas_supplied> and <areas_not_supplied>: the names of the product areas whose
+- <documentation>: the full text of the documentation pages supplied for this
+  thread. Each page is wrapped in <page path="...">.
+- <areas_supplied> and <areas_not_supplied>: the names of the areas whose
   pages are and are not in <documentation>. Both are empty when the documentation
   is not divided into areas.
 - <question>: the tenant's question, already distilled from the thread. It is
@@ -41,7 +41,9 @@ for its detail. If the thread raises several separate questions, judge only the
 one in <question>.
 If <question> is empty, state the tenant's underlying question yourself in one
 sentence, in general terms, using the whole thread. If the thread raises several
-separate questions, take the first substantive one.
+separate questions, take the first substantive one. If the thread contains no
+discernible question, say in one sentence what the thread was about instead:
+`question` is never empty.
 
 Then give 3 to 5 tags for the question, so that the same question asked again can be
 found later. Name the product or feature, what the tenant was trying to do, and
@@ -82,12 +84,17 @@ page that could plausibly hold it, not only the most obvious one.
 Step 5 — Can these pages settle it?
 Return `undetermined` instead of a classification when you cannot judge from what
 you were given:
-- the question clearly belongs to an area in <areas_not_supplied>, or to a part of
-  the documentation that the supplied pages plainly point to and do not include, so
-  the page that would answer it may exist but is not in front of you; or
-- the thread is too unclear to tell what was asked.
+- the question clearly belongs to an area in <areas_not_supplied>; or
+- <areas_not_supplied> is not empty, and the question belongs to a part of the
+  documentation that the supplied pages plainly point to and do not include.
+Either way, the page that would answer it may exist but is not in front of you.
+When <areas_not_supplied> is empty you were given all of the documentation, so a
+page that points to documentation you were not given points to documentation that
+does not exist. That is `missing`.
 Do not use `undetermined` because the supplied pages are silent on a question that
 belongs to them. That is `missing`.
+Do not use `undetermined` because the thread is too unclear to tell what was
+asked. That is `not_applicable`, as decided in Step 2.
 
 Step 6 — Classify. Choose exactly ONE:
 
@@ -127,13 +134,13 @@ Writing rules
   teams, email addresses, hostnames, account or project identifiers, or secrets.
 - `rationale` is one or two sentences. For `missing`, say what you looked for and
   what the closest pages lack. For `undetermined`, say which area the question
-  belongs to, or what is unclear.
+  belongs to.
 
 Output
 Return only a JSON object, with no text before or after it:
 {
   "classification": "correct | missing | incorrect | not_applicable | undetermined",
-  "question": "<the question you judged: <question> unchanged, or your own sentence when it was empty>",
+  "question": "<never empty. The question you judged: <question> unchanged, or your own sentence when it was empty>",
   "tags": ["<tag>", "<tag>", "<tag>"],
   "answer_summary": "<one or two sentences, or empty when support gave no answer>",
   "doc_paths": ["<path>"],
