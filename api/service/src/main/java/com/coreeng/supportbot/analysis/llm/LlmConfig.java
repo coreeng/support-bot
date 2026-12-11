@@ -47,11 +47,11 @@ public class LlmConfig {
 
     /**
      * Local development and demo provider: canned deterministic responses, no network, no
-     * credentials, no spend. See {@link StubChatModel} for what it returns and how it tells the two
+     * credentials, no spend. See {@link StubChatModel} for what it returns and how it tells its
      * callers apart.
      *
-     * <p>Local-only: its output lands in {@code analysis} and {@code summary_snapshot} like real
-     * model output. {@link LlmProps.Stub#validate()} refuses to start unless
+     * <p>Local-only: its output lands in {@code analysis}, {@code summary_snapshot} and
+     * {@code doc_analysis} like real model output. {@link LlmProps.Stub#validate()} refuses to start unless
      * {@code llm.stub.acknowledge-synthetic-data=true} is also set, so this bean only exists once an
      * operator has opted in twice.
      */
@@ -59,7 +59,7 @@ public class LlmConfig {
     @ConditionalOnProperty(name = "llm.provider", havingValue = "stub")
     public ChatModel stubChatModel() {
         log.warn("Using the STUB LLM provider: responses are canned and describe no real data;"
-                + " classifications and summaries written from here are synthetic");
+                + " classifications, summaries and documentation analysis results written from here are synthetic");
         return new StubChatModel();
     }
 
