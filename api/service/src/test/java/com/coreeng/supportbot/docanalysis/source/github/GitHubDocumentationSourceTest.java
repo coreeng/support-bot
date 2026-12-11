@@ -332,6 +332,17 @@ class GitHubDocumentationSourceTest {
     }
 
     @Test
+    void keepsItsFingerprintWhateverTheOrderCaseOrRepetitionOfTheFileExtensions() {
+        String base = source(settings(REPOSITORY, "main", "docs", List.of(".md", ".mdx")))
+                .fingerprint();
+
+        assertThat(List.of(List.of(".mdx", ".md"), List.of(".MD", ".Mdx"), List.of(".md", ".mdx", ".md")))
+                .allSatisfy(fileExtensions -> assertThat(source(settings(REPOSITORY, "main", "docs", fileExtensions))
+                                .fingerprint())
+                        .isEqualTo(base));
+    }
+
+    @Test
     void changesItsFingerprintWithTheModesLabelOrFingerprint() {
         DocumentationAnalysisProps.GitHub settings = settings(REPOSITORY, "main", "docs", List.of(".md"));
         String base = source(settings, new RecordingMode("first", "")).fingerprint();
