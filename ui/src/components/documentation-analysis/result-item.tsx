@@ -78,8 +78,7 @@ export default function ResultItem({
 
       <div className="text-muted-foreground flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
         <span>
-          Product area:{" "}
-          <span className="text-foreground">{result.productAreas.length ? result.productAreas.join(", ") : NO_AREA_LABEL}</span>
+          Product area: <span className="text-foreground">{result.areas.length ? result.areas.join(", ") : NO_AREA_LABEL}</span>
         </span>
         {result.tags.length > 0 && (
           <span className="flex flex-wrap items-center gap-1">

@@ -284,7 +284,7 @@ function ProductAreaTable({ data }: { data: DocAnalysisData }) {
   return (
     <div className="bg-card rounded-xl border p-6" data-testid="doc-analysis-product-areas">
       <h2 className="text-foreground mb-4 text-base font-semibold">By product area</h2>
-      {data.productAreas.length === 0 ? (
+      {data.areas.length === 0 ? (
         <p className="text-muted-foreground p-16 text-center text-sm">No ticket in this window has been classified yet.</p>
       ) : (
         <Table>
@@ -299,7 +299,7 @@ function ProductAreaTable({ data }: { data: DocAnalysisData }) {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {data.productAreas.map((area) => (
+            {data.areas.map((area) => (
               <TableRow key={area.area ?? ""}>
                 <TableCell className={cn(!area.area && "text-muted-foreground")}>{area.area ?? NO_AREA_LABEL}</TableCell>
                 {[area.incorrect, area.missing, area.correct, area.notApplicable, area.total].map((value, index) => (

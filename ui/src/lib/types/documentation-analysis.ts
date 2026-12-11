@@ -63,9 +63,9 @@ export interface DocAnalysisResult {
   evidenceQuote?: string;
   rationale: string;
   /** The area the ticket counts under; absent for none. */
-  productArea?: string;
-  /** The areas the ticket counts under, `productArea` first. */
-  productAreas: string[];
+  area?: string;
+  /** The areas the ticket counts under, `area` first. */
+  areas: string[];
   /** The documentation version the result was made against. */
   docsVersion?: string;
   analysedAt: string;
@@ -110,7 +110,7 @@ export interface DocAnalysisData {
   from: string;
   to: string;
   counts: DocAnalysisCounts;
-  productAreas: DocAnalysisAreaCounts[];
+  areas: DocAnalysisAreaCounts[];
   citedPages: DocAnalysisPageGroup[];
   missingByArea: DocAnalysisAreaGroup[];
   /** `incorrect`, then `missing`, `correct` and `not_applicable`; newest first within each. */
