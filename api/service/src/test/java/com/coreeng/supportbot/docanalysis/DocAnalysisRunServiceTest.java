@@ -33,7 +33,12 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -130,8 +135,47 @@ class DocAnalysisRunServiceTest {
         service.start(FROM, TO);
 
         verify(classifier, never()).classify(any(), any());
+        Instant retryAt = NOW.plus(RUN_RETRY_DELAY);
         assertThat(service.state().stopped())
-                .isEqualTo(new StopReason.SourceUnavailable("The documentation repository could not be read."));
+                .isEqualTo(
+                        new StopReason.SourceUnavailable("The documentation repository could not be read.", retryAt));
+        assertThat(asyncJobs.findJob(DocAnalysisRunService.JOB_ID)).isNull();
+
+        clock.set(NOW.plus(Duration.ofMinutes(1)));
+        assertThat(service.start(FROM, TO)).isEqualTo(StartResult.HELD_OFF);
+
+        clock.set(retryAt);
+        assertThat(service.start(FROM, TO)).isEqualTo(StartResult.STARTED);
+    }
+
+    @Test
+    void showsHowManyTicketsAreDueBeforeTheFirstIsDone() {
+        due = tickets(1, 2);
+        AtomicReference<DocAnalysisRunService> running = new AtomicReference<>();
+        List<Progress> seen = new ArrayList<>();
+        doAnswer(invocation -> {
+                    seen.add(running.get().state().active());
+                    return result(id(1));
+                })
+                .when(classifier)
+                .classify(any(), any());
+        running.set(service());
+
+        running.get().start(FROM, TO);
+
+        assertThat(seen).containsExactly(new Progress(FROM, TO, 0, 2), new Progress(FROM, TO, 1, 2));
+    }
+
+    @Test
+    void startsNothingAndKeepsNoJobWhenTheExecutorRefusesTheRun() {
+        due = tickets(1);
+        DocAnalysisRunService service = service(task -> {
+            throw new RejectedExecutionException("shutting down");
+        });
+
+        assertThat(service.start(FROM, TO)).isEqualTo(StartResult.ALREADY_ACTIVE);
+
+        assertThat(service.state()).isEqualTo(DocAnalysisRunState.IDLE);
         assertThat(asyncJobs.findJob(DocAnalysisRunService.JOB_ID)).isNull();
     }
 
@@ -230,15 +274,15 @@ class DocAnalysisRunServiceTest {
     }
 
     @Test
-    void aTicketWhoseThreadIsFetchedBreaksTheThreadFetchStreak() {
-        due = tickets(1, 2, 3, 4, 5);
-        IntStream.of(1, 2, 4, 5).forEach(ticket -> outcomes(ticket, threadFetchFailed(ticket)));
+    void aTicketWhoseThreadIsFetchedBreaksTheThreadFetchStreakWhateverComesOfIt() {
+        due = tickets(1, 2, 3, 4, 5, 6, 7, 8);
+        IntStream.of(1, 2, 4, 5, 7, 8).forEach(ticket -> outcomes(ticket, threadFetchFailed(ticket)));
         alwaysProviderFailed(3);
         DocAnalysisRunService service = service();
 
         service.start(FROM, TO);
 
-        assertThat(classified).contains(id(5));
+        assertThat(classified).contains(id(8));
         assertThat(service.state()).isEqualTo(DocAnalysisRunState.IDLE);
     }
 
@@ -301,16 +345,134 @@ class DocAnalysisRunServiceTest {
     }
 
     @Test
-    void failsTheRunWhenThePromptCannotBeLoaded() {
+    void keepsTheJobWhenInterruptedAfterTheLastRetryAndRecordsNoProviderError() {
+        due = tickets(1);
+        AtomicInteger calls = new AtomicInteger();
+        DocAnalysisRunService service = service();
+        doAnswer(invocation -> {
+                    if (calls.incrementAndGet() > DocAnalysisRunService.PROVIDER_RETRY_WAITS.size()) {
+                        Thread.currentThread().interrupt();
+                    }
+                    return providerFailed(1);
+                })
+                .when(classifier)
+                .classify(any(), any());
+
+        service.start(FROM, TO);
+
+        assertThat(waits).isEqualTo(DocAnalysisRunService.PROVIDER_RETRY_WAITS);
+        assertThat(asyncJobs.findJob(DocAnalysisRunService.JOB_ID)).isNotNull();
+        verify(classifier, never()).recordFailedAttempt(any(), anyString(), anyString());
+    }
+
+    @Test
+    void keepsTheJobWhenACallThrowsBecauseTheRunWasInterrupted() {
+        due = tickets(1, 2);
+        doAnswer(invocation -> {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException("the call was interrupted");
+                })
+                .when(classifier)
+                .classify(any(), any());
+        DocAnalysisRunService service = service();
+
+        service.start(FROM, TO);
+
+        assertThat(asyncJobs.findJob(DocAnalysisRunService.JOB_ID)).isNotNull();
+        assertThat(service.state()).isEqualTo(DocAnalysisRunState.IDLE);
+    }
+
+    @Test
+    void keepsTheJobWhenInterruptedEvenIfTheRunStoppedForAnotherReason() {
+        source = StubDocumentationSource.unavailable("The documentation repository could not be read.");
+        due = tickets(1);
+        DocAnalysisRunService service = service(task -> {
+            Thread.currentThread().interrupt();
+            task.run();
+        });
+
+        service.start(FROM, TO);
+
+        assertThat(asyncJobs.findJob(DocAnalysisRunService.JOB_ID)).isNotNull();
+    }
+
+    @Test
+    void aShutdownInterruptsTheRunAndKeepsTheJobForTheNextStartup() throws InterruptedException {
+        due = tickets(1, 2);
+        CountDownLatch classifying = new CountDownLatch(1);
+        CountDownLatch never = new CountDownLatch(1);
+        doAnswer(invocation -> {
+                    classifying.countDown();
+                    try {
+                        never.await();
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                    throw new IllegalStateException("the call was interrupted");
+                })
+                .when(classifier)
+                .classify(any(), any());
+        List<Thread> workers = new ArrayList<>();
+        DocAnalysisRunService service = service(task -> {
+            Thread worker = new Thread(task);
+            workers.add(worker);
+            worker.start();
+        });
+
+        service.start(FROM, TO);
+        assertThat(classifying.await(5, TimeUnit.SECONDS)).isTrue();
+        service.stopOnShutdown();
+        workers.getFirst().join(5_000);
+
+        assertThat(workers.getFirst().isAlive()).isFalse();
+        assertThat(service.state().running()).isFalse();
+        assertThat(asyncJobs.findJob(DocAnalysisRunService.JOB_ID)).isNotNull();
+        verify(classifier, times(1)).classify(any(), any());
+    }
+
+    @Test
+    void failsTheRunWhenThePromptCannotBeLoadedAndHoldsOffNewRuns() {
         due = tickets(1, 2);
         doThrow(new AnalysisPromptLoadException("no prompt")).when(classifier).classify(any(), any());
         DocAnalysisRunService service = service();
 
         service.start(FROM, TO);
 
-        assertThat(service.state().stopped()).isEqualTo(new StopReason.Failed());
+        Instant retryAt = NOW.plus(RUN_RETRY_DELAY);
+        assertThat(service.state().stopped()).isEqualTo(new StopReason.Failed(retryAt));
         assertThat(asyncJobs.findJob(DocAnalysisRunService.JOB_ID)).isNull();
         verify(classifier, times(1)).classify(any(), any());
+
+        clock.set(NOW.plus(Duration.ofMinutes(1)));
+        assertThat(service.start(FROM, TO)).isEqualTo(StartResult.HELD_OFF);
+        verify(classifier, times(1)).classify(any(), any());
+
+        clock.set(retryAt);
+        assertThat(service.start(FROM, TO)).isEqualTo(StartResult.STARTED);
+    }
+
+    @Test
+    void triesAgainWhenTheJobCannotBeDeletedAtTheEndOfARun() {
+        due = tickets(1);
+        asyncJobs.failNextDeletes(2);
+
+        service().start(FROM, TO);
+
+        assertThat(waits).isEqualTo(DocAnalysisRunService.JOB_RELEASE_WAITS);
+        assertThat(asyncJobs.findJob(DocAnalysisRunService.JOB_ID)).isNull();
+    }
+
+    @Test
+    void endsTheRunWhenTheJobCannotBeDeletedAfterEveryTry() {
+        due = tickets(1);
+        asyncJobs.failNextDeletes(3);
+        DocAnalysisRunService service = service();
+
+        assertThat(service.start(FROM, TO)).isEqualTo(StartResult.STARTED);
+
+        assertThat(service.state()).isEqualTo(DocAnalysisRunState.IDLE);
+        assertThat(asyncJobs.findJob(DocAnalysisRunService.JOB_ID)).isNotNull();
+        assertThat(service.start(FROM, TO)).isEqualTo(StartResult.ALREADY_ACTIVE);
     }
 
     private DocAnalysisRunService service() {
