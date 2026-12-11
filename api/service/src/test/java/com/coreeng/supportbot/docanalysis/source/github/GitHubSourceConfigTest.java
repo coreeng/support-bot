@@ -13,6 +13,8 @@ import java.nio.file.Path;
 import java.time.Clock;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.kohsuke.github.GitHub;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -44,12 +46,13 @@ class GitHubSourceConfigTest {
                 });
     }
 
-    @Test
-    void readsThroughTheWholeContextModeWhenItIsNamed() {
+    @ParameterizedTest
+    @ValueSource(strings = {"whole", "WHOLE"})
+    void readsThroughTheWholeContextModeWhenItIsNamed(String named) {
         contextRunner
                 .withPropertyValues(enabled())
                 .withPropertyValues(
-                        "pr-review-tracking.github.token=test-token", "documentation-analysis.context-mode=whole")
+                        "pr-review-tracking.github.token=test-token", "documentation-analysis.context-mode=" + named)
                 .run(context -> {
                     assertThat(context).hasNotFailed();
                     assertThat(context).hasSingleBean(DocumentationSource.class);
