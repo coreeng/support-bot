@@ -64,9 +64,23 @@ public class DocClassifier {
 
     private static final Pattern TAG = Pattern.compile("[a-z0-9]++(?:-[a-z0-9]++)*+");
     private static final String SUPPORT_LABEL = "[support] ";
-    // Slack's answers about one thread or channel. Any other failure of the fetch would meet the
-    // next ticket too.
-    private static final Set<String> THREAD_ERRORS = Set.of("thread_not_found", "channel_not_found", "not_in_channel");
+    // Slack's answers that would meet the next ticket too: it refused the bot, went on rate limiting
+    // or failed. Any other answer, known or not, is taken to be about the one thread, so that a
+    // ticket whose fetch always fails uses up its attempts instead of stopping every run.
+    private static final Set<String> OUTAGE_ERRORS = Set.of(
+            "ratelimited",
+            "invalid_auth",
+            "not_authed",
+            "account_inactive",
+            "token_revoked",
+            "token_expired",
+            "missing_scope",
+            "no_permission",
+            "access_denied",
+            "internal_error",
+            "fatal_error",
+            "service_unavailable",
+            "request_timeout");
 
     private final ChatModel chatModel;
     private final ThreadService threadService;
@@ -95,12 +109,12 @@ public class DocClassifier {
             thread = threadService.getThreadAsRoleLabelledText(ticket.channelId(), ticket.threadTs());
         } catch (RuntimeException e) {
             rethrowIfInterrupted(e);
-            if (isAboutTheThread(e)) {
-                log.warn("Slack does not give the bot the thread of ticket {}", ticketId, e);
-                return failed(ticketId, promptId, THREAD_UNAVAILABLE, true);
+            if (isSlackOutage(e)) {
+                log.warn("Could not fetch the thread of ticket {}", ticketId, e);
+                return new ClassificationOutcome.ThreadFetchFailed(ticketId, promptId);
             }
-            log.warn("Could not fetch the thread of ticket {}", ticketId, e);
-            return new ClassificationOutcome.ThreadFetchFailed(ticketId, promptId);
+            log.warn("The thread of ticket {} could not be read", ticketId, e);
+            return failed(ticketId, promptId, THREAD_UNAVAILABLE, true);
         }
         if (thread.isBlank()) {
             return failed(ticketId, promptId, EMPTY_THREAD, false);
@@ -222,13 +236,16 @@ public class DocClassifier {
         }
     }
 
-    private static boolean isAboutTheThread(RuntimeException e) {
-        // With a cause, Slack gave no answer and getError() is the cause's message.
-        if (!(e instanceof SlackException slack) || slack.getCause() != null) {
+    private static boolean isSlackOutage(RuntimeException e) {
+        if (!(e instanceof SlackException slack)) {
             return false;
         }
+        // With a cause, Slack gave no answer and getError() is the cause's message.
+        if (slack.getCause() != null) {
+            return true;
+        }
         String error = slack.getError();
-        return error != null && THREAD_ERRORS.contains(error);
+        return error != null && OUTAGE_ERRORS.contains(error);
     }
 
     /**
