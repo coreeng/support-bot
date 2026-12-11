@@ -42,7 +42,10 @@ final class GitHubDocumentationSource implements DocumentationSource {
     private final int targetInputTokens;
 
     GitHubDocumentationSource(
-            DocumentationCopy copy, DocumentationAnalysisProps.GitHub settings, ContextMode mode, int targetInputTokens) {
+            DocumentationCopy copy,
+            DocumentationAnalysisProps.GitHub settings,
+            ContextMode mode,
+            int targetInputTokens) {
         this.copy = copy;
         this.settings = settings;
         this.mode = mode;
