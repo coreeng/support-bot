@@ -191,7 +191,8 @@ class DocClassifierTest {
 
         assertThat(source.requests())
                 .containsExactly(new StubDocumentationSource.Request(
-                        THREAD, TARGET_INPUT_TOKENS - TokenEstimator.estimate(THREAD) - TokenEstimator.estimate(PROMPT)));
+                        THREAD,
+                        TARGET_INPUT_TOKENS - TokenEstimator.estimate(THREAD) - TokenEstimator.estimate(PROMPT)));
     }
 
     @Test
@@ -521,31 +522,41 @@ class DocClassifierTest {
         assertSavedFailure(classifier().classify(throwing, threadReturning(THREAD)), DocClassifier.SOURCE_ERROR, true);
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"thread_not_found", "channel_not_found", "not_in_channel"})
-    void recordsAThreadSlackDoesNotGiveTheBotAsAFailedAttempt(String slackError) {
+    static Stream<Arguments> fetchFailuresAboutTheThread() {
+        return Stream.of(
+                Arguments.of("a thread Slack does not find", slackAnswered("thread_not_found")),
+                Arguments.of("a channel Slack does not find", slackAnswered("channel_not_found")),
+                Arguments.of("a channel the bot is not in", slackAnswered("not_in_channel")),
+                Arguments.of("an answer from Slack that is not a known outage", slackAnswered("is_archived")),
+                Arguments.of("a reply Slack gave that could not be used", new SlackException("No message found")),
+                Arguments.of("any other exception", new IllegalStateException("ratelimited")));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("fetchFailuresAboutTheThread")
+    void recordsAThreadFetchThatFailedForThisTicketAsAFailedAttempt(String description, RuntimeException failure) {
         when(threadService.getThreadAsRoleLabelledText(TICKET.channelId(), TICKET.threadTs()))
-                .thenThrow(slackAnswered(slackError));
+                .thenThrow(failure);
 
         assertSavedFailure(classifier().classify(session(), TICKET), DocClassifier.THREAD_UNAVAILABLE, true);
         assertThat(source.requests()).isEmpty();
     }
 
-    static Stream<Arguments> fetchFailuresNotAboutTheThread() {
+    static Stream<Arguments> fetchFailuresOfASlackOutage() {
         return Stream.of(
                 Arguments.of("a refused token", slackAnswered("invalid_auth")),
                 Arguments.of("a missing scope", slackAnswered("missing_scope")),
                 Arguments.of("rate limiting that outlasts the retry", slackAnswered("ratelimited")),
+                Arguments.of("a failure inside Slack", slackAnswered("internal_error")),
                 Arguments.of("a network error", new SlackException(new IOException("connection reset"))),
                 Arguments.of(
                         "a network error that reads like a Slack answer",
-                        new SlackException(new IOException("thread_not_found"))),
-                Arguments.of("any other exception", new IllegalStateException("thread_not_found")));
+                        new SlackException(new IOException("thread_not_found"))));
     }
 
     @ParameterizedTest(name = "{0}")
-    @MethodSource("fetchFailuresNotAboutTheThread")
-    void returnsAThreadFetchThatFailedForAnotherReasonUnsaved(String description, RuntimeException failure) {
+    @MethodSource("fetchFailuresOfASlackOutage")
+    void returnsAThreadFetchThatASlackOutageFailedUnsaved(String description, RuntimeException failure) {
         when(threadService.getThreadAsRoleLabelledText(TICKET.channelId(), TICKET.threadTs()))
                 .thenThrow(failure);
 
