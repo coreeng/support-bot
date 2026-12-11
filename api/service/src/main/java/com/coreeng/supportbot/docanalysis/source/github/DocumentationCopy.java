@@ -69,14 +69,17 @@ final class DocumentationCopy {
     }
 
     /**
-     * Fetches when no copy is held or it is older than {@code max-copy-age}, downloading only when
-     * the branch has moved. When that fails, the copy held before is still used, however old.
+     * Fetches when no copy is held, it is older than {@code max-copy-age} or its directory is gone,
+     * downloading only when the branch has moved or the directory is gone. When that fails, the
+     * copy held before is still used, however old.
      *
      * @return the copy to read from; empty only when none is held and the fetch failed
      */
     synchronized Optional<HeldCopy> refresh() {
         HeldCopy before = held;
-        if (before != null && clock.instant().isBefore(before.fetchedAt().plus(settings.maxCopyAge()))) {
+        if (before != null
+                && clock.instant().isBefore(before.fetchedAt().plus(settings.maxCopyAge()))
+                && Files.isDirectory(before.directory())) {
             return Optional.of(before);
         }
         try {
