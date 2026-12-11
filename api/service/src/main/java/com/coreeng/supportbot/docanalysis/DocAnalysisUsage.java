@@ -1,13 +1,18 @@
 package com.coreeng.supportbot.docanalysis;
 
 import com.coreeng.supportbot.config.ConditionalOnLlmEnabled;
+import com.coreeng.supportbot.config.ContextModeType;
+import com.coreeng.supportbot.config.DocumentationAnalysisProps;
 import com.coreeng.supportbot.ticket.TicketId;
 import dev.langchain4j.model.chat.response.ChatResponse;
 import dev.langchain4j.model.output.TokenUsage;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
+import java.util.List;
+import java.util.stream.Stream;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
@@ -41,6 +46,27 @@ public class DocAnalysisUsage {
     }
 
     /**
+     * Exports every series of the selected context mode at zero from startup. A series that first
+     * appeared with a value would lose that value from a rate or an increase over it.
+     */
+    @Autowired
+    public DocAnalysisUsage(MeterRegistry meterRegistry, DocumentationAnalysisProps props) {
+        this(meterRegistry);
+        ContextModeType selected = props.selectedContextMode();
+        String mode = selected.configValue();
+        Stream.concat(
+                        Stream.of(DocClassification.values()).map(DocClassification::code),
+                        Stream.of(FAILED, ContextAnswer.Failed.PROVIDER_ERROR, THREAD_FETCH_FAILED))
+                .forEach(outcome -> tickets(mode, outcome));
+        for (String call :
+                selected == ContextModeType.ROUTED ? List.of(ROUTING, CLASSIFICATION) : List.of(CLASSIFICATION)) {
+            calls(mode, call);
+            tokens(mode, call, "input");
+            tokens(mode, call, "output");
+        }
+    }
+
+    /**
      * @param mode the label of the context mode making the call, as its source's {@link
      *     DocumentationSource#mode()}
      * @param response null when the call failed; the call still counts, with no tokens
@@ -62,12 +88,7 @@ public class DocAnalysisUsage {
 
     synchronized void finishTicket(TicketId ticketId, String mode, ClassificationOutcome outcome) {
         String label = outcome(outcome);
-        Counter.builder(TICKETS)
-                .description("Tickets whose documentation analysis ended, by outcome")
-                .tag("mode", mode)
-                .tag("outcome", label)
-                .register(meterRegistry)
-                .increment();
+        tickets(mode, label).increment();
         log.info(
                 "Documentation analysis of ticket {} ended: mode={} outcome={} pages_sent={} estimated_tokens={}"
                         + " model_calls={} input_tokens={} output_tokens={}",
@@ -82,12 +103,7 @@ public class DocAnalysisUsage {
     }
 
     private void record(String mode, String call, @Nullable ChatResponse response) {
-        Counter.builder(MODEL_CALLS)
-                .description("Model calls made by documentation analysis, retried calls included")
-                .tag("mode", mode)
-                .tag("call", call)
-                .register(meterRegistry)
-                .increment();
+        calls(mode, call).increment();
         ticket.calls++;
         TokenUsage usage = response == null ? null : response.tokenUsage();
         if (usage == null) {
@@ -103,6 +119,22 @@ public class DocAnalysisUsage {
             tokens(mode, call, "output").increment(output);
             ticket.outputTokens += output;
         }
+    }
+
+    private Counter tickets(String mode, String outcome) {
+        return Counter.builder(TICKETS)
+                .description("Tickets whose documentation analysis ended, by outcome")
+                .tag("mode", mode)
+                .tag("outcome", outcome)
+                .register(meterRegistry);
+    }
+
+    private Counter calls(String mode, String call) {
+        return Counter.builder(MODEL_CALLS)
+                .description("Model calls made by documentation analysis, retried calls included")
+                .tag("mode", mode)
+                .tag("call", call)
+                .register(meterRegistry);
     }
 
     private Counter tokens(String mode, String call, String direction) {
