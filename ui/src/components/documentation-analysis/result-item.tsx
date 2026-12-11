@@ -70,7 +70,11 @@ export default function ResultItem({
         </span>
       </div>
 
-      <p className="text-foreground text-sm font-medium">{result.question}</p>
+      {result.question && (
+        <p className="text-foreground text-sm font-medium" data-testid="doc-analysis-question">
+          {result.question}
+        </p>
+      )}
 
       <div className="text-muted-foreground flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
         <span>

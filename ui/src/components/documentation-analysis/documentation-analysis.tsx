@@ -149,6 +149,15 @@ function RunNotice({ run }: { run: DocAnalysisRun }) {
           </p>
         </Notice>
       );
+    case "slack_outage":
+      return (
+        <Notice tone="warning">
+          <p className="font-medium">Slack is not returning ticket threads, so classification has paused.</p>
+          <p className="text-muted-foreground">
+            {run.retryAt ? `It resumes on a visit after ${formatUtcDateTime(run.retryAt)} UTC.` : "It resumes on a later visit."}
+          </p>
+        </Notice>
+      );
     case "daily_limit_reached":
       return (
         <Notice tone="warning">
