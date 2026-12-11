@@ -41,6 +41,11 @@ public record DocumentationAnalysisProps(
         }
     }
 
+    /** The context mode selected by {@code context-mode}. Fails when it names no known mode. */
+    public ContextModeType selectedContextMode() {
+        return ContextModeType.parse(contextMode);
+    }
+
     public record Source(
             @DefaultValue("github") String type,
             @DefaultValue GitHub github) {

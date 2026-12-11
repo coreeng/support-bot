@@ -4,6 +4,7 @@ import static dev.langchain4j.model.chat.Capability.RESPONSE_FORMAT_JSON_SCHEMA;
 
 import com.coreeng.supportbot.docanalysis.ContextAnswer;
 import com.coreeng.supportbot.docanalysis.DistilledQuestion;
+import com.coreeng.supportbot.docanalysis.DocAnalysisUsage;
 import com.coreeng.supportbot.docanalysis.DocumentationSession;
 import com.coreeng.supportbot.docanalysis.InputTag;
 import com.coreeng.supportbot.docanalysis.ModelInput;
@@ -36,21 +37,30 @@ final class RoutedDocumentationSession implements DocumentationSession {
     private final String version;
     private final PageIndex index;
     private final ChatModel chatModel;
+    private final DocAnalysisUsage usage;
+    private final String mode;
     private final Supplier<String> instructions;
     private final int maxAreas;
     private final int targetInputTokens;
 
-    /** @param instructions the routing prompt as it is sent, read for each thread */
+    /**
+     * @param mode the label the routing call is counted under
+     * @param instructions the routing prompt as it is sent, read for each thread
+     */
     RoutedDocumentationSession(
             String version,
             PageIndex index,
             ChatModel chatModel,
+            DocAnalysisUsage usage,
+            String mode,
             Supplier<String> instructions,
             int maxAreas,
             int targetInputTokens) {
         this.version = version;
         this.index = index;
         this.chatModel = chatModel;
+        this.usage = usage;
+        this.mode = mode;
         this.instructions = instructions;
         this.maxAreas = maxAreas;
         this.targetInputTokens = targetInputTokens;
@@ -77,9 +87,11 @@ final class RoutedDocumentationSession implements DocumentationSession {
         try {
             response = chatModel.chat(request(input));
         } catch (RuntimeException e) {
+            usage.recordRoutingCall(mode, null);
             log.warn("The documentation routing call failed", e);
             return ContextAnswer.Failed.providerError();
         }
+        usage.recordRoutingCall(mode, response);
 
         Optional<RoutingAnswer> parsed =
                 RoutingAnswer.parse(response.aiMessage().text());

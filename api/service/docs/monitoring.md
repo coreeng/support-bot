@@ -10,6 +10,7 @@ The Support Bot exposes metrics in **Prometheus format** via Spring Boot Actuato
 - Track notification processing throughput and latency
 - Detect errors and failures in Slack API calls
 - Set up alerts for degraded performance or outages
+- Compare what documentation analysis spends on the LLM provider in each mode
 
 ## Metrics Endpoint
 
@@ -151,3 +152,53 @@ The bot caches the results of some API calls to reduce a load on Slack.
 
 - `cache`: Cache name
 - `result`: `hit` or `miss` (for `cache_gets_total`)
+
+---
+
+### 6. Documentation Analysis Metrics
+
+These metrics count what [documentation analysis](../../../docs/runbooks/documentation-analysis.md) spends on
+the LLM provider. They exist only when the feature is enabled and an LLM provider is set, and
+every series of the selected context mode is exported at zero from startup.
+
+| Metric                                      | Type    | Description                                                        |
+|---------------------------------------------|---------|--------------------------------------------------------------------|
+| `supportbot_doc_analysis_tickets_total`     | Counter | Tickets whose analysis ended, with a result or a failed attempt    |
+| `supportbot_doc_analysis_model_calls_total` | Counter | Model calls the bot made, each of its retries and each failed call included |
+| `supportbot_doc_analysis_tokens_total`      | Counter | Tokens the provider reported for those calls                       |
+
+**Labels:**
+
+| Label       | Values                                                                                      | Description                                              |
+|-------------|---------------------------------------------------------------------------------------------|----------------------------------------------------------|
+| `mode`      | `whole`, `routed`                                                                           | The context mode (`documentation-analysis.context-mode`) |
+| `outcome`   | `correct`, `missing`, `incorrect`, `not_applicable`, `failed`, `provider_error`, `thread_fetch_failed` | (tickets only) How the ticket's analysis ended |
+| `call`      | `routing`, `classification`                                                                 | (calls and tokens) Which model call                      |
+| `direction` | `input`, `output`, `thinking`                                                               | (tokens only) Tokens sent, generated, or spent thinking  |
+
+`failed` is a failed attempt saved with its reason code; `provider_error` is a ticket whose model call
+failed on every retry; `thread_fetch_failed` is a ticket whose thread Slack did not return, for a
+reason that is not about the ticket, so nothing was saved for it.
+
+> **Note**: The bot reports tokens, not money. A call that fails, or a provider that returns no token
+> usage, counts as a call with no tokens, so with such a provider these metrics report calls only.
+> One count is one call from the bot: the LLM client may try a failed request again inside it, and
+> then only the last request's tokens are counted.
+
+> **Note**: `thinking` is what the provider's total holds beyond its input and output: with the Gemini
+> providers, the model's thinking tokens, which are usually billed at the output price. A provider that
+> counts thinking inside its output reports none.
+
+> **Note**: A ticket whose analysis is cut short, by a shutdown or by an error that stops the run, is
+> not counted as a ticket and logs no line, though the calls it made are counted.
+
+Each ticket's analysis also logs one line at `INFO` with its totals, the provider's tokens summed over all
+of the ticket's calls:
+
+```
+Documentation analysis of ticket 42 ended: mode=routed outcome=correct pages_sent=12 estimated_tokens=48210 model_calls=2 input_tokens=51034 output_tokens=412 thinking_tokens=2890
+```
+
+`pages_sent` and `estimated_tokens` describe the last classification call (`0` when none was made);
+`estimated_tokens` is the bot's own estimate of that call's input, for comparison with `input_tokens`
+when `model_calls=1`. With `routed`, `input_tokens` also holds the routing call's input.

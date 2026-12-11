@@ -5,7 +5,9 @@ import static org.mockito.Mockito.mock;
 
 import com.coreeng.supportbot.analysis.AnalysisService;
 import com.coreeng.supportbot.config.DocumentationAnalysisProps;
+import com.coreeng.supportbot.docanalysis.DocAnalysisUsage;
 import dev.langchain4j.model.chat.ChatModel;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -66,6 +68,11 @@ class RoutedContextModeConfigTest {
         @Bean
         AnalysisService analysisService() {
             return mock(AnalysisService.class);
+        }
+
+        @Bean
+        DocAnalysisUsage docAnalysisUsage() {
+            return new DocAnalysisUsage(new SimpleMeterRegistry());
         }
     }
 }

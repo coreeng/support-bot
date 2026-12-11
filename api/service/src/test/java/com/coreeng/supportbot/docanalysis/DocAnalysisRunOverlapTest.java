@@ -22,6 +22,7 @@ import com.coreeng.supportbot.summary.SummarySnapshotRepository;
 import com.coreeng.supportbot.summary.SummaryWindow;
 import com.coreeng.supportbot.teamgroups.TeamGroupService;
 import com.coreeng.supportbot.ticket.TicketId;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
@@ -75,6 +76,7 @@ class DocAnalysisRunOverlapTest {
                 DocAnalysisRunServiceTest.llmProps(),
                 docAnalysisExecutor,
                 Clock.systemUTC(),
+                new DocAnalysisUsage(new SimpleMeterRegistry()),
                 duration -> {});
         summaryRefreshes = new SummaryRefreshService(
                 asyncJobs,
