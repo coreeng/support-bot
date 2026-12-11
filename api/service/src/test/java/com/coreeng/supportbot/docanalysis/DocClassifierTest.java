@@ -4,6 +4,8 @@ import static com.coreeng.supportbot.docanalysis.StubDocumentationSource.page;
 import static com.coreeng.supportbot.docanalysis.StubDocumentationSource.pages;
 import static com.coreeng.supportbot.docanalysis.StubDocumentationSource.question;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -15,11 +17,14 @@ import com.coreeng.supportbot.config.DocumentationAnalysisProps;
 import com.coreeng.supportbot.config.LlmProps;
 import com.coreeng.supportbot.config.LlmProvider;
 import com.coreeng.supportbot.config.SummaryAreaProps;
+import com.coreeng.supportbot.slack.SlackException;
 import com.coreeng.supportbot.summarydata.ThreadSanitiser;
 import com.coreeng.supportbot.summarydata.ThreadService;
 import com.coreeng.supportbot.ticket.TicketId;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.google.common.collect.ImmutableList;
+import com.slack.api.methods.response.conversations.ConversationsRepliesResponse;
 import dev.langchain4j.data.message.AiMessage;
 import dev.langchain4j.data.message.UserMessage;
 import dev.langchain4j.exception.RateLimitException;
@@ -29,6 +34,7 @@ import dev.langchain4j.model.chat.request.ChatRequest;
 import dev.langchain4j.model.chat.request.ChatRequestParameters;
 import dev.langchain4j.model.chat.request.ResponseFormatType;
 import dev.langchain4j.model.chat.response.ChatResponse;
+import java.io.IOException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -47,6 +53,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.util.unit.DataSize;
 
 class DocClassifierTest {
@@ -148,6 +155,26 @@ class DocClassifierTest {
         assertThat(failed.attempt().reasonCode()).isEqualTo(ContextAnswer.Failed.CONTEXT_TOO_LARGE);
         assertThat(failed.attempt().retryable()).isFalse();
         assertThat(source.requests()).isEmpty();
+    }
+
+    @Test
+    void recordsContextTooLargeWithoutAModelCallWhenTheTagsAroundThePagesTakeTheInputOverTheLimit() {
+        int budget = TARGET_INPUT_TOKENS - TokenEstimator.estimate(THREAD) - TokenEstimator.estimate(PROMPT);
+        ContextAnswer.Pages fillingTheBudget = pages(page("full.md", null, "x".repeat(budget * 7 / 2)));
+        assertThat(fillingTheBudget.estimatedTokens()).isEqualTo(budget);
+        source.answer(fillingTheBudget);
+
+        assertSavedFailure(classify(THREAD), ContextAnswer.Failed.CONTEXT_TOO_LARGE, false);
+        assertThat(source.requests()).hasSize(1);
+        assertThat(model.requests).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", " \n\n "})
+    void recordsAnEmptyThreadWithoutAskingTheSourceOrTheModel(String thread) {
+        assertSavedFailure(classify(thread), DocClassifier.EMPTY_THREAD, false);
+        assertThat(source.requests()).isEmpty();
+        assertThat(model.requests).isEmpty();
     }
 
     @Test
@@ -474,13 +501,83 @@ class DocClassifierTest {
         assertSavedFailure(classifier().classify(throwing, threadReturning(THREAD)), DocClassifier.SOURCE_ERROR, true);
     }
 
-    @Test
-    void recordsAThreadThatCannotBeFetchedAsAFailedAttempt() {
+    @ParameterizedTest
+    @ValueSource(strings = {"thread_not_found", "channel_not_found", "not_in_channel"})
+    void recordsAThreadSlackDoesNotGiveTheBotAsAFailedAttempt(String slackError) {
         when(threadService.getThreadAsRoleLabelledText(TICKET.channelId(), TICKET.threadTs()))
-                .thenThrow(new IllegalStateException("thread_not_found"));
+                .thenThrow(slackAnswered(slackError));
 
         assertSavedFailure(classifier().classify(session(), TICKET), DocClassifier.THREAD_UNAVAILABLE, true);
         assertThat(source.requests()).isEmpty();
+    }
+
+    static Stream<Arguments> fetchFailuresNotAboutTheThread() {
+        return Stream.of(
+                Arguments.of("a refused token", slackAnswered("invalid_auth")),
+                Arguments.of("a missing scope", slackAnswered("missing_scope")),
+                Arguments.of("rate limiting that outlasts the retry", slackAnswered("ratelimited")),
+                Arguments.of("a network error", new SlackException(new IOException("connection reset"))),
+                Arguments.of(
+                        "a network error that reads like a Slack answer",
+                        new SlackException(new IOException("thread_not_found"))),
+                Arguments.of("any other exception", new IllegalStateException("thread_not_found")));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("fetchFailuresNotAboutTheThread")
+    void returnsAThreadFetchThatFailedForAnotherReasonUnsaved(String description, RuntimeException failure) {
+        when(threadService.getThreadAsRoleLabelledText(TICKET.channelId(), TICKET.threadTs()))
+                .thenThrow(failure);
+
+        ClassificationOutcome outcome = classifier().classify(session(), TICKET);
+
+        assertThat(outcome)
+                .isEqualTo(new ClassificationOutcome.ThreadFetchFailed(
+                        TICKET.ticketId(),
+                        Fingerprint.of(List.of(
+                                PROMPT,
+                                Integer.toString(TARGET_INPUT_TOKENS),
+                                StubDocumentationSource.DEFAULT_FINGERPRINT))));
+        assertThat(repository.findByTicketId(TICKET.ticketId())).isEmpty();
+        assertThat(source.requests()).isEmpty();
+    }
+
+    @Test
+    void rethrowsWhatTheThreadFetchSourceOrModelThrewWhileInterrupted() {
+        IllegalStateException thrown = new IllegalStateException("stopped");
+        ThreadService interruptedFetch = mock(ThreadService.class);
+        when(interruptedFetch.getThreadAsRoleLabelledText(any(), any())).thenAnswer(call -> {
+            Thread.currentThread().interrupt();
+            throw thrown;
+        });
+        DocumentationSession interruptedSource = new DocumentationSession() {
+            @Override
+            public String version() {
+                return "v1";
+            }
+
+            @Override
+            public ContextAnswer findContext(String thread, int budget) {
+                Thread.currentThread().interrupt();
+                throw thrown;
+            }
+        };
+        model.failure = thrown;
+        model.interruptsOnChat = true;
+
+        try {
+            assertThatThrownBy(() -> classifier(model, interruptedFetch, PROMPT).classify(session(), TICKET))
+                    .isSameAs(thrown);
+            assertThat(Thread.interrupted()).isTrue();
+            assertThatThrownBy(() -> classifier().classify(interruptedSource, threadReturning(THREAD)))
+                    .isSameAs(thrown);
+            assertThat(Thread.interrupted()).isTrue();
+            assertThatThrownBy(() -> classify(THREAD)).isSameAs(thrown);
+            assertThat(Thread.interrupted()).isTrue();
+        } finally {
+            Thread.interrupted();
+        }
+        assertThat(repository.findByTicketId(TICKET.ticketId())).isEmpty();
     }
 
     @Test
@@ -724,12 +821,21 @@ class DocClassifierTest {
     }
 
     private DocClassifier classifier(ChatModel chatModel, int targetInputTokens) {
+        return classifier(chatModel, targetInputTokens, threadService, PROMPT);
+    }
+
+    private DocClassifier classifier(ChatModel chatModel, ThreadService threads, @Nullable String prompt) {
+        return classifier(chatModel, TARGET_INPUT_TOKENS, threads, prompt);
+    }
+
+    private DocClassifier classifier(
+            ChatModel chatModel, int targetInputTokens, ThreadService threads, @Nullable String prompt) {
         AnalysisService analysisService = mock(AnalysisService.class);
         when(analysisService.inUsePrompt(AnalysisPromptType.DOCUMENTATION_CLASSIFICATION))
-                .thenReturn(new AnalysisPrompt(1, PROMPT));
+                .thenReturn(prompt == null ? null : new AnalysisPrompt(1, prompt));
         return new DocClassifier(
                 chatModel,
-                threadService,
+                threads,
                 new ThreadSanitiser(summaryAreaProps()),
                 analysisService,
                 repository,
@@ -737,6 +843,14 @@ class DocClassifierTest {
                 props(targetInputTokens),
                 llmProps(),
                 Clock.fixed(NOW, ZoneOffset.UTC));
+    }
+
+    /** What the Slack client throws when Slack answers a call with {@code ok: false}. */
+    private static SlackException slackAnswered(String error) {
+        ConversationsRepliesResponse response = new ConversationsRepliesResponse();
+        response.setOk(false);
+        response.setError(error);
+        return new SlackException(response, ImmutableList.of());
     }
 
     private static Map<String, Object> answer(String classification) {
@@ -824,6 +938,7 @@ class DocClassifierTest {
         private final List<ChatRequest> requests = new ArrayList<>();
         private String answer = "";
         private @Nullable RuntimeException failure;
+        private boolean interruptsOnChat;
 
         FakeChatModel(Capability... capabilities) {
             this.capabilities = Set.of(capabilities);
@@ -840,6 +955,9 @@ class DocClassifierTest {
         @Override
         public ChatResponse doChat(ChatRequest request) {
             requests.add(request);
+            if (interruptsOnChat) {
+                Thread.currentThread().interrupt();
+            }
             if (failure != null) {
                 throw failure;
             }

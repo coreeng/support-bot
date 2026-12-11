@@ -10,6 +10,7 @@ import com.coreeng.supportbot.config.ConditionalOnLlmEnabled;
 import com.coreeng.supportbot.config.DocumentationAnalysisProps;
 import com.coreeng.supportbot.config.LlmProps;
 import com.coreeng.supportbot.docanalysis.ClassificationAnswer.Verdict;
+import com.coreeng.supportbot.slack.SlackException;
 import com.coreeng.supportbot.summarydata.ThreadSanitiser;
 import com.coreeng.supportbot.summarydata.ThreadService;
 import com.coreeng.supportbot.ticket.TicketId;
@@ -23,6 +24,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -34,7 +36,8 @@ import org.springframework.stereotype.Service;
 
 /**
  * Classifies one closed ticket against the documentation an open session supplies, checks the
- * answer and saves the result or the failed attempt. A failed model call is returned unsaved.
+ * answer and saves the result or the failed attempt. A failed model call is returned unsaved, and
+ * so is a thread fetch that failed for a reason that is not about the ticket.
  */
 @Service
 @ConditionalOnLlmEnabled
@@ -48,6 +51,7 @@ public class DocClassifier {
     static final String NO_SUPPORT_ANSWER = "no_support_answer";
     static final String UNDETERMINED = "undetermined";
     static final String THREAD_UNAVAILABLE = "thread_unavailable";
+    static final String EMPTY_THREAD = "empty_thread";
     static final String SOURCE_ERROR = "source_error";
 
     // The prompt asks for less than each of these; an answer over one is cut, not failed.
@@ -60,6 +64,9 @@ public class DocClassifier {
 
     private static final Pattern TAG = Pattern.compile("[a-z0-9]++(?:-[a-z0-9]++)*+");
     private static final String SUPPORT_LABEL = "[support] ";
+    // Slack's answers about one thread or channel. Any other failure of the fetch would meet the
+    // next ticket too.
+    private static final Set<String> THREAD_ERRORS = Set.of("thread_not_found", "channel_not_found", "not_in_channel");
 
     private final ChatModel chatModel;
     private final ThreadService threadService;
@@ -74,6 +81,9 @@ public class DocClassifier {
     /**
      * @throws AnalysisPromptLoadException when no classification prompt is in use, which no ticket
      *     can get past
+     * @throws RuntimeException what the thread fetch, the source or the model call threw while this
+     *     thread was interrupted, with the interrupt flag still set and nothing saved; or what the
+     *     repository threw when a save failed
      */
     public ClassificationOutcome classify(DocumentationSession session, TicketToClassify ticket) {
         String prompt = loadPrompt();
@@ -84,11 +94,16 @@ public class DocClassifier {
         try {
             thread = threadService.getThreadAsRoleLabelledText(ticket.channelId(), ticket.threadTs());
         } catch (RuntimeException e) {
-            if (Thread.currentThread().isInterrupted()) {
-                throw e;
+            rethrowIfInterrupted(e);
+            if (isAboutTheThread(e)) {
+                log.warn("Slack does not give the bot the thread of ticket {}", ticketId, e);
+                return failed(ticketId, promptId, THREAD_UNAVAILABLE, true);
             }
             log.warn("Could not fetch the thread of ticket {}", ticketId, e);
-            return failed(ticketId, promptId, THREAD_UNAVAILABLE, true);
+            return new ClassificationOutcome.ThreadFetchFailed(ticketId, promptId);
+        }
+        if (thread.isBlank()) {
+            return failed(ticketId, promptId, EMPTY_THREAD, false);
         }
 
         int budget = props.targetInputTokens() - TokenEstimator.estimate(thread) - TokenEstimator.estimate(prompt);
@@ -100,6 +115,7 @@ public class DocClassifier {
         try {
             context = session.findContext(thread, budget);
         } catch (RuntimeException e) {
+            rethrowIfInterrupted(e);
             log.error("The documentation source failed on ticket {}", ticketId, e);
             return failed(ticketId, promptId, SOURCE_ERROR, true);
         }
@@ -158,11 +174,16 @@ public class DocClassifier {
                 .part(InputTag.QUESTION, sourceQuestion == null ? "" : sourceQuestion.text())
                 .part(InputTag.THREAD, thread)
                 .instructions(prompt);
+        // The budget counted the thread, the prompt and the page text, not the tags and lists around them.
+        if (TokenEstimator.estimate(input) > props.targetInputTokens()) {
+            return failed(ticketId, promptId, ContextAnswer.Failed.CONTEXT_TOO_LARGE, false);
+        }
 
         ChatResponse response;
         try {
             response = chatModel.chat(request(input));
         } catch (RuntimeException e) {
+            rethrowIfInterrupted(e);
             log.warn("The classification call failed on ticket {}", ticketId, e);
             return new ClassificationOutcome.ProviderFailed(ticketId, promptId);
         }
@@ -193,6 +214,21 @@ public class DocClassifier {
                 docPaths,
                 cites(verdict) ? quote : null,
                 answer.rationale()));
+    }
+
+    private static void rethrowIfInterrupted(RuntimeException e) {
+        if (Thread.currentThread().isInterrupted()) {
+            throw e;
+        }
+    }
+
+    private static boolean isAboutTheThread(RuntimeException e) {
+        // With a cause, Slack gave no answer and getError() is the cause's message.
+        if (!(e instanceof SlackException slack) || slack.getCause() != null) {
+            return false;
+        }
+        String error = slack.getError();
+        return error != null && THREAD_ERRORS.contains(error);
     }
 
     /**

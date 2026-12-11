@@ -16,4 +16,12 @@ public sealed interface ClassificationOutcome {
      * to try again, and what to record if not, is the caller's decision.
      */
     record ProviderFailed(TicketId ticketId, String promptId) implements ClassificationOutcome {}
+
+    /**
+     * The thread could not be fetched, for a reason that is not about this ticket: Slack refused the
+     * bot's token or a scope, went on rate limiting, failed or could not be reached. Nothing was
+     * saved and no attempt was counted: the next ticket would fail the same way, so whether to carry
+     * on is the caller's decision.
+     */
+    record ThreadFetchFailed(TicketId ticketId, String promptId) implements ClassificationOutcome {}
 }
