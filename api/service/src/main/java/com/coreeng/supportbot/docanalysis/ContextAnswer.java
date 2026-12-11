@@ -18,12 +18,16 @@ public sealed interface ContextAnswer {
      * @param areasSupplied the product areas whose pages are among {@code pages}, most likely first;
      *     pages that belong to no area are not counted. Empty for a source without areas
      * @param areasNotSupplied product areas that exist and whose pages are not among {@code pages}
+     * @param areasChosen the areas the context mode chose for the thread, most likely first, each
+     *     among {@code areasSupplied}; the ticket is counted under them. Empty when the mode did not
+     *     choose among areas. Not sent to the model
      * @param question null when the source did not distil one; the classification call then does
      */
     record Pages(
             List<DocumentationPage> pages,
             List<String> areasSupplied,
             List<String> areasNotSupplied,
+            List<String> areasChosen,
             @Nullable DistilledQuestion question)
             implements ContextAnswer {
 
@@ -31,6 +35,7 @@ public sealed interface ContextAnswer {
             pages = List.copyOf(pages);
             areasSupplied = List.copyOf(areasSupplied);
             areasNotSupplied = List.copyOf(areasNotSupplied);
+            areasChosen = List.copyOf(areasChosen);
             if (pages.isEmpty()) {
                 throw new IllegalArgumentException("pages must not be empty; answer NothingCovers instead");
             }
@@ -56,6 +61,18 @@ public sealed interface ContextAnswer {
                 }
                 if (supplied.contains(area)) {
                     throw new IllegalArgumentException("area is both supplied and not supplied: " + area);
+                }
+            }
+            Set<String> chosen = new HashSet<>();
+            for (String area : areasChosen) {
+                if (area.isBlank()) {
+                    throw new IllegalArgumentException("areasChosen must not hold a blank name");
+                }
+                if (!chosen.add(area)) {
+                    throw new IllegalArgumentException("areasChosen must not repeat an area: " + areasChosen);
+                }
+                if (!supplied.contains(area)) {
+                    throw new IllegalArgumentException("area is chosen and not supplied: " + area);
                 }
             }
         }

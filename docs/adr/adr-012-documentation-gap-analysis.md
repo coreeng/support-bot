@@ -73,7 +73,11 @@ pages of any source that holds pages, so it is not tied to GitHub.
   classifies the ticket.
 - **Narrowing by area, for documentation too large to send whole.** A first model call reads the
   thread and an index of the documentation's pages, and chooses the areas of the documentation the
-  question belongs to. The classifying call is then given the pages of those areas only.
+  question belongs to. The classifying call is then given the pages of those areas only. When the
+  first call finds that the thread is not a documentation question, the ticket is recorded as
+  `not_applicable` without a classifying call. When it finds that no area covers the question, the
+  classifying call is given the pages that belong to no area; documentation with no such pages has
+  nothing left to read, and the ticket is recorded as `missing` without a classifying call.
 - **Whole pages, not fragments.** However the pages are chosen, the classifying call sees each one
   in full. It is also told which areas it was not given. When the question belongs to one of
   those, it answers that it cannot tell, and not `missing`.
@@ -90,9 +94,9 @@ pages of any source that holds pages, so it is not tied to GitHub.
 
 - ✅ No new infrastructure: no stored index, no vector database, no queue, no agent loop.
 - ✅ Cost per ticket is predictable: one call, or two when narrowing by area, each bounded in size.
-- ✅ When the documentation is sent whole or narrowed by area, `missing` means the model read every
-  page of the documentation, or of the area, and none answers the question. It does not mean that
-  a search found nothing.
+- ✅ When a classifying call is made, `missing` means the model read every page of the
+  documentation, or of the chosen areas, and none answers the question. It does not mean that a
+  search found nothing.
 - ✅ Sent whole, the documentation cannot be narrowed to the wrong part.
 - ✅ The way documentation is found can be replaced without changing how tickets are classified.
 
@@ -103,6 +107,12 @@ pages of any source that holds pages, so it is not tied to GitHub.
 - ⚠️ **Narrowing can leave out the page that answers the question.** The first call may choose the
   wrong area. A `missing` verdict can then be wrong. How often this happens has to be measured on
   real tickets.
+- ⚠️ **Narrowing by area can answer `missing` without reading an area's pages.** When the first
+  call finds no area that covers the question, that is decided from the index alone: each page's
+  path, title and description, not its text. Only the pages that belong to no area are then read,
+  and the ticket is recorded as `missing` when they do not answer it, or without any page being
+  read when there are none. A page that answers the question under a poor title can be missed this
+  way.
 - ⚠️ **Narrowing by area depends on how the documentation is organised.** A repository that is not
   arranged in areas, or that has one very large area, does not fit.
 - ⚠️ **Two ways to supply documentation** have to be maintained, documented and chosen between.

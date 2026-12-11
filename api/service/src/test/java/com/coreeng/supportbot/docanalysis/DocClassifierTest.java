@@ -82,10 +82,14 @@ class DocClassifierTest {
             "# Deploy keys\n\nTo rotate a key, run **the rotate\ncommand** from the `console`.\n");
     private static final DocumentationPage BUILDS =
             page("guides/builds.md", "builds", "# Builds\n\nBuilds run on every push.\n");
-    private static final ContextAnswer.Pages AREA_PAGES =
-            new ContextAnswer.Pages(List.of(KEYS, BUILDS), List.of("access", "builds"), List.of("networking"), null);
+    private static final ContextAnswer.Pages AREA_PAGES = new ContextAnswer.Pages(
+            List.of(KEYS, BUILDS),
+            List.of("access", "builds"),
+            List.of("networking"),
+            List.of("access", "builds"),
+            null);
     private static final ContextAnswer.Pages WHOLE_PAGES =
-            new ContextAnswer.Pages(List.of(KEYS, BUILDS), List.of("access", "builds"), List.of(), null);
+            new ContextAnswer.Pages(List.of(KEYS, BUILDS), List.of("access", "builds"), List.of(), List.of(), null);
     private static final String QUOTE = "To rotate a key, run the rotate command from the console.";
 
     private final FakeChatModel model = new FakeChatModel();
@@ -255,14 +259,27 @@ class DocClassifierTest {
     }
 
     @Test
-    void countsATicketCitingAPageWithNoAreaUnderTheAreasSuppliedInTheSourcesOrder() {
+    void countsATicketCitingAPageWithNoAreaUnderTheAreasChosenInTheirOrder() {
         DocumentationPage root = page("index.md", null, QUOTE);
         source.answer(new ContextAnswer.Pages(
-                List.of(root, BUILDS, KEYS), List.of("builds", "access"), List.of("net"), null));
+                List.of(root, BUILDS, KEYS),
+                List.of("builds", "access"),
+                List.of("net"),
+                List.of("builds", "access"),
+                null));
         Map<String, Object> answer = answer("correct");
         answer.put("doc_paths", List.of(root.id()));
         answer.put("evidence_quote", QUOTE);
         model.answer(json(answer));
+
+        assertThat(classified(classify(THREAD)).productAreas()).containsExactly("builds", "access");
+    }
+
+    @Test
+    void countsUnderTheAreasTheModeChoseEvenWhenItLeftNoAreaOut() {
+        source.answer(new ContextAnswer.Pages(
+                List.of(KEYS, BUILDS), List.of("builds", "access"), List.of(), List.of("builds", "access"), null));
+        model.answer(json(answer("missing")));
 
         assertThat(classified(classify(THREAD)).productAreas()).containsExactly("builds", "access");
     }
@@ -302,7 +319,7 @@ class DocClassifierTest {
     }
 
     @Test
-    void countsANotApplicableTicketUnderTheAreasTheSourceChose() {
+    void countsANotApplicableTicketUnderTheAreasTheModeChose() {
         Map<String, Object> answer = answer("not_applicable");
         answer.put("doc_paths", List.of(BUILDS.id()));
         model.answer(json(answer));
@@ -593,6 +610,25 @@ class DocClassifierTest {
         assertSavedFailure(classifier().classify(throwing, threadReturning(THREAD)), DocClassifier.SOURCE_ERROR, true);
     }
 
+    @Test
+    void passesOnAPromptTheSourceCouldNotLoadAndSavesNothing() {
+        DocumentationSession withoutPrompt = new DocumentationSession() {
+            @Override
+            public String version() {
+                return "v1";
+            }
+
+            @Override
+            public ContextAnswer findContext(String thread, int budget) {
+                throw new AnalysisPromptLoadException("No documentation routing prompt version is marked as in use");
+            }
+        };
+
+        assertThatThrownBy(() -> classifier().classify(withoutPrompt, threadReturning(THREAD)))
+                .isInstanceOf(AnalysisPromptLoadException.class);
+        assertThat(repository.findByTicketId(TICKET.ticketId())).isEmpty();
+    }
+
     static Stream<Arguments> fetchFailuresAboutTheThread() {
         return Stream.of(
                 Arguments.of("a thread Slack does not find", slackAnswered("thread_not_found")),
@@ -764,6 +800,7 @@ class DocClassifierTest {
                 List.of(BUILDS, KEYS),
                 List.of("builds", "access"),
                 List.of("networking"),
+                List.of("builds", "access"),
                 question("How do I rotate a deploy key?", "deploy-key")));
         model.answer(json(answer("missing")));
 
@@ -817,7 +854,11 @@ class DocClassifierTest {
     @Test
     void takesTheQuestionAndTagsFromTheSourceWhenItGaveThem() {
         source.answer(new ContextAnswer.Pages(
-                List.of(KEYS), List.of("access"), List.of(), question("Can keys be rotated?", "key-rotation")));
+                List.of(KEYS),
+                List.of("access"),
+                List.of(),
+                List.of(),
+                question("Can keys be rotated?", "key-rotation")));
         Map<String, Object> answer = answer("missing");
         answer.put("question", "Something else entirely?");
         answer.put("tags", List.of("other-tag"));
