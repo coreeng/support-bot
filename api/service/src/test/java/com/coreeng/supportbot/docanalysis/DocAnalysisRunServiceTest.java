@@ -137,6 +137,33 @@ class DocAnalysisRunServiceTest {
     }
 
     @Test
+    void startsEachTicketsTotalsAfreshAndCountsOneWhoseThreadSlackDidNotReturn() {
+        due = tickets(1, 2);
+        doAnswer(invocation -> {
+                    TicketToClassify ticket = invocation.getArgument(1);
+                    if (!ticket.ticketId().equals(id(1))) {
+                        return threadFetchFailed(2);
+                    }
+                    usage.recordClassificationCall("stub", 2, 900, DocAnalysisUsageTest.response(1_000, 50));
+                    return result(id(1));
+                })
+                .when(classifier)
+                .classify(any(), any());
+
+        service().start(FROM, TO);
+
+        assertThat(counted(DocAnalysisUsage.TICKETS, "mode", "stub", "outcome", "thread_fetch_failed"))
+                .isEqualTo(1);
+        assertThat(usageLogged.list)
+                .extracting(ILoggingEvent::getFormattedMessage)
+                .containsExactly(
+                        "Documentation analysis of ticket 1 ended: mode=stub outcome=missing"
+                                + " pages_sent=2 estimated_tokens=900 model_calls=1 input_tokens=1000 output_tokens=50",
+                        "Documentation analysis of ticket 2 ended: mode=stub outcome=thread_fetch_failed"
+                                + " pages_sent=0 estimated_tokens=0 model_calls=0 input_tokens=0 output_tokens=0");
+    }
+
+    @Test
     void countsATicketTheProviderFailedOnEveryTryOnceAsAProviderError() {
         due = tickets(1, 2);
         alwaysProviderFailed(1);

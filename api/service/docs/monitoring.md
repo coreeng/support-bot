@@ -158,12 +158,13 @@ The bot caches the results of some API calls to reduce a load on Slack.
 ### 6. Documentation Analysis Metrics
 
 These metrics count what [documentation analysis](../../../docs/runbooks/documentation-analysis.md) spends on
-the LLM provider. They exist only when the feature is enabled.
+the LLM provider. They exist only when the feature is enabled and an LLM provider is set, and
+every series of the selected context mode is exported at zero from startup.
 
 | Metric                                      | Type    | Description                                                        |
 |---------------------------------------------|---------|--------------------------------------------------------------------|
 | `supportbot_doc_analysis_tickets_total`     | Counter | Tickets whose analysis ended, with a result or a failed attempt    |
-| `supportbot_doc_analysis_model_calls_total` | Counter | Model calls made, each retried call and each failed call included  |
+| `supportbot_doc_analysis_model_calls_total` | Counter | Model calls the bot made, each of its retries and each failed call included |
 | `supportbot_doc_analysis_tokens_total`      | Counter | Tokens the provider reported for those calls                       |
 
 **Labels:**
@@ -181,6 +182,12 @@ reason that is not about the ticket, so nothing was saved for it.
 
 > **Note**: The bot reports tokens, not money. A call that fails, or a provider that returns no token
 > usage, counts as a call with no tokens, so with such a provider these metrics report calls only.
+> One count is one call from the bot: the LLM client may try a failed request again inside it, and
+> then only the last request's tokens are counted. A model's thinking tokens, where the provider
+> reports them apart from the output, are not counted.
+
+> **Note**: A ticket whose analysis is cut short, by a shutdown or by an error that stops the run, is
+> not counted as a ticket and logs no line, though the calls it made are counted.
 
 Each ticket's analysis also logs one line at `INFO` with its totals, the provider's tokens summed over all
 of the ticket's calls:
@@ -190,4 +197,5 @@ Documentation analysis of ticket 42 ended: mode=routed outcome=correct pages_sen
 ```
 
 `pages_sent` and `estimated_tokens` describe the last classification call (`0` when none was made);
-`estimated_tokens` is the bot's own estimate of that call's input, for comparison with `input_tokens`.
+`estimated_tokens` is the bot's own estimate of that call's input, for comparison with `input_tokens`
+when `model_calls=1`. With `routed`, `input_tokens` also holds the routing call's input.

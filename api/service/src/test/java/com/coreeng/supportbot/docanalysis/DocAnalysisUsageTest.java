@@ -1,19 +1,25 @@
 package com.coreeng.supportbot.docanalysis;
 
+import static java.util.stream.Collectors.joining;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import com.coreeng.supportbot.config.DocumentationAnalysisProps;
 import com.coreeng.supportbot.ticket.TicketId;
 import dev.langchain4j.data.message.AiMessage;
 import dev.langchain4j.model.chat.response.ChatResponse;
 import dev.langchain4j.model.output.TokenUsage;
 import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.Meter;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -21,6 +27,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.LoggerFactory;
+import org.springframework.util.unit.DataSize;
 
 class DocAnalysisUsageTest {
 
@@ -40,6 +47,41 @@ class DocAnalysisUsageTest {
     @AfterEach
     void releaseLogs() {
         usageLogger.detachAppender(logged);
+    }
+
+    @Test
+    void exportsEverySeriesOfTheWholeModeAtZeroFromStartup() {
+        new DocAnalysisUsage(registry, props("whole"));
+
+        assertThat(series(DocAnalysisUsage.TICKETS))
+                .containsExactlyInAnyOrder(
+                        "whole correct",
+                        "whole missing",
+                        "whole incorrect",
+                        "whole not_applicable",
+                        "whole failed",
+                        "whole provider_error",
+                        "whole thread_fetch_failed");
+        assertThat(series(DocAnalysisUsage.MODEL_CALLS)).containsExactly("whole classification");
+        assertThat(series(DocAnalysisUsage.TOKENS))
+                .containsExactlyInAnyOrder("whole classification input", "whole classification output");
+        assertThat(registry.getMeters())
+                .allSatisfy(meter -> assertThat(((Counter) meter).count()).isZero());
+    }
+
+    @Test
+    void exportsTheRoutingCallsSeriesTooForTheRoutedMode() {
+        new DocAnalysisUsage(registry, props("ROUTED"));
+
+        assertThat(series(DocAnalysisUsage.TICKETS)).hasSize(7).allMatch(labels -> labels.startsWith("routed "));
+        assertThat(series(DocAnalysisUsage.MODEL_CALLS))
+                .containsExactlyInAnyOrder("routed routing", "routed classification");
+        assertThat(series(DocAnalysisUsage.TOKENS))
+                .containsExactlyInAnyOrder(
+                        "routed routing input",
+                        "routed routing output",
+                        "routed classification input",
+                        "routed classification output");
     }
 
     @ParameterizedTest
@@ -135,6 +177,43 @@ class DocAnalysisUsageTest {
 
     private List<String> messages() {
         return logged.list.stream().map(ILoggingEvent::getFormattedMessage).toList();
+    }
+
+    /** The label values of each series of a metric, in the order mode, then call or outcome, then direction. */
+    private List<String> series(String metric) {
+        return registry.find(metric).counters().stream()
+                .map(Counter::getId)
+                .map(DocAnalysisUsageTest::labels)
+                .toList();
+    }
+
+    private static String labels(Meter.Id id) {
+        return Stream.of("mode", "outcome", "call", "direction")
+                .map(id::getTag)
+                .filter(Objects::nonNull)
+                .collect(joining(" "));
+    }
+
+    private static DocumentationAnalysisProps props(String contextMode) {
+        return new DocumentationAnalysisProps(
+                true,
+                150_000,
+                500,
+                Duration.ofHours(24),
+                3,
+                Duration.ofMinutes(15),
+                contextMode,
+                new DocumentationAnalysisProps.Source(
+                        "github",
+                        new DocumentationAnalysisProps.GitHub(
+                                "owner/docs",
+                                "main",
+                                "docs",
+                                List.of(".md"),
+                                "/tmp/documentation-analysis",
+                                Duration.ofHours(24),
+                                DataSize.ofMegabytes(50),
+                                5000)));
     }
 
     private double calls(String mode, String call) {
