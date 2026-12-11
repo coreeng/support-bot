@@ -162,7 +162,7 @@ class DocClassifierTest {
     }
 
     @Test
-    void savesACorrectResultCitingASuppliedPageAndAPassageItContains() {
+    void savesACorrectResultCitingASuppliedPageWithTheQuoteNormalised() {
         Map<String, Object> answer = answer("correct");
         answer.put("doc_paths", List.of(KEYS.id()));
         answer.put("evidence_quote", "To rotate a key, run **the rotate\ncommand** from the `console`.");
@@ -172,8 +172,7 @@ class DocClassifierTest {
 
         assertThat(result.classification()).isEqualTo(DocClassification.CORRECT);
         assertThat(result.docPaths()).containsExactly(KEYS.id());
-        assertThat(result.evidenceQuote())
-                .isEqualTo("To rotate a key, run **the rotate\ncommand** from the `console`.");
+        assertThat(result.evidenceQuote()).isEqualTo(QUOTE);
         assertThat(result.productAreas()).containsExactly("access", "builds");
         assertThat(result.source()).isEqualTo("github");
         assertThat(result.docsVersion()).isEqualTo(StubDocumentationSource.DEFAULT_VERSION);
@@ -236,6 +235,118 @@ class DocClassifierTest {
     }
 
     @Test
+    void savesNotApplicableWithABlankQuestionAndAPathThatIsNoPage() {
+        Map<String, Object> answer = answer("not_applicable");
+        answer.put("question", " ");
+        answer.put("doc_paths", List.of("guides/invented.md"));
+        model.answer(json(answer));
+
+        DocAnalysis.Result result = classified(classify(THREAD));
+
+        assertThat(result.classification()).isEqualTo(DocClassification.NOT_APPLICABLE);
+        assertThat(result.question()).isEmpty();
+        assertThat(result.docPaths()).isEmpty();
+    }
+
+    @Test
+    void keepsTheFirstThreeDistinctClosestPagesAndChecksOnlyThose() {
+        source.answer(pages(
+                page("a.md", null, "A\n"),
+                page("b.md", null, "B\n"),
+                page("c.md", null, "C\n"),
+                page("d.md", null, "D\n")));
+        Map<String, Object> answer = answer("missing");
+        answer.put("doc_paths", List.of("a.md", "a.md", "b.md", "c.md", "d.md", "invented.md"));
+        model.answer(json(answer));
+
+        assertThat(classified(classify(THREAD)).docPaths()).containsExactly("a.md", "b.md", "c.md");
+    }
+
+    @Test
+    void cutsAnOverLongQuestionSummaryRationaleAndTagWithoutFailingTheTicket() {
+        Map<String, Object> answer = answer("incorrect");
+        answer.put("doc_paths", List.of(KEYS.id()));
+        answer.put("evidence_quote", QUOTE);
+        answer.put("question", "q".repeat(DocClassifier.MAX_QUESTION_LENGTH + 1));
+        answer.put("answer_summary", "word ".repeat(DocClassifier.MAX_ANSWER_SUMMARY_LENGTH));
+        answer.put("rationale", "r".repeat(DocClassifier.MAX_RATIONALE_LENGTH));
+        answer.put("tags", List.of("a".repeat(DocClassifier.MAX_TAG_LENGTH - 1) + "-b", "deploy-key"));
+        model.answer(json(answer));
+
+        DocAnalysis.Result result = classified(classify(THREAD));
+
+        assertThat(result.question())
+                .hasSize(DocClassifier.MAX_QUESTION_LENGTH)
+                .isEqualTo("q".repeat(DocClassifier.MAX_QUESTION_LENGTH - 1) + "\u2026");
+        assertThat(result.answerSummary())
+                .hasSizeLessThanOrEqualTo(DocClassifier.MAX_ANSWER_SUMMARY_LENGTH)
+                .endsWith("word\u2026");
+        assertThat(result.rationale()).isEqualTo("r".repeat(DocClassifier.MAX_RATIONALE_LENGTH));
+        assertThat(result.tags()).containsExactly("a".repeat(DocClassifier.MAX_TAG_LENGTH - 1), "deploy-key");
+    }
+
+    @Test
+    void removesControlCharactersFromEveryStoredTextBeforeCheckingIt() {
+        Map<String, Object> answer = answer("incorrect");
+        answer.put("doc_paths", List.of(KEYS.id() + "\u0000"));
+        answer.put("evidence_quote", "To rotate a key,\u0000 run the rotate\ncommand\u001b from the console.");
+        answer.put("question", "How do I\u0000 rotate\ta deploy key?");
+        answer.put("tags", List.of("deploy\u0000-key"));
+        answer.put("answer_summary", "Support said to open\u0000 a ticket.");
+        answer.put("rationale", "The page\u0000 says\nthe tenant rotates the key.");
+        model.answer(json(answer));
+
+        DocAnalysis.Result result = classified(classify(THREAD));
+
+        assertThat(result.docPaths()).containsExactly(KEYS.id());
+        assertThat(result.evidenceQuote()).isEqualTo(QUOTE);
+        assertThat(result.question()).isEqualTo("How do I rotate a deploy key?");
+        assertThat(result.tags()).containsExactly("deploy-key");
+        assertThat(result.answerSummary()).isEqualTo("Support said to open a ticket.");
+        assertThat(result.rationale()).isEqualTo("The page says the tenant rotates the key.");
+    }
+
+    @Test
+    void recordsInvalidResponseForARationaleOfControlCharactersOnly() {
+        Map<String, Object> answer = answer("missing");
+        answer.put("rationale", "\u0000\u0007");
+        model.answer(json(answer));
+
+        assertSavedFailure(classify(THREAD), ContextAnswer.Failed.INVALID_RESPONSE, true);
+    }
+
+    @Test
+    void removesControlCharactersFromTheQuestionAndReasonASourceGives() {
+        source.answer(new ContextAnswer.NotADocumentationQuestion(
+                "The tenant asks\u0000 for access.", question("Can I get\u0000 access?", "cluster\u0000-access")));
+
+        DocAnalysis.Result result = classified(classify(THREAD));
+
+        assertThat(result.rationale()).isEqualTo("The tenant asks for access.");
+        assertThat(result.question()).isEqualTo("Can I get access?");
+        assertThat(result.tags()).containsExactly("cluster-access");
+    }
+
+    @ParameterizedTest(name = "page [{0}] quoted as [{1}]")
+    @MethodSource("spacesThatDiffer")
+    void acceptsAQuoteThatDiffersFromThePageOnlyInTheKindOfSpace(String inPage, String quoted) {
+        source.answer(pages(page("index.md", null, "# Keys\n\n" + inPage + "\n")));
+        Map<String, Object> answer = answer("correct");
+        answer.put("doc_paths", List.of("index.md"));
+        answer.put("evidence_quote", quoted);
+        model.answer(json(answer));
+
+        assertThat(classified(classify(THREAD)).evidenceQuote()).isEqualTo("Run the rotate command.");
+    }
+
+    static Stream<Arguments> spacesThatDiffer() {
+        return Stream.of(
+                Arguments.of("Run the\u00a0rotate command.", "Run the rotate command."),
+                Arguments.of("Run the rotate command.", "Run the\u00a0rotate\u2009command."),
+                Arguments.of("Run the\u2028rotate\u0085command.", "Run the\u202frotate command."));
+    }
+
+    @Test
     void rejectsAQuoteThatIsNotInTheCitedPage() {
         Map<String, Object> answer = answer("correct");
         answer.put("doc_paths", List.of(KEYS.id()));
@@ -294,7 +405,7 @@ class DocClassifierTest {
         noQuote.put("doc_paths", List.of(KEYS.id()));
         Map<String, Object> longQuote = answer("correct");
         longQuote.put("doc_paths", List.of(KEYS.id()));
-        longQuote.put("evidence_quote", "a".repeat(DocClassifier.MAX_QUOTE_LENGTH + 1));
+        longQuote.put("evidence_quote", "a".repeat(EvidenceQuote.MAX_LENGTH + 1));
         Map<String, Object> noSummary = answer("incorrect");
         noSummary.put("doc_paths", List.of(KEYS.id()));
         noSummary.put("evidence_quote", QUOTE);
@@ -576,6 +687,22 @@ class DocClassifierTest {
         }
 
         assertThat(seen).contains(DocClassification.CORRECT, DocClassification.MISSING);
+    }
+
+    @Test
+    void theStubModelQuotesALineThatHoldsMoreThanEmphasisMarkers() {
+        source.answer(pages(page("index.md", null, "***\n\n`__`\n\n**Rotate** keys from the\u00a0console.\n")));
+        Set<String> quotes = new HashSet<>();
+        for (int i = 0; i < 12; i++) {
+            String thread = "[tenant] Question number " + i;
+            DocAnalysis.Result result = classified(
+                    classifier(new StubChatModel(), TARGET_INPUT_TOKENS).classify(session(), threadReturning(thread)));
+            if (result.classification() == DocClassification.CORRECT) {
+                quotes.add(result.evidenceQuote());
+            }
+        }
+
+        assertThat(quotes).containsExactly("Rotate keys from the console.");
     }
 
     private ClassificationOutcome classify(String thread) {

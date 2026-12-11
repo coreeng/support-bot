@@ -50,12 +50,15 @@ public class DocClassifier {
     static final String THREAD_UNAVAILABLE = "thread_unavailable";
     static final String SOURCE_ERROR = "source_error";
 
-    static final int MAX_QUOTE_LENGTH = 200;
+    // The prompt asks for less than each of these; an answer over one is cut, not failed.
+    static final int MAX_QUESTION_LENGTH = 500;
+    static final int MAX_ANSWER_SUMMARY_LENGTH = 1000;
+    static final int MAX_RATIONALE_LENGTH = 1000;
     static final int MAX_TAGS = 5;
+    static final int MAX_TAG_LENGTH = 50;
+    static final int MAX_CLOSEST_PAGES = 3;
 
     private static final Pattern TAG = Pattern.compile("[a-z0-9]++(?:-[a-z0-9]++)*+");
-    private static final Pattern EMPHASIS = Pattern.compile("[*_`]");
-    private static final Pattern WHITESPACE = Pattern.compile("\\s+");
     private static final String SUPPORT_LABEL = "[support] ";
 
     private final ChatModel chatModel;
@@ -108,7 +111,8 @@ public class DocClassifier {
                         promptId,
                         session,
                         DocClassification.NOT_APPLICABLE,
-                        answer.question(),
+                        answer.question().text(),
+                        answer.question().tags(),
                         "",
                         List.of(),
                         List.of(),
@@ -120,7 +124,8 @@ public class DocClassifier {
                         promptId,
                         session,
                         DocClassification.MISSING,
-                        answer.question(),
+                        answer.question().text(),
+                        answer.question().tags(),
                         "",
                         List.of(),
                         List.of(),
@@ -168,24 +173,43 @@ public class DocClassifier {
             return failed(ticketId, promptId, ContextAnswer.Failed.INVALID_RESPONSE, true);
         }
         ClassificationAnswer answer = parsed.get();
-        String rejection = rejection(answer, pages, thread);
+        Verdict verdict = answer.verdict();
+        List<String> docPaths = pathsKept(verdict, answer.docPaths());
+        String quote = EvidenceQuote.normalise(answer.evidenceQuote());
+        String rejection = rejection(answer, docPaths, quote, pages, thread);
         if (rejection != null) {
             return failed(ticketId, promptId, rejection, true);
         }
 
-        DocClassification classification = classification(answer.verdict());
-        boolean cites = classification == DocClassification.CORRECT || classification == DocClassification.INCORRECT;
         return saved(result(
                 ticketId,
                 promptId,
                 session,
-                classification,
-                sourceQuestion != null ? sourceQuestion : new DistilledQuestion(answer.question(), answer.tags()),
+                classification(verdict),
+                sourceQuestion != null ? sourceQuestion.text() : answer.question(),
+                sourceQuestion != null ? sourceQuestion.tags() : answer.tags(),
                 answer.answerSummary(),
                 pages.areasSupplied(),
-                classification == DocClassification.NOT_APPLICABLE ? List.of() : answer.docPaths(),
-                cites ? answer.evidenceQuote() : null,
+                docPaths,
+                cites(verdict) ? quote : null,
                 answer.rationale()));
+    }
+
+    /**
+     * The paths that are stored, which are the only ones checked: none for {@code not_applicable},
+     * and for {@code missing} the first few distinct ones.
+     */
+    private static List<String> pathsKept(Verdict verdict, List<String> docPaths) {
+        return switch (verdict) {
+            case NOT_APPLICABLE, UNDETERMINED -> List.of();
+            case MISSING ->
+                docPaths.stream().distinct().limit(MAX_CLOSEST_PAGES).toList();
+            case CORRECT, INCORRECT -> docPaths;
+        };
+    }
+
+    private static boolean cites(Verdict verdict) {
+        return verdict == Verdict.CORRECT || verdict == Verdict.INCORRECT;
     }
 
     private ChatRequest request(String input) {
@@ -196,31 +220,42 @@ public class DocClassifier {
         return request.build();
     }
 
-    /** The reason code the answer is rejected with, or null when it passes every check. */
-    private static @Nullable String rejection(ClassificationAnswer answer, ContextAnswer.Pages pages, String thread) {
+    /**
+     * The reason code the answer is rejected with, or null when it passes every check.
+     *
+     * @param docPaths the paths kept from the answer
+     * @param quote the answer's quote, normalised
+     */
+    private static @Nullable String rejection(
+            ClassificationAnswer answer,
+            List<String> docPaths,
+            String quote,
+            ContextAnswer.Pages pages,
+            String thread) {
         Verdict verdict = answer.verdict();
         if (verdict == Verdict.UNDETERMINED) {
             return UNDETERMINED;
         }
-        if (pages.question() == null && answer.question().isBlank()) {
+        // A thread that asks nothing is not_applicable, and may have no question to give.
+        if (verdict != Verdict.NOT_APPLICABLE
+                && pages.question() == null
+                && answer.question().isBlank()) {
             return ContextAnswer.Failed.INVALID_RESPONSE;
         }
         Map<String, DocumentationPage> supplied =
                 pages.pages().stream().collect(Collectors.toMap(DocumentationPage::id, Function.identity()));
-        if (!supplied.keySet().containsAll(answer.docPaths())) {
+        if (!supplied.keySet().containsAll(docPaths)) {
             return UNKNOWN_PAGE;
         }
-        if (verdict == Verdict.CORRECT || verdict == Verdict.INCORRECT) {
-            if (answer.docPaths().size() != 1) {
+        if (cites(verdict)) {
+            if (docPaths.size() != 1) {
                 return ContextAnswer.Failed.INVALID_RESPONSE;
             }
-            String quote = comparable(answer.evidenceQuote());
-            if (quote.isEmpty() || quote.length() > MAX_QUOTE_LENGTH) {
+            if (quote.isEmpty() || quote.length() > EvidenceQuote.MAX_LENGTH) {
                 return ContextAnswer.Failed.INVALID_RESPONSE;
             }
-            DocumentationPage cited =
-                    Objects.requireNonNull(supplied.get(answer.docPaths().getFirst()));
-            if (!comparable(ModelInput.removeTags(cited.text())).contains(quote)) {
+            DocumentationPage cited = Objects.requireNonNull(supplied.get(docPaths.getFirst()));
+            if (!EvidenceQuote.normalise(ModelInput.removeTags(cited.text())).contains(quote)) {
                 return QUOTE_NOT_FOUND;
             }
         }
@@ -233,12 +268,6 @@ public class DocClassifier {
             }
         }
         return null;
-    }
-
-    /** Line breaks and emphasis markers may differ between a quote and its page; the words may not. */
-    private static String comparable(String text) {
-        String unmarked = EMPHASIS.matcher(text).replaceAll("");
-        return WHITESPACE.matcher(unmarked).replaceAll(" ").strip();
     }
 
     /** Each message is one line starting with its label, so a label can only open a message. */
@@ -261,38 +290,60 @@ public class DocClassifier {
             String promptId,
             DocumentationSession session,
             DocClassification classification,
-            DistilledQuestion question,
+            String question,
+            List<String> tags,
             String answerSummary,
             List<String> productAreas,
             List<String> docPaths,
             @Nullable String evidenceQuote,
             String rationale) {
-        String summary = sanitiser.sanitise(answerSummary);
+        String summary = stored(answerSummary, MAX_ANSWER_SUMMARY_LENGTH);
         return new DocAnalysis.Result(
                 ticketId,
                 promptId,
                 classification,
                 props.source().selectedType().configValue(),
                 session.version(),
-                sanitiser.sanitise(question.text()),
+                stored(question, MAX_QUESTION_LENGTH),
                 summary.isEmpty() ? null : summary,
-                tags(question.tags()),
+                tags(tags),
                 productAreas,
                 docPaths,
                 evidenceQuote,
-                sanitiser.sanitise(rationale),
+                stored(rationale, MAX_RATIONALE_LENGTH),
                 modelName(),
                 clock.instant());
     }
 
-    /** Never fails a ticket: a tag in any other form than lowercase words joined by hyphens is dropped. */
+    /**
+     * Text a model wrote, as it is stored: sanitised, holding nothing the database refuses, and cut
+     * to length. A source's question and reason are a model's text too.
+     */
+    private String stored(String text, int maxLength) {
+        return ModelText.truncated(sanitiser.sanitise(ModelText.withoutControlCharacters(text)), maxLength);
+    }
+
+    /**
+     * Never fails a ticket: a tag in any other form than lowercase words joined by hyphens is
+     * dropped, and a longer one is cut.
+     */
     private List<String> tags(List<String> tags) {
         return tags.stream()
-                .map(tag -> sanitiser.sanitise(tag).toLowerCase(Locale.ROOT))
+                .map(this::tag)
                 .filter(tag -> TAG.matcher(tag).matches())
                 .distinct()
                 .limit(MAX_TAGS)
                 .toList();
+    }
+
+    private String tag(String tag) {
+        String clean =
+                sanitiser.sanitise(ModelText.withoutControlCharacters(tag)).toLowerCase(Locale.ROOT);
+        if (clean.length() <= MAX_TAG_LENGTH) {
+            return clean;
+        }
+        String cut = clean.substring(0, MAX_TAG_LENGTH);
+        return cut.endsWith("-") ? cut.substring(0, cut.length() - 1) : cut;
     }
 
     private ClassificationOutcome.Classified saved(DocAnalysis.Result result) {

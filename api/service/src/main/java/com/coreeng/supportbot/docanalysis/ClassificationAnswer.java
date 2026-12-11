@@ -21,6 +21,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * What the classification call answered, read but not yet checked against the pages or the thread.
+ * Control characters are removed from every text as it is read, so the checks see what is stored.
  *
  * @param question blank when the model gave none
  * @param tags as the model gave them; anything in the field that is not a list of strings is no tags
@@ -137,7 +138,9 @@ record ClassificationAnswer(
     }
 
     private static String text(@Nullable JsonNode node) {
-        return node != null && node.isTextual() ? node.asText().strip() : "";
+        return node != null && node.isTextual()
+                ? ModelText.withoutControlCharacters(node.asText()).strip()
+                : "";
     }
 
     /** Null when the field is present and is not a list of strings; empty when it is absent. */
@@ -153,7 +156,7 @@ record ClassificationAnswer(
             if (!element.isTextual()) {
                 return null;
             }
-            values.add(element.asText().strip());
+            values.add(ModelText.withoutControlCharacters(element.asText()).strip());
         }
         return values;
     }
