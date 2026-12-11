@@ -339,14 +339,6 @@ function Groupings({ data, onOpenTicket }: { data: DocAnalysisData; onOpenTicket
   return (
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
       <BreakdownCard
-        title="Missing documentation by product area"
-        counts={missing}
-        accent="warning"
-        onOpenTicket={onOpenTicket}
-        emptyMessage="No ticket in this window is missing documentation."
-        testId="doc-analysis-missing-by-area"
-      />
-      <BreakdownCard
         title="Pages cited"
         counts={pages}
         accent="info"
@@ -357,6 +349,14 @@ function Groupings({ data, onOpenTicket }: { data: DocAnalysisData; onOpenTicket
         onOpenTicket={onOpenTicket}
         emptyMessage="No result cites a page yet."
         testId="doc-analysis-cited-pages"
+      />
+      <BreakdownCard
+        title="Missing documentation by product area"
+        counts={missing}
+        accent="warning"
+        onOpenTicket={onOpenTicket}
+        emptyMessage="No ticket in this window is missing documentation."
+        testId="doc-analysis-missing-by-area"
       />
     </div>
   );

@@ -65,7 +65,7 @@ Each closed ticket in the window gets one of four classifications:
 - **Correct** — the documentation answers the question. The ticket shows the page and the passage that answer it.
 - **Not applicable** — not a question for the documentation, such as a request for a change to the platform.
 
-The page leads with the gaps: counts for each classification (plus the tickets not yet classified, and how many of those failed), **Missing documentation by product area**, **Pages cited** with how many tickets each page answers or conflicts with, counts for each product area, and the tickets themselves, conflicts and missing first. Filter the tickets by classification, and open any of them in Slack or as a ticket. The page also shows the documentation version each ticket was judged against, and the documentation's current version and last refresh.
+The page leads with the gaps: counts for each classification (plus the tickets not yet classified, and how many of those failed), **Pages cited** with how many tickets each page answers or conflicts with, **Missing documentation by product area**, counts for each product area, and the tickets themselves, conflicts and missing first. Filter the tickets by classification, and open any of them in Slack or as a ticket. The page also shows the documentation version each ticket was judged against, and the documentation's current version and last refresh.
 
 Opening the page starts the work: it classifies the window's tickets in the background and fills in as results are saved. There is nothing to run. A large window fills in over time, because a daily limit caps the tickets classified in any 24 hours; come back later to see the rest. Results already saved stay on the page whatever the analysis is doing.
 

@@ -101,7 +101,7 @@ The page then shows:
 
 - A strip with the window, the number of closed tickets in it, and the documentation's current version (a commit, shortened) and when it was last refreshed.
 - A count for each classification, the number **Not yet classified**, and how many of those failed to classify.
-- **Missing documentation by product area** and **Pages cited** (correct and conflicting tickets by the page they cite), each ranked by count. Expand a row to see its newest tickets. A product area is the top-level directory of the documentation; tickets without one are under **No area**.
+- **Pages cited** (correct and conflicting tickets by the page they cite) and **Missing documentation by product area**, each ranked by count. Expand a row to see its newest tickets. A product area is the top-level directory of the documentation; tickets without one are under **No area**.
 - The counts for each product area.
 - A table of the tickets, conflicts and missing documentation first, 15 to a page. Each row shows the classification, the question, the product area, the tags, the page named and when the ticket was raised. Use the **Classification**, **Product area** and **Tag** filters to narrow it; the filters and the page are kept in the link. Select a row to see the evidence: the quoted passage, support's answer for a conflict, the page or pages named, the rationale and the documentation version the ticket was judged against, with **Open in Slack** and **View ticket**.
 
