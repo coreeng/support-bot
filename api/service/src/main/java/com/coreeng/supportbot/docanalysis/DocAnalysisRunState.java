@@ -28,11 +28,19 @@ public record DocAnalysisRunState(
 
     public sealed interface StopReason {
 
+        /** The time before which no run starts; null when the reason holds none off. */
+        default @Nullable Instant retryAt() {
+            return null;
+        }
+
         /** @param reason the source's own, safe to show */
         record SourceUnavailable(String reason) implements StopReason {}
 
         /** Five tickets in a row failed on the provider; no run starts before {@code retryAt}. */
         record ProviderOutage(Instant retryAt) implements StopReason {}
+
+        /** Three threads in a row could not be fetched from Slack; no run starts before {@code retryAt}. */
+        record SlackOutage(Instant retryAt) implements StopReason {}
 
         record DailyLimitReached() implements StopReason {}
 
