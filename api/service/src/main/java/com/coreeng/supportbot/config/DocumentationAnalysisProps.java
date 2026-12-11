@@ -41,11 +41,6 @@ public record DocumentationAnalysisProps(
         }
     }
 
-    /** How pages are chosen for a thread. Fails when {@code contextMode} names no known mode. */
-    public ContextModeType selectedContextMode() {
-        return ContextModeType.parse(contextMode);
-    }
-
     public record Source(
             @DefaultValue("github") String type,
             @DefaultValue GitHub github) {

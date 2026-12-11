@@ -32,7 +32,7 @@ class DocumentationAnalysisPropsTest {
         assertThat(props.failureRetryDelay()).isEqualTo(Duration.ofHours(24));
         assertThat(props.maxAttempts()).isEqualTo(3);
         assertThat(props.runRetryDelay()).isEqualTo(Duration.ofMinutes(15));
-        assertThat(props.selectedContextMode()).isEqualTo(ContextModeType.WHOLE);
+        assertThat(props.contextMode()).isEqualTo("whole");
         assertThat(props.source().type()).isEqualTo("github");
         DocumentationAnalysisProps.GitHub github = props.source().github();
         assertThat(github.repository()).isEmpty();
@@ -101,7 +101,7 @@ class DocumentationAnalysisPropsTest {
         Map<String, Object> values = enabledGitHub();
         values.put("documentation-analysis.context-mode", mode);
 
-        assertThat(bind(values).selectedContextMode()).isEqualTo(ContextModeType.WHOLE);
+        assertThat(ContextModeType.parse(bind(values).contextMode())).isEqualTo(ContextModeType.WHOLE);
     }
 
     @Test
