@@ -174,7 +174,7 @@ public class DocClassifier {
                 .part(InputTag.QUESTION, sourceQuestion == null ? "" : sourceQuestion.text())
                 .part(InputTag.THREAD, thread)
                 .instructions(prompt);
-        // The budget counted the thread, the prompt and the page text, not the tags and lists around them.
+        // The budget counted the thread, the prompt and the pages, not the lists and tags around them.
         if (TokenEstimator.estimate(input) > props.targetInputTokens()) {
             return failed(ticketId, promptId, ContextAnswer.Failed.CONTEXT_TOO_LARGE, false);
         }

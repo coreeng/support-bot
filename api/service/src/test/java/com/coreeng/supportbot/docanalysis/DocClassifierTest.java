@@ -163,9 +163,10 @@ class DocClassifierTest {
     }
 
     @Test
-    void recordsContextTooLargeWithoutAModelCallWhenTheTagsAroundThePagesTakeTheInputOverTheLimit() {
+    void recordsContextTooLargeWithoutAModelCallWhenTheTagsAroundThePartsTakeTheInputOverTheLimit() {
         int budget = TARGET_INPUT_TOKENS - TokenEstimator.estimate(THREAD) - TokenEstimator.estimate(PROMPT);
-        ContextAnswer.Pages fillingTheBudget = pages(page("full.md", null, "x".repeat(budget * 7 / 2)));
+        int pageTagLength = "<page path=\"full.md\">\n\n</page>\n".length();
+        ContextAnswer.Pages fillingTheBudget = pages(page("full.md", null, "x".repeat(budget * 7 / 2 - pageTagLength)));
         assertThat(fillingTheBudget.estimatedTokens()).isEqualTo(budget);
         source.answer(fillingTheBudget);
 
