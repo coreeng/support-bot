@@ -499,10 +499,15 @@ describe("DocumentationAnalysisPage", () => {
       ["busy elsewhere", { state: "busy" }, ["Another analysis is running.", "This window starts once it finishes"]],
       [
         "source unavailable",
-        { state: "source_unavailable", reason: "The documentation could not be fetched from GitHub, and no earlier copy is held." },
+        {
+          state: "source_unavailable",
+          reason: "The documentation could not be fetched from GitHub, and no earlier copy is held.",
+          retryAt: "2026-03-26T09:25:00Z",
+        },
         [
           "The documentation could not be read, so no tickets are being classified.",
           "The documentation could not be fetched from GitHub, and no earlier copy is held.",
+          "It is tried again on a visit after 26 Mar 2026, 09:25 UTC.",
         ],
       ],
       [
@@ -520,7 +525,11 @@ describe("DocumentationAnalysisPage", () => {
         { state: "daily_limit_reached" },
         ["The daily limit on tickets classified has been reached.", "classified on a later visit"],
       ],
-      ["failed", { state: "failed" }, ["The analysis run failed.", "Reload the page to try again."]],
+      [
+        "failed",
+        { state: "failed", retryAt: "2026-03-26T09:25:00Z" },
+        ["The analysis run failed.", "It is tried again on a visit after 26 Mar 2026, 09:25 UTC."],
+      ],
       ["no prompt", { state: "no_prompt" }, ["No documentation classification prompt is in use, so no ticket can be classified."]],
     ])("explains a run that is %s and keeps the saved results on screen", async (_label, run, messages) => {
       mockApi(ok(withRun(run)));

@@ -91,10 +91,12 @@ made against, until one of those settings changes.
 ## Cost and rate limits
 
 - **Daily limit.** `max-tickets-per-day` (`DOCUMENTATION_ANALYSIS_MAX_TICKETS_PER_DAY`, default
-  `500`) caps the tickets attempted in any 24 hours, counted from the saved results and failed
+  `500`) caps the distinct tickets attempted in any 24 hours, counted from the saved results and failed
   attempts. It is the cost limit: a run stops on reaching it, and no run starts until older
   attempts fall out of the 24 hours. A large window therefore fills in over several days. The limit
-  counts tickets, not calls: a call retried after a provider error is one ticket.
+  counts tickets, not calls: a call retried after a provider error is one ticket, and so is a
+  ticket attempted again within the 24 hours after a prompt change or a failure. The calls made in
+  a day can therefore exceed it.
 - **Two LLM jobs at once.** A documentation run has its own lock (`async_job` row
   `documentation-analysis`) and its own worker, so it can call the provider while a Support Summary
   refresh or a manual `POST /analysis/run` is also calling it. Within each run calls stay one at a
@@ -113,11 +115,11 @@ clears it.
 | `running` | A run is classifying this window. The page shows `done` of `total` (`total` is 0 until the run has counted the due tickets) and polls every 3 seconds. | Nothing. |
 | `busy` | A run is active for another window, or on another instance. Only one runs at a time. The page shows that run's progress when this instance holds it, and polls; this window's run starts on a poll after the other ends. | Nothing. A `busy` state with no progress that never clears means an `async_job` row named `documentation-analysis` held by another instance; the chart runs one API replica. |
 | `idle` | No ticket of the window is due: each has a current result, failed too recently, is out of attempts, or failed in a way another try cannot help. | Nothing. Check the [failed tickets](#failure-reason-codes) if the "Not yet classified" count stays above zero. |
-| `source_unavailable` | The run could not open the documentation; the page shows the reason. No ticket is classified. | See [A failed fetch](#a-failed-fetch). |
+| `source_unavailable` | The run could not open the documentation; the page shows the reason. No ticket is classified, and no run starts before the time shown (`run-retry-delay`, default `15m`). | See [A failed fetch](#a-failed-fetch). To try again sooner, restart the API. |
 | `provider_outage` | Five tickets in a row failed on the provider. The run stopped and no run starts before the time shown (`run-retry-delay`, default `15m`). | Check the provider's status, quota and the timeouts above. The five failures are not kept, so those tickets are tried again on the next run. |
-| `slack_outage` | Three tickets in a row could not have their thread fetched, for a reason that is not about the ticket: Slack refused the bot's token or a scope, kept rate limiting, failed or could not be reached. The run stopped and no run starts before the time shown (`run-retry-delay`, default `15m`). | Check Slack's status and the bot's token and scopes. The API logs `Could not fetch the thread of ticket <id>` with the cause. Nothing is recorded against those tickets, so they are tried again on the next run. |
+| `slack_outage` | Three tickets in a row could not have their thread fetched because of a Slack outage: Slack gave no answer, kept rate limiting, failed, or refused the bot's token or a scope. The run stopped and no run starts before the time shown (`run-retry-delay`, default `15m`). | Check Slack's status and the bot's token and scopes. The API logs `Could not fetch the thread of ticket <id>` with the cause. Nothing is recorded against those tickets, so they are tried again on the next run. |
 | `daily_limit_reached` | The run stopped at `max-tickets-per-day`, or none could start because the limit is reached. | Wait, or raise the limit. |
-| `failed` | The run ended on an unexpected error. The API logs `Documentation analysis for <from>..<to> failed` with the cause. | Fix the cause. The next visit starts a new run. |
+| `failed` | The run ended on an unexpected error. The API logs `Documentation analysis for <from>..<to> failed` with the cause. No run starts before the time shown (`run-retry-delay`, default `15m`). | Fix the cause. A visit after that time starts a new run. |
 | `no_prompt` | No documentation classification prompt is in use, so nothing can be classified. Every ticket counts as not yet classified. | Put a version in use (below). |
 
 To put the documentation classification prompt back in use:
@@ -155,7 +157,7 @@ GROUP BY failure_reason, retryable;
 | `no_support_answer` | The answer was `incorrect`, but the thread has no message from a support engineer to conflict with. | None; retried. |
 | `undetermined` | The model said the page that would settle the question may be in an area it was not given. With `context-mode` set to `whole` it is given every page, so this should not appear. | None; retried. It is not a fifth classification. |
 | `context_too_large` | The thread, the prompt and the pages for the ticket, with the tags around them, are over `target-input-tokens`. A thread that is too long on its own fails this way too. | Not retried until a setting changes. See [Size, context and timeouts](#size-context-and-timeouts). |
-| `thread_unavailable` | Slack answered that the bot cannot see the thread: `thread_not_found`, `channel_not_found` or `not_in_channel`. Any other Slack failure records nothing (see `slack_outage` under [Run states](#run-states)). | Check that the bot is in the channel and the thread still exists. Retried. |
+| `thread_unavailable` | The thread could not be fetched for a reason taken to be about the ticket: Slack answered `thread_not_found`, `channel_not_found`, `not_in_channel` or anything else that is not an outage. The API logs `The thread of ticket <id> could not be read` with the cause. A Slack outage records nothing (see `slack_outage` under [Run states](#run-states)). | Check that the bot is in the channel and the thread still exists. Retried. |
 | `empty_thread` | The thread was fetched and holds no text to classify. | Not retried until the prompt or a setting changes. |
 | `source_error` | The documentation source failed on this ticket. | Check the API log at the time of the failure. |
 
