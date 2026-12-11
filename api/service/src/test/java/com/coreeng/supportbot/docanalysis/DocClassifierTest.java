@@ -43,8 +43,10 @@ import java.io.IOException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -843,6 +845,39 @@ class DocClassifierTest {
     }
 
     @Test
+    void savesAFailureThatTryingAgainCannotHelpWithItsTrueAttemptCount() {
+        source.answer(new ContextAnswer.Failed("area_too_large", false));
+
+        DocAnalysis.FailedAttempt attempt = attemptFailed(classify(THREAD)).attempt();
+
+        assertThat(attempt.attempts()).isEqualTo(1);
+        assertThat(attempt.retryable()).isFalse();
+        assertThat(repository.findByTicketId(TICKET.ticketId())).contains(attempt);
+    }
+
+    @Test
+    void recordsAProviderErrorAsRetryableCountingOnFromThePreviousAttempt() {
+        model.answer(json(answer("undetermined")));
+        attemptFailed(classify(THREAD));
+
+        DocClassifier classifier = classifier();
+        DocAnalysis.FailedAttempt attempt = classifier.recordFailedAttempt(
+                TICKET.ticketId(), classifier.currentPromptId(), ContextAnswer.Failed.PROVIDER_ERROR);
+
+        assertThat(attempt.attempts()).isEqualTo(2);
+        assertThat(attempt.retryable()).isTrue();
+        assertThat(repository.findByTicketId(TICKET.ticketId())).contains(attempt);
+    }
+
+    @Test
+    void reportsThePromptIdResultsAreSavedUnder() {
+        source.answer(new ContextAnswer.NothingCovers("No page covers it.", question("How?", "how")));
+
+        assertThat(classifier().currentPromptId())
+                .isEqualTo(classified(classify(THREAD)).promptId());
+    }
+
+    @Test
     void countsFromOneAfterAFailureUnderAnotherPromptId() {
         repository.saveFailedAttempt(
                 new DocAnalysis.FailedAttempt(TICKET.ticketId(), "old-prompt-id", NOW, "x", 3, true));
@@ -1092,6 +1127,27 @@ class DocClassifierTest {
         @Override
         public Optional<DocAnalysis> findByTicketId(TicketId ticketId) {
             return Optional.ofNullable(rows.get(ticketId));
+        }
+
+        @Override
+        public List<TicketToClassify> findDue(
+                LocalDate from,
+                LocalDate to,
+                Collection<String> channelIds,
+                String promptId,
+                Instant failedBefore,
+                int maxAttempts) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public int countAttemptedSince(Instant since) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public void deleteFailedAttempts(Collection<TicketId> ticketIds, String reasonCode) {
+            throw new UnsupportedOperationException();
         }
     }
 }
