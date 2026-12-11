@@ -20,6 +20,11 @@ public record DocumentationPage(String id, @Nullable String area, String text) {
         }
     }
 
+    /** Of the page as it is sent, inside the tag that names its path. */
+    public int estimatedTokens() {
+        return ModelInput.estimatedPageTokens(id, text);
+    }
+
     /** Whether {@code id} can identify a page, so that a source can leave out one that cannot. */
     public static boolean isValidId(String id) {
         return !id.isBlank() && ModelInput.isAttributeValue(id);

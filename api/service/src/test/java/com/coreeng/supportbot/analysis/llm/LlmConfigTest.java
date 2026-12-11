@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.coreeng.supportbot.config.LlmProps;
 import com.coreeng.supportbot.config.LlmProvider;
 import dev.langchain4j.model.anthropic.AnthropicChatModel;
+import dev.langchain4j.model.chat.Capability;
 import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.model.googleai.GoogleAiGeminiChatModel;
 import dev.langchain4j.model.vertexai.gemini.VertexAiGeminiChatModel;
@@ -161,6 +162,22 @@ class LlmConfigTest {
     }
 
     @Test
+    void everyRealClientAcceptsAJsonSchemaForItsOutput() {
+        assertAcceptsJsonSchema("vertex", vertexProperties());
+        assertAcceptsJsonSchema("proxy", proxyProperties());
+        assertAcceptsJsonSchema("anthropic", anthropicProperties());
+    }
+
+    private void assertAcceptsJsonSchema(String provider, String[] properties) {
+        contextRunner
+                .withPropertyValues(properties)
+                .withPropertyValues("llm.provider=" + provider)
+                .run(context -> assertThat(context.getBean(ChatModel.class).supportedCapabilities())
+                        .as(provider)
+                        .contains(Capability.RESPONSE_FORMAT_JSON_SCHEMA));
+    }
+
+    @Test
     void createsOnlyStubModelWhenStubSelected() {
         // Vertex and proxy settings deliberately absent: the stub must need no credentials at all —
         // that is the whole point of it.
@@ -181,7 +198,7 @@ class LlmConfigTest {
                     assertThat(context.getStartupFailure())
                             .rootCause()
                             .hasMessageContaining("llm.stub.acknowledge-synthetic-data=true")
-                            .hasMessageContaining("synthetic rows into analysis and summary_snapshot")
+                            .hasMessageContaining("synthetic rows into analysis, summary_snapshot and doc_analysis")
                             .hasMessageContaining("never be enabled against a shared database");
                 });
     }

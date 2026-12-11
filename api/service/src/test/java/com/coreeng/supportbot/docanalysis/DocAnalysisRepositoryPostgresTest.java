@@ -119,6 +119,22 @@ class DocAnalysisRepositoryPostgresTest {
     }
 
     @Test
+    void storesAResultWithABlankQuestion() {
+        TicketId ticket = closedTicket("ts-result-blank-question");
+        jdbcTemplate.update(
+                "INSERT INTO doc_analysis (ticket_id, prompt_id, classification, source, question, rationale, model,"
+                        + " analysed_at) VALUES (?, ?, 'not_applicable', 'github', '', 'The thread asks nothing.',"
+                        + " 'test-model', now())",
+                ticket.id(),
+                PROMPT_ID);
+
+        assertThat(repository.findByTicketId(ticket))
+                .get()
+                .isInstanceOfSatisfying(DocAnalysis.Result.class, result -> assertThat(result.question())
+                        .isEmpty());
+    }
+
+    @Test
     void refusesANegativeAttemptCount() {
         TicketId ticket = closedTicket("ts-result-negative-attempts");
         repository.saveResult(result(ticket, DocClassification.CORRECT));

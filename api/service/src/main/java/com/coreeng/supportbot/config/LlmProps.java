@@ -191,7 +191,8 @@ public record LlmProps(
     /**
      * Local development and demo provider: canned, deterministic responses and no network calls at
      * all. Takes no credentials, which is the point — neither GCP IAM nor the internal proxy's token
-     * is needed to exercise the analysis and Support Summary features end to end.
+     * is needed to exercise the analysis, Support Summary and documentation analysis features end to
+     * end.
      *
      * <p>Local-only. Its output is stored exactly like real model output, so selecting it is a
      * two-step opt-in: {@code llm.provider=stub} picks the provider and
@@ -203,7 +204,8 @@ public record LlmProps(
 
         static final String SYNTHETIC_DATA_GUARD =
                 "llm.provider=stub also requires llm.stub.acknowledge-synthetic-data=true:"
-                        + " the stub LLM provider writes synthetic rows into analysis and summary_snapshot,"
+                        + " the stub LLM provider writes synthetic rows into analysis, summary_snapshot and"
+                        + " doc_analysis,"
                         + " is for local development only and must never be enabled against a shared database";
 
         void validate() {

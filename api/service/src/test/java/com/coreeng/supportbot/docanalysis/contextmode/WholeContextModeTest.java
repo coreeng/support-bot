@@ -11,7 +11,8 @@ import org.junit.jupiter.api.Test;
 
 class WholeContextModeTest {
 
-    private static final String TEN_TOKENS = "x".repeat(35);
+    // Inside its tag, <page path="a.md"> to </page>, a page of this text is 35 characters: ten tokens.
+    private static final String TEN_TOKENS = "x".repeat(7);
     private static final int ROOMY = 20_000;
 
     private final ContextMode mode = new WholeContextMode();
