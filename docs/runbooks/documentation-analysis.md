@@ -62,13 +62,16 @@ The bot sends the **whole documentation with every ticket**
 (`documentation-analysis.context-mode: whole`, the only context mode). Three limits follow:
 
 - **`target-input-tokens`** (`DOCUMENTATION_ANALYSIS_TARGET_INPUT_TOKENS`, default `150000`) is the
-  bot's limit on one classification call: documentation, thread and prompt together. Sizes are
-  estimated at 3.5 characters a token; this is an estimate, not the model's tokenizer.
-  - When the documentation alone is over the limit less 10,000 tokens, a fixed reserve kept for
+  size the bot aims to keep one classification call within: documentation, thread and prompt
+  together. It is a target that keeps calls from growing too large to be answered well, not the
+  model's limit, so it can sit well below the model's context window. Sizes are estimated at 3.5
+  characters a token; this is an estimate, not the model's tokenizer.
+  - When the documentation alone is over the target less 10,000 tokens, a fixed reserve kept for
     the thread and the prompt, every run stops as `source_unavailable` with a reason that names
     `documentation-analysis.target-input-tokens` and the estimated size.
-  - When one ticket's thread takes the call over the limit, that ticket fails with
-    `context_too_large`.
+  - When one ticket's thread and the prompt leave too little of the target for the pages, that
+    ticket fails with `context_too_large`. The lists and tags around the pages are not counted,
+    so a call can come out a little over the target.
 - **The model's context window.** `target-input-tokens` has to be below it, with room for the answer
   and for the gap between the estimate and the real token count. A call the model refuses as too long
   fails like any provider call, so a `target-input-tokens` above what the model accepts shows up as
@@ -157,7 +160,7 @@ GROUP BY failure_reason, retryable;
 | `unknown_page` | The answer named a page it was not given. For `missing`, only the first three pages it names are kept and checked. | None; retried. |
 | `no_support_answer` | The answer was `incorrect`, but the thread has no message from a support engineer to conflict with. | None; retried. |
 | `undetermined` | The model said the page that would settle the question may be in an area it was not given. With `context-mode` set to `whole` it is given every page, so this should not appear. | None; retried. It is not a fifth classification. |
-| `context_too_large` | The thread, the prompt and the pages for the ticket, with the tags around them, are over `target-input-tokens`. A thread that is too long on its own fails this way too. | Not retried until a setting changes. See [Size, context and timeouts](#size-context-and-timeouts). |
+| `context_too_large` | The thread, the prompt and the pages for the ticket are over `target-input-tokens`. A thread that is too long on its own fails this way too. | Not retried until a setting changes. See [Size, context and timeouts](#size-context-and-timeouts). |
 | `thread_unavailable` | The thread could not be fetched for a reason taken to be about the ticket: Slack answered `thread_not_found`, `channel_not_found`, `not_in_channel` or anything else that is not an outage. The API logs `The thread of ticket <id> could not be read` with the cause. A Slack outage records nothing (see `slack_outage` under [Run states](#run-states)). | Check that the bot is in the channel and the thread still exists. Retried. |
 | `empty_thread` | The thread was fetched and holds no text to classify. | Not retried until the prompt or a setting changes. |
 | `source_error` | The documentation source failed on this ticket. | Check the API log at the time of the failure. |
