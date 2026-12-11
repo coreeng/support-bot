@@ -72,7 +72,7 @@ describe("useUrlParams", () => {
       act(() => {
         result.current[1]({ dateFilter: "custom" });
       });
-      expect(mockReplace).toHaveBeenCalledWith("/test?dateFilter=custom");
+      expect(mockReplace).toHaveBeenCalledWith("/test?dateFilter=custom", { scroll: false });
     });
 
     it("merges updates with existing search params not in defaults", () => {
@@ -107,7 +107,7 @@ describe("useUrlParams", () => {
       act(() => {
         result.current[1]({ dateFilter: "" });
       });
-      expect(mockReplace).toHaveBeenCalledWith("/test");
+      expect(mockReplace).toHaveBeenCalledWith("/test", { scroll: false });
     });
 
     // Regression guard for the Tickets/Escalations "Any Date" bug: an option
@@ -121,7 +121,7 @@ describe("useUrlParams", () => {
         result.current[1]({ dateFilter: "" });
       });
       // The param is removed from the URL entirely...
-      expect(mockReplace).toHaveBeenCalledWith("/test");
+      expect(mockReplace).toHaveBeenCalledWith("/test", { scroll: false });
       // ...so a hook reading that URL sees the default again, not "".
       setupMocks({});
       const { result: afterNavigation } = renderHook(() => useUrlParams(DEFAULTS));
@@ -273,14 +273,14 @@ describe("useUrlParams with validators", () => {
     // The effect runs after render; mockReplace should be called to clean the URL.
     // 'garbage' → default 'lastWeek' which equals the default → removed from URL.
     // 'page=2' is valid so it stays.
-    expect(mockReplace).toHaveBeenCalledWith("/test?page=2");
+    expect(mockReplace).toHaveBeenCalledWith("/test?page=2", { scroll: false });
   });
 
   it("auto-corrects an invalid page by removing it (equals default 0)", () => {
     setupMocks({ page: "-3" });
     renderHook(() => useUrlParams(DEFAULTS_WITH_PAGE, VALIDATORS));
     // -3 → '0' which is the default → param removed → empty URL → pathname
-    expect(mockReplace).toHaveBeenCalledWith("/test");
+    expect(mockReplace).toHaveBeenCalledWith("/test", { scroll: false });
   });
 
   it("does NOT call router.replace when all URL params are already valid", () => {
