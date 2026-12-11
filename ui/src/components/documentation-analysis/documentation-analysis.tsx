@@ -1,6 +1,7 @@
 "use client";
 
-import ResultItem, { CLASSIFICATION_LABELS, NO_AREA_LABEL, shortVersion } from "@/components/documentation-analysis/result-item";
+import { CLASSIFICATION_LABELS, NO_AREA_LABEL, shortVersion } from "@/components/documentation-analysis/result-details";
+import ResultsTable, { RESULT_PARAM_DEFAULTS, RESULT_PARAM_VALIDATORS } from "@/components/documentation-analysis/results-table";
 import BreakdownCard from "@/components/summary/breakdown-card";
 import {
   chosenWindow,
@@ -12,17 +13,10 @@ import {
   WindowPicker,
 } from "@/components/summary/window-picker";
 import EditTicketModal from "@/components/tickets/EditTicketModal";
-import { SingleSelectFilter } from "@/components/ui/single-select-filter";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { isApiError, MAX_SUMMARY_POLL_FAILURES, useDocAnalysis, useDocAnalysisEnabled } from "@/lib/hooks";
 import { useUrlParams } from "@/lib/hooks/useUrlParams";
-import type {
-  DocAnalysisData,
-  DocAnalysisDocumentation,
-  DocAnalysisResult,
-  DocAnalysisRun,
-  DocClassification,
-} from "@/lib/types/documentation-analysis";
+import type { DocAnalysisData, DocAnalysisDocumentation, DocAnalysisResult, DocAnalysisRun } from "@/lib/types/documentation-analysis";
 import type { SummaryCount } from "@/lib/types/summary";
 import { cn, formatUtcDateTime } from "@/lib/utils";
 import { MAX_SUMMARY_WINDOW_DAYS } from "@/lib/utils/summary-window";
@@ -53,7 +47,8 @@ export function docAnalysisErrorMessage(error: unknown): { title: string; detail
   return { title: "Error loading the documentation analysis", detail: "Please try again later" };
 }
 
-const FILTER_ORDER: DocClassification[] = ["incorrect", "missing", "correct", "not_applicable"];
+const PARAM_DEFAULTS = { ...WINDOW_PARAM_DEFAULTS, ...RESULT_PARAM_DEFAULTS };
+const PARAM_VALIDATORS = { ...WINDOW_PARAM_VALIDATORS, ...RESULT_PARAM_VALIDATORS };
 
 function Metric({ children }: { children: ReactNode }) {
   return <span className="font-mono tabular-nums">{children}</span>;
@@ -367,50 +362,6 @@ function Groupings({ data, onOpenTicket }: { data: DocAnalysisData; onOpenTicket
   );
 }
 
-function ResultList({ data, onOpenTicket }: { data: DocAnalysisData; onOpenTicket: (ticketId: string) => void }) {
-  const [filter, setFilter] = useState<DocClassification | undefined>(undefined);
-  const shown = filter ? data.results.filter((result) => result.classification === filter) : data.results;
-  const runActive = data.run.state === "running" || data.run.state === "busy";
-
-  let empty: string | null = null;
-  if (data.results.length === 0) {
-    empty = runActive
-      ? "No ticket has been classified yet. Results appear here as they are saved."
-      : "No ticket in this window has been classified yet.";
-  } else if (shown.length === 0) {
-    empty = "No ticket has this classification.";
-  }
-
-  return (
-    <div className="bg-card rounded-xl border p-6" data-testid="doc-analysis-results">
-      <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="text-foreground text-base font-semibold">Tickets</h2>
-          <p className="text-muted-foreground text-sm">Conflicts and missing documentation first, newest first within each</p>
-        </div>
-        <span data-testid="doc-analysis-filter">
-          <SingleSelectFilter
-            title="Classification"
-            value={filter}
-            onChange={(value) => setFilter(value as DocClassification | undefined)}
-            options={FILTER_ORDER.map((classification) => ({ label: CLASSIFICATION_LABELS[classification], value: classification }))}
-            showSearch={false}
-          />
-        </span>
-      </div>
-      {empty ? (
-        <p className="text-muted-foreground p-16 text-center text-sm">{empty}</p>
-      ) : (
-        <ul className="divide-y">
-          {shown.map((result) => (
-            <ResultItem key={result.ticketId} result={result} currentVersion={data.documentation?.version} onOpenTicket={onOpenTicket} />
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-}
-
 function CenteredMessage({
   testId,
   title,
@@ -433,7 +384,7 @@ function CenteredMessage({
 }
 
 export default function DocumentationAnalysisPage() {
-  const [params, setParams] = useUrlParams(WINDOW_PARAM_DEFAULTS, WINDOW_PARAM_VALIDATORS);
+  const [params, setParams] = useUrlParams(PARAM_DEFAULTS, PARAM_VALIDATORS);
   const { dateFilter, dateFrom, dateTo } = params;
   const analysisWindow = useMemo(() => chosenWindow({ dateFilter, dateFrom, dateTo }), [dateFilter, dateFrom, dateTo]);
 
@@ -467,7 +418,7 @@ export default function DocumentationAnalysisPage() {
         </div>
         {enabled !== false && (
           <div className="flex flex-wrap items-center gap-2">
-            <WindowPicker params={params} onChange={setParams} testId="doc-analysis-date-filter" />
+            <WindowPicker params={params} onChange={(updates) => setParams({ ...updates, page: "0" })} testId="doc-analysis-date-filter" />
           </div>
         )}
       </div>
@@ -545,7 +496,7 @@ export default function DocumentationAnalysisPage() {
               <Counts data={data} />
               <Groupings data={data} onOpenTicket={openTicket} />
               <ProductAreaTable data={data} />
-              <ResultList data={data} onOpenTicket={openTicket} />
+              <ResultsTable data={data} params={params} onChange={setParams} onOpenTicket={openTicket} />
             </>
           )}
         </div>
