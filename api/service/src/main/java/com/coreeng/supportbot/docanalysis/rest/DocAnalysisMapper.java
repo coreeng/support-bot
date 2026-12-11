@@ -166,6 +166,7 @@ public class DocAnalysisMapper {
                     case StopReason.SourceUnavailable unavailable ->
                         new RunUI("source_unavailable", null, unavailable.reason(), null);
                     case StopReason.ProviderOutage outage -> new RunUI("provider_outage", null, null, outage.retryAt());
+                    case StopReason.SlackOutage outage -> new RunUI("slack_outage", null, null, outage.retryAt());
                     case StopReason.DailyLimitReached _ -> new RunUI("daily_limit_reached", null, null, null);
                     case StopReason.Failed _ -> new RunUI("failed", null, null, null);
                 };

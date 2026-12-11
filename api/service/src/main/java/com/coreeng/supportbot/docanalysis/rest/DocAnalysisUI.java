@@ -97,10 +97,11 @@ public record DocAnalysisUI(
 
     /**
      * @param state {@code running}, {@code busy}, {@code idle}, {@code source_unavailable}, {@code
-     *     provider_outage}, {@code daily_limit_reached}, {@code failed} or {@code no_prompt}
+     *     provider_outage}, {@code slack_outage}, {@code daily_limit_reached}, {@code failed} or {@code
+     *     no_prompt}
      * @param progress present when running, and when busy with a run this instance holds
      * @param reason present when the source is unavailable; safe to show
-     * @param retryAt present during a provider outage: no run starts before it
+     * @param retryAt present during a provider or Slack outage: no run starts before it
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record RunUI(
