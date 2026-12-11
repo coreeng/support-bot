@@ -17,6 +17,7 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.stream.Stream;
 import lombok.extern.slf4j.Slf4j;
@@ -87,7 +88,12 @@ final class GitHubDocumentationSource implements DocumentationSource {
                 settings.repository(),
                 settings.branch(),
                 settings.path()));
-        parts.addAll(settings.fileExtensions());
+        // Extensions match whatever their case and order, so neither changes which files are pages.
+        parts.addAll(settings.fileExtensions().stream()
+                .map(extension -> extension.toLowerCase(Locale.ROOT))
+                .distinct()
+                .sorted()
+                .toList());
         return Fingerprint.of(parts);
     }
 
