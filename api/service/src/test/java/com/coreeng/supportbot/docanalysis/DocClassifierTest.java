@@ -163,16 +163,17 @@ class DocClassifierTest {
     }
 
     @Test
-    void recordsContextTooLargeWithoutAModelCallWhenTheTagsAroundThePartsTakeTheInputOverTheLimit() {
+    void sendsPagesThatFillTheBudgetThoughTheTagsAroundThePartsTakeTheInputOverTheTarget() {
         int budget = TARGET_INPUT_TOKENS - TokenEstimator.estimate(THREAD) - TokenEstimator.estimate(PROMPT);
         int pageTagLength = "<page path=\"full.md\">\n\n</page>\n".length();
         ContextAnswer.Pages fillingTheBudget = pages(page("full.md", null, "x".repeat(budget * 7 / 2 - pageTagLength)));
         assertThat(fillingTheBudget.estimatedTokens()).isEqualTo(budget);
         source.answer(fillingTheBudget);
 
-        assertSavedFailure(classify(THREAD), ContextAnswer.Failed.CONTEXT_TOO_LARGE, false);
-        assertThat(source.requests()).hasSize(1);
-        assertThat(model.requests).isEmpty();
+        classify(THREAD);
+
+        assertThat(model.requests).hasSize(1);
+        assertThat(TokenEstimator.estimate(model.lastPrompt())).isGreaterThan(TARGET_INPUT_TOKENS);
     }
 
     @ParameterizedTest

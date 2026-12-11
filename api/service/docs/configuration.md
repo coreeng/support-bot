@@ -745,7 +745,7 @@ default, is `whole`: every page is sent with every ticket, in the order the sour
 the documentation as a whole has to fit in `target-input-tokens` less 10,000 tokens, a fixed reserve
 kept for the thread and the prompt. When its estimated size is more than that, the analysis reports
 the source as unavailable and classifies no ticket. A ticket whose thread takes the total over the
-limit fails with `context_too_large`. Any other value fails startup when the feature is enabled.
+target fails with `context_too_large`. Any other value fails startup when the feature is enabled.
 Changing `context-mode` makes earlier results stale, so their tickets are classified again.
 
 ### GitHub source
