@@ -49,7 +49,8 @@ final class WholeContextMode implements ContextMode {
         int tokens = whole.estimatedTokens();
         if (tokens > targetInputTokens - THREAD_AND_PROMPT_RESERVE) {
             return new OpenResult.Unavailable("The documentation is estimated at " + tokens
-                    + " tokens, more than documentation-analysis.target-input-tokens (" + targetInputTokens + ") less the "
+                    + " tokens, more than documentation-analysis.target-input-tokens (" + targetInputTokens
+                    + ") less the "
                     + THREAD_AND_PROMPT_RESERVE + " tokens kept for the thread and the prompt."
                     + " With documentation-analysis.context-mode set to " + label()
                     + ", every page is sent with every ticket, so the documentation has to fit within that.");

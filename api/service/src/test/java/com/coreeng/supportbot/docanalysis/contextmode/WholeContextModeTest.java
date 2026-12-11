@@ -72,8 +72,9 @@ class WholeContextModeTest {
         assertThat(mode.open(twentyTokensOfPages(), "v1", 10_019))
                 .isInstanceOfSatisfying(OpenResult.Unavailable.class, unavailable -> assertThat(unavailable.reason())
                         .contains("estimated at 20 tokens")
-                        .contains("documentation-analysis.target-input-tokens (10019) less the 10000 tokens kept for the"
-                                + " thread and the prompt")
+                        .contains(
+                                "documentation-analysis.target-input-tokens (10019) less the 10000 tokens kept for the"
+                                        + " thread and the prompt")
                         .contains("documentation-analysis.context-mode set to whole")
                         .doesNotContainIgnoringCase("github")
                         .doesNotContainIgnoringCase("repositor")
@@ -91,8 +92,8 @@ class WholeContextModeTest {
         int targetInputTokens = 10_020;
         DocumentationSession session = open(twentyTokensOfPages(), targetInputTokens);
 
-        ContextAnswer answer =
-                session.findContext("[tenant] question", targetInputTokens - WholeContextMode.THREAD_AND_PROMPT_RESERVE);
+        ContextAnswer answer = session.findContext(
+                "[tenant] question", targetInputTokens - WholeContextMode.THREAD_AND_PROMPT_RESERVE);
 
         assertThat(answer).isInstanceOf(ContextAnswer.Pages.class);
     }
