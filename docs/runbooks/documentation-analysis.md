@@ -82,8 +82,8 @@ The bot sends the **whole documentation with every ticket**
   failure (see `provider_outage` under [Run states](#run-states)). These settings are shared with the Support
   Summary and the analysis run.
 
-Changing `target-input-tokens`, the classification prompt, or a source setting that changes what it
-returns (`source.type`, `context`, `repository`, `branch`, `path`, `file-extensions`) makes every
+Changing `target-input-tokens`, `context-mode`, the classification prompt, or a source setting that
+changes what it returns (`source.type`, `repository`, `branch`, `path`, `file-extensions`) makes every
 earlier result stale: it is hidden and its ticket is classified again on the next visit to its
 window. A change to the documentation itself does not: a result is kept, with the version it was
 made against, until one of those settings changes.
@@ -137,7 +137,8 @@ saved are not classified again.
 
 A ticket that cannot be classified keeps a failed attempt in `doc_analysis` (`failure_reason`,
 `failed_at`, `attempts`, `retryable`) and counts as failed on the page. The API logs
-`Ticket <id> failed documentation classification: <code> (attempt <n>)`. A failed ticket is tried
+`Ticket <id> failed documentation classification: <code> (attempt <n>)`, except for `provider_error`,
+where it logs `The provider failed on ticket <id>; retrying in <wait>` before each retry. A failed ticket is tried
 again once `failure-retry-delay` (default `24h`) has passed, up to `max-attempts` (default `3`)
 attempts; after that it waits until the prompt or a setting above changes. A failure with
 `retryable` false, such as `context_too_large`, waits for that change after its first attempt,

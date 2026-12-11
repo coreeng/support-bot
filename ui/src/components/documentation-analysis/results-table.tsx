@@ -12,7 +12,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { enumValidator, nonNegativeIntValidator } from "@/lib/hooks/useUrlParams";
 import type { DocAnalysisData, DocAnalysisResult, DocClassification } from "@/lib/types/documentation-analysis";
 import { formatUtcDateTime } from "@/lib/utils";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 const CLASSIFICATIONS = ["incorrect", "missing", "correct", "not_applicable"] as const satisfies readonly DocClassification[];
 const NO_AREA_VALUE = "__no_area__";
@@ -30,7 +30,7 @@ export type ResultParams = {
 export const RESULT_PARAM_DEFAULTS: ResultParams = { classification: "", area: "", tag: "", page: "0" };
 
 // Areas and tags come from the results, which load after the validators are captured, so only the
-// fixed values are checked here. A value that names nothing in the window is ignored below.
+// fixed values are checked here.
 export const RESULT_PARAM_VALIDATORS = {
   classification: enumValidator(["", ...CLASSIFICATIONS] as const, ""),
   page: nonNegativeIntValidator,
@@ -38,6 +38,15 @@ export const RESULT_PARAM_VALIDATORS = {
 
 function countedArea(result: DocAnalysisResult): string {
   return result.area ?? NO_AREA_VALUE;
+}
+
+type Option = { label: string; value: string };
+
+// A filter from the link stays selected even when no ticket matches it yet. Ignoring it instead
+// would list every ticket and then narrow the table by itself once a run saves a match.
+function withSelected(options: Option[], selected: string | undefined, label = selected): Option[] {
+  if (!selected || options.some((option) => option.value === selected)) return options;
+  return [...options, { label: label ?? selected, value: selected }];
 }
 
 /**
@@ -74,8 +83,8 @@ export default function ResultsTable({
   );
 
   const classification = params.classification || undefined;
-  const area = areaOptions.some((option) => option.value === params.area) ? params.area : undefined;
-  const tag = tagOptions.some((option) => option.value === params.tag) ? params.tag : undefined;
+  const area = params.area || undefined;
+  const tag = params.tag || undefined;
 
   const shown = useMemo(
     () =>
@@ -91,7 +100,16 @@ export default function ResultsTable({
   const page = Math.min(Number(params.page) || 0, totalPages - 1);
   const rows = shown.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
 
+  // A page past the end is put right in the link too, or the table would jump forward by itself
+  // as a run saves more results.
+  const requestedPage = Number(params.page) || 0;
+  useEffect(() => {
+    if (requestedPage !== page) onChange({ page: String(page) });
+  }, [requestedPage, page, onChange]);
+
   const details = detailsTicketId ? (data.results.find((result) => result.ticketId === detailsTicketId) ?? null) : null;
+  // Forget a ticket whose result is gone, so its details do not open again when it is classified anew.
+  if (detailsTicketId && !details) setDetailsTicketId(null);
   const runActive = data.run.state === "running" || data.run.state === "busy";
 
   return (
@@ -123,13 +141,13 @@ export default function ResultsTable({
               title="Product area"
               value={area}
               onChange={(value) => onChange({ area: value ?? "", page: "0" })}
-              options={areaOptions}
+              options={withSelected(areaOptions, area, area === NO_AREA_VALUE ? NO_AREA_LABEL : area)}
             />
             <SingleSelectFilter
               title="Tag"
               value={tag}
               onChange={(value) => onChange({ tag: value ?? "", page: "0" })}
-              options={tagOptions}
+              options={withSelected(tagOptions, tag)}
             />
             <span className="text-muted-foreground ml-auto text-sm" data-testid="doc-analysis-results-count">
               {shown.length === data.results.length ? (
@@ -171,6 +189,7 @@ export default function ResultsTable({
                       key={result.ticketId}
                       data-testid="doc-analysis-result"
                       tabIndex={0}
+                      aria-label={`Show the evidence for ticket ${result.ticketId}`}
                       onClick={() => setDetailsTicketId(result.ticketId)}
                       onKeyDown={(event) => {
                         if (event.key === "Enter" || event.key === " ") {
@@ -178,7 +197,7 @@ export default function ResultsTable({
                           setDetailsTicketId(result.ticketId);
                         }
                       }}
-                      className="hover:bg-accent cursor-pointer"
+                      className="hover:bg-accent focus-visible:ring-ring cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset"
                     >
                       <TableCell>
                         <ClassificationBadge classification={result.classification} />

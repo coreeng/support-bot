@@ -249,6 +249,38 @@ describe("DocumentationAnalysisPage", () => {
       expect(analysisRequests()).toHaveLength(0);
     });
 
+    it("asks for the analysis anyway when the flag check fails", async () => {
+      mockApi(ok(example), () => ({ status: 500, body: {} }));
+
+      renderPage();
+
+      await findBody();
+      expect(analysisRequests()).toHaveLength(1);
+    });
+
+    it("says the page is off when the backend has no such endpoint", async () => {
+      mockApi(() => ({ status: 404, body: { error: "Backend error: 404" } }));
+
+      renderPage();
+
+      const block = await screen.findByTestId("doc-analysis-error");
+      expect(within(block).getByText(DOC_ANALYSIS_NOT_ENABLED.title)).toBeInTheDocument();
+    });
+
+    it("dims the last window's results while the selected one loads", async () => {
+      mockApi(sequence(example, pending));
+      renderPage();
+      const body = await findBody();
+      expect(body).toHaveAttribute("aria-busy", "false");
+
+      fireEvent.click(screen.getByTestId("doc-analysis-date-filter"));
+      fireEvent.click(await screen.findByRole("option", { name: "Last Week" }));
+
+      expect(await screen.findByText("Loading the selected window...")).toBeInTheDocument();
+      expect(body).toHaveAttribute("aria-busy", "true");
+      expect(results()).toHaveLength(5);
+    });
+
     it("opens on the Support Summary's default window and sends the CSRF token, as the request starts work", async () => {
       renderPage();
 
@@ -333,7 +365,7 @@ describe("DocumentationAnalysisPage", () => {
 
       const pages = screen.getByTestId("doc-analysis-cited-pages");
       expect(within(pages).getByText("guides/keys.md")).toBeInTheDocument();
-      expect(within(pages).getByText("1 conflicting · 1 correct")).toBeInTheDocument();
+      expect(pages).toHaveTextContent("1 conflicting · 1 correct");
 
       fireEvent.click(within(pages).getByText("guides/keys.md"));
       expect(within(pages).getByRole("button", { name: "View ticket 1" })).toBeInTheDocument();
@@ -384,15 +416,43 @@ describe("DocumentationAnalysisPage", () => {
       expect(within(conflict).getByText("access")).toBeInTheDocument();
     });
 
-    it("opens the details from the keyboard and closes them", async () => {
+    it("opens the details of a focused row with Enter or Space, and closes them", async () => {
+      const user = userEvent.setup();
       renderPage();
       await findBody();
 
-      fireEvent.keyDown(results()[1], { key: "Enter" });
-      expect(within(await screen.findByTestId("doc-analysis-result-details")).getByText("#4")).toBeInTheDocument();
+      for (const key of ["{Enter}", " "]) {
+        const row = results()[1];
+        row.focus();
+        expect(row).toHaveFocus();
+        expect(row).toHaveAccessibleName("Show the evidence for ticket 4");
 
-      await closeDetails();
+        await user.keyboard(key);
+        expect(within(await screen.findByTestId("doc-analysis-result-details")).getByText("#4")).toBeInTheDocument();
+
+        await closeDetails();
+      }
       expect(results()).toHaveLength(5);
+    });
+
+    it("does not open the details again when a ticket's result goes away and comes back", async () => {
+      jest.useFakeTimers();
+      const running: DocAnalysisRun = { state: "running", progress: { ...window, done: 1, total: 4 } };
+      mockApi(sequence(withRun(running), withRun(running, { ...example, results: example.results.slice(1) }), example));
+      renderPage();
+      await findBody();
+      await openDetails(results()[0]);
+
+      await act(async () => {
+        jest.advanceTimersByTime(3000);
+      });
+      await waitFor(() => expect(screen.queryByTestId("doc-analysis-result-details")).not.toBeInTheDocument());
+
+      await act(async () => {
+        jest.advanceTimersByTime(3000);
+      });
+      await waitFor(() => expect(results()).toHaveLength(5));
+      expect(screen.queryByTestId("doc-analysis-result-details")).not.toBeInTheDocument();
     });
 
     it("shows a missing ticket's closest page, and No area when it has none", async () => {
@@ -500,13 +560,43 @@ describe("DocumentationAnalysisPage", () => {
       await waitFor(() => expect(ticketNumbers()).toEqual(["#1"]));
     });
 
-    it("applies the filters and page a link carries, and ignores a filter that names nothing in the window", async () => {
-      setMockUrlParamsInitial({ classification: "missing", area: "an-area-of-another-window", tag: "no-such-tag", page: "7" });
+    it("applies the filters a link carries", async () => {
+      setMockUrlParamsInitial({ classification: "missing", area: "builds" });
 
       renderPage();
       await findBody();
 
-      expect(ticketNumbers()).toEqual(["#4", "#2"]);
+      expect(ticketNumbers()).toEqual(["#4"]);
+    });
+
+    it("keeps a filter from a link selected when no ticket matches it yet", async () => {
+      setMockUrlParamsInitial({ area: "an-area-of-another-window" });
+
+      renderPage();
+      await findBody();
+
+      expect(screen.getByText("No ticket matches these filters.")).toBeInTheDocument();
+      expect(screen.getByTestId("doc-analysis-results-count")).toHaveTextContent("0 of 5 classified");
+      expect(within(screen.getByTestId("doc-analysis-filters")).getByRole("button", { name: /Product area/ })).toHaveTextContent(
+        "an-area-of-another-window"
+      );
+    });
+
+    it("stays on the last page a link's page is cut back to while a run saves more results", async () => {
+      jest.useFakeTimers();
+      setMockUrlParamsInitial({ page: "7" });
+      const running: DocAnalysisRun = { state: "running", progress: { ...window, done: 20, total: 50 } };
+      mockApi(sequence(withRun(running, manyResults(20)), manyResults(50)));
+      renderPage();
+      await findBody();
+      const card = screen.getByTestId("doc-analysis-results");
+      expect(within(card).getByText("Page 2 of 2")).toBeInTheDocument();
+
+      await act(async () => {
+        jest.advanceTimersByTime(3000);
+      });
+
+      await waitFor(() => expect(within(card).getByText("Page 2 of 4")).toBeInTheDocument());
     });
 
     it("shows 15 tickets a page and moves between pages", async () => {
@@ -530,6 +620,21 @@ describe("DocumentationAnalysisPage", () => {
 
       fireEvent.click(within(card).getByRole("button", { name: "Previous" }));
       expect(ticketNumbers()[0]).toBe("#116");
+    });
+
+    it("goes back to the first page when the window changes", async () => {
+      mockApi(ok(manyResults(32)));
+      renderPage();
+      await findBody();
+      const card = screen.getByTestId("doc-analysis-results");
+      fireEvent.click(within(card).getByRole("button", { name: "Next" }));
+      expect(within(card).getByText("Page 2 of 3")).toBeInTheDocument();
+
+      fireEvent.click(screen.getByTestId("doc-analysis-date-filter"));
+      fireEvent.click(await screen.findByRole("option", { name: "Last Week" }));
+
+      await waitFor(() => expect(analysisRequests()).toHaveLength(2));
+      await waitFor(() => expect(within(card).getByText("Page 1 of 3")).toBeInTheDocument());
     });
 
     it("goes back to the first page when a filter changes, and shows no page controls for one page", async () => {
