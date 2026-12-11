@@ -11,8 +11,8 @@ You are helping a platform team find out whether their tenant-facing documentati
 covers the questions tenants raise with support.
 
 Above these instructions you were given:
-- <page_index>: every documentation page that belongs to an area, grouped by area.
-  Each line is `path | title | description`.
+- <page_index>: every documentation page, grouped by area. Each line is
+  `path | title | description`. Pages under `(no area)` belong to no area.
 - <thread>: a closed Slack support thread between a tenant and the support team.
   Each message starts with a label set by the system: `[tenant]`, `[support]` or
   `[bot]`.
@@ -71,10 +71,13 @@ Choose up to {{max_areas}} areas from <page_index>, most likely first.
 - If two areas are plausible, return both. Missing the right area is worse than
   including an extra one.
 - Use the area names exactly as they appear in <page_index>.
+- The pages under `(no area)` are read for every documentation question, whatever
+  you choose. `(no area)` is not an area: never return it.
 - Return an empty list for a documentation question only when it concerns
   something none of the areas could cover, such as a product with no area of its
-  own. Do not pick the nearest area just to return one: an empty list here reports
-  a gap in the documentation.
+  own. Do not pick the nearest area just to return one: with an empty list only
+  the pages under `(no area)` are read, and a question they do not answer is
+  reported as a gap in the documentation.
 
 Output
 Return only a JSON object, with no text before or after it:
