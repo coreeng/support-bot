@@ -208,6 +208,41 @@ class DocAnalysisRunServiceTest {
     }
 
     @Test
+    void stopsAfterThreeThreadsInARowCannotBeFetchedRecordsNothingAndHoldsOffNewRuns() {
+        due = tickets(1, 2, 3, 4);
+        IntStream.rangeClosed(1, 4).forEach(ticket -> outcomes(ticket, threadFetchFailed(ticket)));
+        DocAnalysisRunService service = service();
+
+        service.start(FROM, TO);
+
+        assertThat(classified).containsExactly(id(1), id(2), id(3));
+        verify(classifier, never()).recordFailedAttempt(any(), anyString(), anyString());
+        Instant retryAt = NOW.plus(RUN_RETRY_DELAY);
+        assertThat(service.state().stopped()).isEqualTo(new StopReason.SlackOutage(retryAt));
+        assertThat(asyncJobs.findJob(DocAnalysisRunService.JOB_ID)).isNull();
+
+        clock.set(NOW.plus(Duration.ofMinutes(1)));
+        assertThat(service.start(FROM, TO)).isEqualTo(StartResult.HELD_OFF);
+
+        clock.set(retryAt);
+        outcomes.clear();
+        assertThat(service.start(FROM, TO)).isEqualTo(StartResult.STARTED);
+    }
+
+    @Test
+    void aTicketWhoseThreadIsFetchedBreaksTheThreadFetchStreak() {
+        due = tickets(1, 2, 3, 4, 5);
+        IntStream.of(1, 2, 4, 5).forEach(ticket -> outcomes(ticket, threadFetchFailed(ticket)));
+        alwaysProviderFailed(3);
+        DocAnalysisRunService service = service();
+
+        service.start(FROM, TO);
+
+        assertThat(classified).contains(id(5));
+        assertThat(service.state()).isEqualTo(DocAnalysisRunState.IDLE);
+    }
+
+    @Test
     void stopsAtTheDailyLimitAndStartsNoRunWhileItIsReached() {
         due = tickets(1, 2, 3);
         when(repository.countAttemptedSince(NOW.minus(Duration.ofHours(24)))).thenReturn(MAX_TICKETS_PER_DAY - 1);
@@ -342,6 +377,10 @@ class DocAnalysisRunServiceTest {
     private static ClassificationOutcome attemptFailed(int ticket, boolean retryable) {
         return new ClassificationOutcome.AttemptFailed(
                 new DocAnalysis.FailedAttempt(id(ticket), PROMPT_ID, NOW, "quote_not_found", 1, retryable));
+    }
+
+    private static ClassificationOutcome threadFetchFailed(int ticket) {
+        return new ClassificationOutcome.ThreadFetchFailed(id(ticket), PROMPT_ID);
     }
 
     private static ClassificationOutcome providerFailed(int ticket) {

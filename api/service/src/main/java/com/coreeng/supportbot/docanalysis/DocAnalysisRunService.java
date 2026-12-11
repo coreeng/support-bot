@@ -47,6 +47,7 @@ public class DocAnalysisRunService {
 
     static final String JOB_ID = "documentation-analysis";
     static final int PROVIDER_FAILURE_STREAK = 5;
+    static final int THREAD_FETCH_FAILURE_STREAK = 3;
     static final List<Duration> PROVIDER_RETRY_WAITS =
             List.of(Duration.ofSeconds(5), Duration.ofSeconds(20), Duration.ofSeconds(60));
 
@@ -137,8 +138,9 @@ public class DocAnalysisRunService {
         if (asyncJobRepository.findJob(JOB_ID) != null) {
             return StartResult.ALREADY_ACTIVE;
         }
-        if (state.get().stopped() instanceof StopReason.ProviderOutage outage
-                && clock.instant().isBefore(outage.retryAt())) {
+        StopReason stopped = state.get().stopped();
+        Instant retryAt = stopped == null ? null : stopped.retryAt();
+        if (retryAt != null && clock.instant().isBefore(retryAt)) {
             return StartResult.HELD_OFF;
         }
         if (due(from, to, classifier.currentPromptId()).isEmpty()) {
@@ -234,6 +236,7 @@ public class DocAnalysisRunService {
         List<TicketToClassify> due = due(from, to, classifier.currentPromptId());
         log.info("Documentation analysis for {}..{}: {} ticket(s) due", from, to, due.size());
         List<TicketId> providerFailures = new ArrayList<>();
+        int threadFetchFailures = 0;
         int done = 0;
         for (TicketToClassify ticket : due) {
             if (done >= allowed) {
@@ -243,7 +246,19 @@ public class DocAnalysisRunService {
             if (done > 0) {
                 sleeper.sleep(llmProps.requestDelay());
             }
-            if (classifyRetrying(session, ticket) instanceof ClassificationOutcome.ProviderFailed failed) {
+            ClassificationOutcome outcome = classifyRetrying(session, ticket);
+            if (outcome instanceof ClassificationOutcome.ThreadFetchFailed) {
+                threadFetchFailures++;
+                if (threadFetchFailures == THREAD_FETCH_FAILURE_STREAK) {
+                    Instant retryAt = clock.instant().plus(props.runRetryDelay());
+                    log.warn(
+                            "Documentation analysis stopped: Slack failed to return {} threads in a row; next run from {}",
+                            THREAD_FETCH_FAILURE_STREAK,
+                            retryAt);
+                    return new StopReason.SlackOutage(retryAt);
+                }
+            } else if (outcome instanceof ClassificationOutcome.ProviderFailed failed) {
+                threadFetchFailures = 0;
                 classifier.recordFailedAttempt(
                         failed.ticketId(), failed.promptId(), ContextAnswer.Failed.PROVIDER_ERROR);
                 providerFailures.add(failed.ticketId());
@@ -257,6 +272,7 @@ public class DocAnalysisRunService {
                     return new StopReason.ProviderOutage(retryAt);
                 }
             } else {
+                threadFetchFailures = 0;
                 providerFailures.clear();
             }
             done++;
