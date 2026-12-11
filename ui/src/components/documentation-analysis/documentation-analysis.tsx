@@ -350,14 +350,17 @@ function Groupings({ data, onOpenTicket }: { data: DocAnalysisData; onOpenTicket
         emptyMessage="No result cites a page yet."
         testId="doc-analysis-cited-pages"
       />
-      <BreakdownCard
-        title="Missing documentation by product area"
-        counts={missing}
-        accent="warning"
-        onOpenTicket={onOpenTicket}
-        emptyMessage="No ticket in this window is missing documentation."
-        testId="doc-analysis-missing-by-area"
-      />
+      <div className="flex flex-col gap-6 lg:grid lg:grid-rows-2">
+        <BreakdownCard
+          title="Missing documentation by product area"
+          counts={missing}
+          accent="warning"
+          onOpenTicket={onOpenTicket}
+          emptyMessage="No ticket in this window is missing documentation."
+          testId="doc-analysis-missing-by-area"
+        />
+        <ProductAreaTable data={data} />
+      </div>
     </div>
   );
 }
@@ -495,7 +498,6 @@ export default function DocumentationAnalysisPage() {
             <>
               <Counts data={data} />
               <Groupings data={data} onOpenTicket={openTicket} />
-              <ProductAreaTable data={data} />
               <ResultsTable data={data} params={params} onChange={setParams} onOpenTicket={openTicket} />
             </>
           )}
