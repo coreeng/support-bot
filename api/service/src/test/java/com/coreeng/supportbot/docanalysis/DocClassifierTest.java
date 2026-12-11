@@ -610,6 +610,25 @@ class DocClassifierTest {
         assertSavedFailure(classifier().classify(throwing, threadReturning(THREAD)), DocClassifier.SOURCE_ERROR, true);
     }
 
+    @Test
+    void passesOnAPromptTheSourceCouldNotLoadAndSavesNothing() {
+        DocumentationSession withoutPrompt = new DocumentationSession() {
+            @Override
+            public String version() {
+                return "v1";
+            }
+
+            @Override
+            public ContextAnswer findContext(String thread, int budget) {
+                throw new AnalysisPromptLoadException("No documentation routing prompt version is marked as in use");
+            }
+        };
+
+        assertThatThrownBy(() -> classifier().classify(withoutPrompt, threadReturning(THREAD)))
+                .isInstanceOf(AnalysisPromptLoadException.class);
+        assertThat(repository.findByTicketId(TICKET.ticketId())).isEmpty();
+    }
+
     static Stream<Arguments> fetchFailuresAboutTheThread() {
         return Stream.of(
                 Arguments.of("a thread Slack does not find", slackAnswered("thread_not_found")),

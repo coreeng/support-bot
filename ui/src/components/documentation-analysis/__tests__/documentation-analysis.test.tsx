@@ -763,7 +763,14 @@ describe("DocumentationAnalysisPage", () => {
         { state: "failed", retryAt: "2026-03-26T09:25:00Z" },
         ["The analysis run failed.", "It is tried again on a visit after 26 Mar 2026, 09:25 UTC."],
       ],
-      ["no prompt", { state: "no_prompt" }, ["No documentation classification prompt is in use, so no ticket can be classified."]],
+      [
+        "no prompt",
+        { state: "no_prompt" },
+        [
+          "A prompt that documentation analysis needs is not in use, so no ticket can be classified.",
+          "and of the routing prompt when tickets are routed by",
+        ],
+      ],
     ])("explains a run that is %s and keeps the saved results on screen", async (_label, run, messages) => {
       mockApi(ok(withRun(run)));
 

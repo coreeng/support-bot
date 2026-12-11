@@ -12,6 +12,13 @@ import java.util.List;
  */
 public interface ContextMode {
 
+    /**
+     * Tokens of {@code target-input-tokens} kept for the thread and the prompt. Each ticket's budget is
+     * the limit less those two, so documentation that only just fits the limit would open and then
+     * fail every ticket.
+     */
+    int THREAD_AND_PROMPT_RESERVE = 10_000;
+
     /** The value of {@code documentation-analysis.context-mode} that selects this mode. */
     String label();
 

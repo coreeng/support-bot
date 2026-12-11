@@ -64,14 +64,16 @@ documentation the bot sends:
 
 - **`whole`**, the default, sends the **whole documentation with every ticket**. Use it when the
   documentation fits in `target-input-tokens`.
-- **`routed`** first makes a **routing call** for each ticket, given an index of the pages (path,
-  and the title and description from each page's frontmatter) and the thread. It picks up to
+- **`routed`** first makes a **routing call** for each ticket, given an index of the pages that
+  belong to an area (path, and the title and description from each page's frontmatter) and the
+  thread. It picks up to
   `routed.max-areas-per-ticket` (default `2`) areas, and only their pages, with the pages that
   belong to no area, are sent to the classification. With the GitHub source an area is a directory
   directly under `path`. Use it when the documentation does not fit in `target-input-tokens`. Each
   ticket then costs two calls, except a ticket the routing call finds is not a documentation
   question, or that no area covers, which is saved as `not_applicable` or `missing` after the
-  routing call alone.
+  routing call alone. The pages that belong to no area are not in the index, so a question that
+  only one of them answers can be saved as `missing`.
 
 Three limits follow:
 
@@ -85,14 +87,15 @@ Three limits follow:
     reason that names `documentation-analysis.target-input-tokens` and the estimated size. Switch to
     `routed`.
   - With `routed`, every run stops as `source_unavailable` when no page belongs to an area, or
-    when the pages that belong to no area are alone over the limit. An area that, with those
-    pages, is over the limit is logged when a run starts
+    when the index, or the pages that belong to no area, are alone over the target less the same
+    reserve. An area that, with those pages, is over that is logged when a run starts
     (`Area <name> is estimated at <n> tokens with the pages that belong to no area, ...`); its
     tickets fail with `area_too_large`. When the areas picked for a ticket do not fit beside
     its thread together, only the first is sent.
   - When one ticket's thread and the prompt leave too little of the target for the pages, that
     ticket fails with `context_too_large`. The lists and tags around the pages are not counted,
-    so a call can come out a little over the target.
+    so a call can come out a little over the target. With `routed`, a long thread can fail with `area_too_large` instead: the
+    first area picked no longer fits beside it.
 - **The model's context window.** `target-input-tokens` has to be below it, with room for the answer
   and for the gap between the estimate and the real token count. A call the model refuses as too long
   fails like any provider call, so a `target-input-tokens` above what the model accepts shows up as
@@ -127,7 +130,8 @@ made against, until one of those settings changes.
   time, `LLM_REQUEST_DELAY` apart. Check the provider's limits for two callers at once, and above
   all its **input tokens per minute**: with `whole` each documentation call is as large as the
   documentation. With `routed` a ticket makes up to two calls one after the other, the routing
-  call and the classification, with no `LLM_REQUEST_DELAY` between them.
+  call and the classification, with no `LLM_REQUEST_DELAY` between them. A retry after a provider
+  failure makes both again, so one ticket can make up to four of each.
 - No cost or token figures have been measured for this feature yet. Watch the provider's usage
   after enabling it.
 
@@ -185,9 +189,9 @@ GROUP BY failure_reason, retryable;
 | `unknown_page` | The answer named a page it was not given. For `missing`, only the first three pages it names are kept and checked. | None; retried. |
 | `no_support_answer` | The answer was `incorrect`, but the thread has no message from a support engineer to conflict with. | None; retried. |
 | `undetermined` | The model said the page that would settle the question may be in an area it was not given. With `context-mode: whole` it is given every page, so this should not appear. | None; retried. It is not a fifth classification. |
-| `context_too_large` | The thread, the prompt and the pages for the ticket are over `target-input-tokens`. A thread that is too long on its own fails this way too. | Not retried until a setting changes. See [Size, context and timeouts](#size-context-and-timeouts). |
+| `context_too_large` | The thread, the prompt and the pages for the ticket, with the tags around them, are over `target-input-tokens`. A thread that is too long on its own fails this way too, and so, with `routed`, does a ticket whose index, thread and routing prompt are over the target. | Not retried until a setting changes. See [Size, context and timeouts](#size-context-and-timeouts). |
 | `unknown_area` | With `routed`: the routing call picked an area the documentation does not have. | None; retried. |
-| `area_too_large` | With `routed`: the first area picked, with the pages that belong to no area, is over what the ticket may be sent. | Not retried until a setting changes. Split the area into smaller ones, or raise `target-input-tokens` if the model allows it. |
+| `area_too_large` | With `routed`: the first area picked, with the pages that belong to no area, is over what the ticket may be sent. | Not retried until a setting changes. Split the area into smaller ones, or raise `target-input-tokens` if the model allows it. Splitting the area does not bring the failed tickets back by itself, because the documentation is not a setting: raise `target-input-tokens`, or delete their failed attempts (`DELETE FROM doc_analysis WHERE failure_reason = 'area_too_large';`), and they are tried on the next visit to their window. |
 | `thread_unavailable` | The thread could not be fetched for a reason taken to be about the ticket: Slack answered `thread_not_found`, `channel_not_found`, `not_in_channel` or anything else that is not an outage. The API logs `The thread of ticket <id> could not be read` with the cause. A Slack outage records nothing (see `slack_outage` under [Run states](#run-states)). | Check that the bot is in the channel and the thread still exists. Retried. |
 | `empty_thread` | The thread was fetched and holds no text to classify. | Not retried until the prompt or a setting changes. |
 | `source_error` | The documentation source failed on this ticket. | Check the API log at the time of the failure. |

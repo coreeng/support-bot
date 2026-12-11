@@ -739,7 +739,8 @@ permission, timeouts, rate limits, run states and failure codes are in the
   naming the setting if a number or duration is not positive, `source.type` names no known source,
   `context-mode` names no known context mode, or the selected source or context mode lacks a
   setting it needs. A context mode's own settings sit under its name, such as `routed`, and are
-  checked only when it is selected. This holds whether or not an LLM provider is set.
+  checked only when it is selected and an LLM provider is set. The rest holds whether or not an LLM
+  provider is set.
 - **Units.** Give durations and sizes with a unit (`24h`, `15m`, `50MB`); the Helm chart's schema
   refuses a bare number.
 - **Documentation source.** One source supplies the documentation, chosen by `source.type`. Each
@@ -764,7 +765,7 @@ results stale, so their tickets are classified again.
   switch to `routed`. A ticket whose thread takes the total over the target fails with
   `context_too_large`.
 - **`routed`**: for documentation too large to send whole. Each ticket first gets a routing call to
-  the model, given an index of the pages and the thread. It states the question, tags it, decides
+  the model, given an index of the pages that belong to an area and the thread. It states the question, tags it, decides
   whether it is a documentation question at all, and picks up to `routed.max-areas-per-ticket`
   (default `2`) areas, most likely first. Only the pages of those areas and the pages that belong
   to no area are sent to the classification. A ticket that is not a documentation question, or
@@ -775,9 +776,10 @@ results stale, so their tickets are classified again.
 With `routed` the documentation has to be arranged in areas. Each source decides how its pages are
 grouped into areas, as its section below describes. Then:
 
-- the source is unavailable when no page belongs to an area, or when the pages that belong to no
-  area are alone over `target-input-tokens`, since they are sent with every ticket;
-- an area that, with those pages, is over `target-input-tokens` is logged as a warning when a run
+- the source is unavailable when no page belongs to an area, or when the index, or the pages that
+  belong to no area, are alone over `target-input-tokens` less the same 10,000-token reserve, since
+  they are sent with every ticket;
+- an area that, with those pages, is over that is logged as a warning when a run
   starts, since its tickets will fail with `area_too_large`;
 - the index lists each page of an area by its path, with the `title` and `description` of its YAML
   frontmatter. A page without frontmatter, or without a `title` in it, is listed by its first

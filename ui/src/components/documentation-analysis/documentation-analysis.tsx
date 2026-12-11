@@ -171,8 +171,11 @@ function RunNotice({ run }: { run: DocAnalysisRun }) {
     case "no_prompt":
       return (
         <Notice tone="destructive">
-          <p className="font-medium">No documentation classification prompt is in use, so no ticket can be classified.</p>
-          <p className="text-muted-foreground">An administrator needs to put a prompt version in use.</p>
+          <p className="font-medium">A prompt that documentation analysis needs is not in use, so no ticket can be classified.</p>
+          <p className="text-muted-foreground">
+            An administrator needs to put a version of the classification prompt in use, and of the routing prompt when tickets are routed
+            by area.
+          </p>
         </Notice>
       );
     case "idle":

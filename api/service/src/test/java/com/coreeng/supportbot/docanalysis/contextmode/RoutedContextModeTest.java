@@ -28,6 +28,7 @@ import dev.langchain4j.model.chat.Capability;
 import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.model.chat.request.ChatRequest;
 import dev.langchain4j.model.chat.request.ResponseFormat;
+import dev.langchain4j.model.chat.request.json.JsonObjectSchema;
 import dev.langchain4j.model.chat.response.ChatResponse;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -48,6 +49,8 @@ class RoutedContextModeTest {
     private static final DistilledQuestion QUESTION =
             new DistilledQuestion("How does a tenant pay an invoice?", List.of("invoices", "payment"));
     private static final String REASON = "Paying is documented under billing.";
+    private static final int RESERVE = ContextMode.THREAD_AND_PROMPT_RESERVE;
+    private static final int LIMIT = RESERVE + 1_000;
 
     /** One page of no area of 20 tokens; billing of 40 over two pages; network and security of 20 each. */
     private static final List<DocumentationPage> AREAS = List.of(
@@ -92,7 +95,7 @@ class RoutedContextModeTest {
                         "network/ingress.md", "network", "---\ntitle: [unclosed\n---\n## Ingress rules\nbody"));
         model.answer(routing(true, "billing"));
 
-        open(pages, 1_000).findContext("[tenant] how do I pay?", 1_000);
+        open(pages, LIMIT).findContext("[tenant] how do I pay?", 1_000);
 
         assertThat(model.lastPrompt()).isEqualTo("""
                         <page_index>
@@ -121,18 +124,24 @@ class RoutedContextModeTest {
         model = new FakeChatModel(Capability.RESPONSE_FORMAT_JSON_SCHEMA);
         model.answer(routing(true, "billing"));
 
-        open(AREAS, 1_000).findContext("[tenant] how do I pay?", 1_000);
+        open(AREAS, LIMIT).findContext("[tenant] how do I pay?", 1_000);
 
         ResponseFormat format = model.requests.getLast().responseFormat();
         assertThat(format).isNotNull();
         assertThat(format.jsonSchema()).isNotNull();
+        assertThat(format.jsonSchema().rootElement()).isInstanceOfSatisfying(JsonObjectSchema.class, schema -> {
+            assertThat(schema.properties())
+                    .containsOnlyKeys("question", "tags", "is_documentation_question", "areas", "reason");
+            assertThat(schema.required())
+                    .containsExactlyInAnyOrderElementsOf(schema.properties().keySet());
+        });
     }
 
     @Test
     void returnsThePagesOfNoAreaAndEveryPageOfTheChosenAreasAndNamesTheOthers() {
         model.answer(routing(true, "network", "billing"));
 
-        ContextAnswer answer = open(AREAS, 1_000).findContext("[tenant] how do I pay?", 1_000);
+        ContextAnswer answer = open(AREAS, LIMIT).findContext("[tenant] how do I pay?", 1_000);
 
         assertThat(answer).isInstanceOfSatisfying(ContextAnswer.Pages.class, pages -> {
             assertThat(pages.pages())
@@ -149,7 +158,7 @@ class RoutedContextModeTest {
     void reportsAThreadThatAsksNoDocumentationQuestionWithItsQuestionTagsAndReason() {
         model.answer(routing(false));
 
-        ContextAnswer answer = open(AREAS, 1_000).findContext("[tenant] the platform is down", 1_000);
+        ContextAnswer answer = open(AREAS, LIMIT).findContext("[tenant] the platform is down", 1_000);
 
         assertThat(answer).isEqualTo(new ContextAnswer.NotADocumentationQuestion(REASON, QUESTION));
     }
@@ -158,7 +167,7 @@ class RoutedContextModeTest {
     void reportsThatNothingCoversADocumentationQuestionForWhichNoAreaIsChosen() {
         model.answer(routing(true));
 
-        ContextAnswer answer = open(AREAS, 1_000).findContext("[tenant] how do I pay?", 1_000);
+        ContextAnswer answer = open(AREAS, LIMIT).findContext("[tenant] how do I pay?", 1_000);
 
         assertThat(answer).isEqualTo(new ContextAnswer.NothingCovers(REASON, QUESTION));
     }
@@ -167,16 +176,37 @@ class RoutedContextModeTest {
     void failsWithoutPagesWhenTheChosenAreaIsNotInTheDocumentation() {
         model.answer(routing(true, "billing", "payments"));
 
-        ContextAnswer answer = open(AREAS, 1_000).findContext("[tenant] how do I pay?", 1_000);
+        ContextAnswer answer = open(AREAS, LIMIT).findContext("[tenant] how do I pay?", 1_000);
 
         assertThat(answer).isEqualTo(new ContextAnswer.Failed(RoutedDocumentationSession.UNKNOWN_AREA, true));
+    }
+
+    @Test
+    void indexesAPageWhoseFrontmatterHasNoTitleByItsFirstHeading() {
+        List<DocumentationPage> pages = List.of(new DocumentationPage(
+                "billing/paying.md", "billing", "---\ndescription: About paying\n---\n# Paying\nbody"));
+        model.answer(routing(true, "billing"));
+
+        open(pages, LIMIT).findContext("[tenant] how do I pay?", 1_000);
+
+        assertThat(model.lastPrompt()).contains("billing/paying.md | Paying | About paying\n");
+    }
+
+    @Test
+    void returnsEveryChosenAreaWhenTogetherTheyAreExactlyTheBudget() {
+        model.answer(routing(true, "network", "billing"));
+
+        ContextAnswer answer = open(AREAS, LIMIT).findContext("[tenant] how do I pay?", 80);
+
+        assertThat(answer).isInstanceOfSatisfying(ContextAnswer.Pages.class, pages -> assertThat(pages.areasChosen())
+                .containsExactly("network", "billing"));
     }
 
     @Test
     void returnsTheFirstAreaAloneWhenTheChosenAreasTogetherExceedTheBudget() {
         model.answer(routing(true, "network", "billing"));
 
-        ContextAnswer answer = open(AREAS, 1_000).findContext("[tenant] how do I pay?", 79);
+        ContextAnswer answer = open(AREAS, LIMIT).findContext("[tenant] how do I pay?", 79);
 
         assertThat(answer).isInstanceOfSatisfying(ContextAnswer.Pages.class, pages -> {
             assertThat(pages.pages())
@@ -192,9 +222,60 @@ class RoutedContextModeTest {
     void failsAndIsNotRetriedWhenTheFirstAreaAloneExceedsTheBudget() {
         model.answer(routing(true, "billing", "network"));
 
-        ContextAnswer answer = open(AREAS, 1_000).findContext("[tenant] how do I pay?", 59);
+        ContextAnswer answer = open(AREAS, LIMIT).findContext("[tenant] how do I pay?", 59);
 
         assertThat(answer).isEqualTo(new ContextAnswer.Failed(RoutedDocumentationSession.AREA_TOO_LARGE, false));
+    }
+
+    @Test
+    void returnsTheFirstAreaWhenItIsExactlyTheBudget() {
+        model.answer(routing(true, "billing", "network"));
+
+        ContextAnswer answer = open(AREAS, LIMIT).findContext("[tenant] how do I pay?", 60);
+
+        assertThat(answer).isInstanceOfSatisfying(ContextAnswer.Pages.class, pages -> assertThat(pages.areasChosen())
+                .containsExactly("billing"));
+    }
+
+    @Test
+    void failsWithoutCallingTheModelAndIsNotRetriedWhenTheIndexThreadAndPromptExceedTheInputLimit() {
+        String thread = "[tenant] " + "x".repeat(LIMIT * 4);
+
+        ContextAnswer answer = open(AREAS, LIMIT).findContext(thread, 1_000);
+
+        assertThat(answer).isEqualTo(new ContextAnswer.Failed(ContextAnswer.Failed.CONTEXT_TOO_LARGE, false));
+        assertThat(model.requests).isEmpty();
+    }
+
+    @Test
+    void countsAnAreaNamedTwiceOnce() {
+        model.answer("{\"question\": \"How?\", \"tags\": [], \"is_documentation_question\": true,"
+                + " \"areas\": [\"billing\", \"billing\", \"network\"], \"reason\": \"Because.\"}");
+
+        ContextAnswer answer = open(AREAS, LIMIT).findContext("[tenant] how do I pay?", 1_000);
+
+        assertThat(answer).isInstanceOfSatisfying(ContextAnswer.Pages.class, pages -> assertThat(pages.areasChosen())
+                .containsExactly("billing", "network"));
+    }
+
+    @Test
+    void readsAnAnswerInACodeFenceAndOneWhoseTagsAreNotAList() {
+        model.answer("```json\n{\"question\": \"How?\", \"tags\": \"billing\", \"is_documentation_question\": true,"
+                + " \"areas\": [], \"reason\": \"Because.\"}\n```");
+
+        ContextAnswer answer = open(AREAS, LIMIT).findContext("[tenant] how do I pay?", 1_000);
+
+        assertThat(answer)
+                .isEqualTo(new ContextAnswer.NothingCovers("Because.", new DistilledQuestion("How?", List.of())));
+    }
+
+    @Test
+    void reportsNoDocumentationQuestionWhateverAreasComeWithIt() {
+        model.answer(routing(false, "billing"));
+
+        ContextAnswer answer = open(AREAS, LIMIT).findContext("[tenant] thanks, sorted", 1_000);
+
+        assertThat(answer).isEqualTo(new ContextAnswer.NotADocumentationQuestion(REASON, QUESTION));
     }
 
     @Test
@@ -205,7 +286,7 @@ class RoutedContextModeTest {
                 new DocumentationPage("network/ingress.md", "network", "ingress"));
         model.answer(routing(true, "billing"));
 
-        open(pages, 1_000).findContext("[tenant] how do I pay?", 1_000);
+        open(pages, LIMIT).findContext("[tenant] how do I pay?", 1_000);
 
         assertThat(model.lastPrompt())
                 .contains("billing/invoices.md |  | Paying  invoices\n")
@@ -216,7 +297,7 @@ class RoutedContextModeTest {
     void reportsAFailedRoutingCallAsAProviderError() {
         model.fail(new RateLimitException("slow down"));
 
-        ContextAnswer answer = open(AREAS, 1_000).findContext("[tenant] how do I pay?", 1_000);
+        ContextAnswer answer = open(AREAS, LIMIT).findContext("[tenant] how do I pay?", 1_000);
 
         assertThat(answer).isEqualTo(ContextAnswer.Failed.providerError());
     }
@@ -229,20 +310,28 @@ class RoutedContextModeTest {
                 "{\"question\": \"\", \"tags\": [], \"is_documentation_question\": true, \"areas\": [],"
                         + " \"reason\": \"Because.\"}",
                 "{\"question\": \"How?\", \"tags\": [], \"is_documentation_question\": true, \"reason\": \"Because.\"}",
+                "{\"question\": \"\", \"tags\": [], \"is_documentation_question\": false, \"areas\": [],"
+                        + " \"reason\": \"Because.\"}",
+                "{\"question\": \"How?\", \"tags\": [], \"is_documentation_question\": true, \"areas\": [],"
+                        + " \"reason\": \" \"}",
+                "{\"question\": \"How?\", \"tags\": [], \"is_documentation_question\": \"yes\", \"areas\": [],"
+                        + " \"reason\": \"Because.\"}",
+                "{\"question\": \"How?\", \"tags\": [], \"is_documentation_question\": true,"
+                        + " \"areas\": \"billing\", \"reason\": \"Because.\"}",
                 "{\"question\": \"How?\", \"tags\": [], \"is_documentation_question\": true,"
                         + " \"areas\": [\"billing\", \"network\", \"security\"], \"reason\": \"Because.\"}"
             })
     void reportsAnAnswerThatCannotBeReadOrBreaksTheContractAsInvalid(String text) {
         model.answer(text);
 
-        ContextAnswer answer = open(AREAS, 1_000).findContext("[tenant] how do I pay?", 1_000);
+        ContextAnswer answer = open(AREAS, LIMIT).findContext("[tenant] how do I pay?", 1_000);
 
         assertThat(answer).isEqualTo(ContextAnswer.Failed.invalidResponse());
     }
 
     @Test
     void reportsTheVersionItWasGiven() {
-        assertThat(open(AREAS, 1_000).version()).isEqualTo("v1");
+        assertThat(open(AREAS, LIMIT).version()).isEqualTo("v1");
     }
 
     @Test
@@ -250,7 +339,7 @@ class RoutedContextModeTest {
         List<DocumentationPage> pages = List.of(
                 new DocumentationPage("install.md", null, "install"), new DocumentationPage("faq.md", null, "faq"));
 
-        assertThat(mode(2).open(pages, "v1", 1_000))
+        assertThat(mode(2).open(pages, "v1", LIMIT))
                 .isInstanceOfSatisfying(OpenResult.Unavailable.class, unavailable -> assertThat(unavailable.reason())
                         .contains("no areas")
                         .contains("documentation-analysis.context-mode set to routed")
@@ -264,18 +353,36 @@ class RoutedContextModeTest {
                 twentyTokens("glossary.md", null),
                 new DocumentationPage("billing/invoices.md", "billing", "invoices"));
 
-        assertThat(mode(2).open(pages, "v1", 39))
+        assertThat(mode(2).open(pages, "v1", RESERVE + 39))
                 .isInstanceOfSatisfying(OpenResult.Unavailable.class, unavailable -> assertThat(unavailable.reason())
                         .contains("pages that belong to no area are estimated at 40 tokens")
-                        .contains("documentation-analysis.target-input-tokens (39)")
+                        .contains("documentation-analysis.target-input-tokens (" + (RESERVE + 39) + ") less the " + RESERVE
+                                + " tokens kept for the thread and the prompt")
                         .contains("documentation-analysis.context-mode set to routed")
                         .satisfies(RoutedContextModeTest::namesNoSourceAndNoOtherMode));
-        assertThat(mode(2).open(pages, "v1", 40)).isInstanceOf(OpenResult.Opened.class);
+        assertThat(mode(2).open(pages, "v1", RESERVE + 40)).isInstanceOf(OpenResult.Opened.class);
+    }
+
+    @Test
+    void isUnavailableWithoutNamingASourceWhenTheIndexAloneExceedsTheInputLimitLessTheReserve() {
+        List<DocumentationPage> pages = IntStream.range(0, 40)
+                .mapToObj(i -> new DocumentationPage("billing/page-" + i + ".md", "billing", "# Page " + i))
+                .toList();
+
+        assertThat(mode(2).open(pages, "v1", RESERVE + 100))
+                .isInstanceOfSatisfying(OpenResult.Unavailable.class, unavailable -> assertThat(unavailable.reason())
+                        .contains("index of the documentation's pages is estimated at")
+                        .contains("less the " + RESERVE + " tokens kept for the thread and the prompt")
+                        .contains("documentation-analysis.context-mode set to routed")
+                        .satisfies(RoutedContextModeTest::namesNoSourceAndNoOtherMode));
     }
 
     @Test
     void warnsWithoutNamingASourceOfAnAreaThatWithThePagesOfNoAreaExceedsTheInputLimit() {
-        assertThat(mode(2).open(AREAS, "v1", 59)).isInstanceOf(OpenResult.Opened.class);
+        assertThat(mode(2).open(AREAS, "v1", RESERVE + 60)).isInstanceOf(OpenResult.Opened.class);
+        assertThat(logged.list).isEmpty();
+
+        assertThat(mode(2).open(AREAS, "v1", RESERVE + 59)).isInstanceOf(OpenResult.Opened.class);
 
         assertThat(logged.list)
                 .filteredOn(event -> event.getLevel() == Level.WARN)
@@ -289,7 +396,7 @@ class RoutedContextModeTest {
     @Test
     void canBeRunLocallyOnTheStubModel() {
         RoutedContextMode mode = new RoutedContextMode(new StubChatModel(), analysisService, props(2));
-        OpenResult opened = mode.open(AREAS, "v1", 1_000);
+        OpenResult opened = mode.open(AREAS, "v1", LIMIT);
         assertThat(opened).isInstanceOf(OpenResult.Opened.class);
         DocumentationSession session = ((OpenResult.Opened) opened).session();
 
@@ -318,6 +425,13 @@ class RoutedContextModeTest {
         assertThat(List.of(moreAreas, mode(2).fingerprint()))
                 .doesNotContain(base)
                 .doesNotHaveDuplicates();
+    }
+
+    @Test
+    void changesItsFingerprintWithTheAreasPerTicketEvenWhenThePromptDoesNotNameThem() {
+        routingPromptIs("Route the thread.");
+
+        assertThat(mode(2).fingerprint()).isNotEqualTo(mode(3).fingerprint());
     }
 
     @Test

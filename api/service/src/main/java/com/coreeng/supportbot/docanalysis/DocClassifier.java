@@ -94,8 +94,8 @@ public class DocClassifier {
     private final Clock clock;
 
     /**
-     * @throws AnalysisPromptLoadException when no classification prompt is in use, which no ticket
-     *     can get past
+     * @throws AnalysisPromptLoadException when a prompt the analysis sends is not in use, which no
+     *     ticket can get past
      * @throws RuntimeException what the thread fetch, the source or the model call threw while this
      *     thread was interrupted, with the interrupt flag still set and nothing saved; or what the
      *     repository threw when a save failed
@@ -129,6 +129,8 @@ public class DocClassifier {
         ContextAnswer context;
         try {
             context = session.findContext(thread, budget);
+        } catch (AnalysisPromptLoadException e) {
+            throw e;
         } catch (RuntimeException e) {
             rethrowIfInterrupted(e);
             log.error("The documentation source failed on ticket {}", ticketId, e);

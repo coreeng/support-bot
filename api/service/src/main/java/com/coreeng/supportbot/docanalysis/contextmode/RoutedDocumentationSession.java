@@ -7,6 +7,7 @@ import com.coreeng.supportbot.docanalysis.DistilledQuestion;
 import com.coreeng.supportbot.docanalysis.DocumentationSession;
 import com.coreeng.supportbot.docanalysis.InputTag;
 import com.coreeng.supportbot.docanalysis.ModelInput;
+import com.coreeng.supportbot.docanalysis.TokenEstimator;
 import dev.langchain4j.data.message.UserMessage;
 import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.model.chat.request.ChatRequest;
@@ -37,15 +38,22 @@ final class RoutedDocumentationSession implements DocumentationSession {
     private final ChatModel chatModel;
     private final Supplier<String> instructions;
     private final int maxAreas;
+    private final int targetInputTokens;
 
     /** @param instructions the routing prompt as it is sent, read for each thread */
     RoutedDocumentationSession(
-            String version, PageIndex index, ChatModel chatModel, Supplier<String> instructions, int maxAreas) {
+            String version,
+            PageIndex index,
+            ChatModel chatModel,
+            Supplier<String> instructions,
+            int maxAreas,
+            int targetInputTokens) {
         this.version = version;
         this.index = index;
         this.chatModel = chatModel;
         this.instructions = instructions;
         this.maxAreas = maxAreas;
+        this.targetInputTokens = targetInputTokens;
     }
 
     @Override
@@ -59,6 +67,11 @@ final class RoutedDocumentationSession implements DocumentationSession {
                 .part(InputTag.PAGE_INDEX, index.text())
                 .part(InputTag.THREAD, thread)
                 .instructions(instructions.get());
+        // The budget is what the classifying call has left for pages. This call sends the index and
+        // its own prompt instead, so it is sized on its own.
+        if (TokenEstimator.estimate(input) > targetInputTokens) {
+            return new ContextAnswer.Failed(ContextAnswer.Failed.CONTEXT_TOO_LARGE, false);
+        }
 
         ChatResponse response;
         try {

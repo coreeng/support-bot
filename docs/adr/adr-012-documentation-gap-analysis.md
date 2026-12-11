@@ -107,8 +107,8 @@ pages of any source that holds pages, so it is not tied to GitHub.
   real tickets.
 - ⚠️ **Narrowing by area can answer `missing` without reading a page.** When the first call finds
   no area that covers the question, the ticket is recorded as `missing` from the index alone: each
-  page's path, title and description, not its text. A page that answers the question under a poor
-  title can be missed this way.
+  page's path, title and description, not its text. Pages that belong to no area are not in the
+  index. A page that answers the question under a poor title can be missed this way.
 - ⚠️ **Narrowing by area depends on how the documentation is organised.** A repository that is not
   arranged in areas, or that has one very large area, does not fit.
 - ⚠️ **Two ways to supply documentation** have to be maintained, documented and chosen between.

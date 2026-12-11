@@ -9,6 +9,7 @@ import com.coreeng.supportbot.config.ContextModeType;
 import com.coreeng.supportbot.docanalysis.DocumentationPage;
 import com.coreeng.supportbot.docanalysis.Fingerprint;
 import com.coreeng.supportbot.docanalysis.OpenResult;
+import com.coreeng.supportbot.docanalysis.TokenEstimator;
 import dev.langchain4j.model.chat.ChatModel;
 import java.util.List;
 import lombok.extern.slf4j.Slf4j;
@@ -66,28 +67,36 @@ final class RoutedContextMode implements ContextMode {
         if (index.areaNames().isEmpty()) {
             return new OpenResult.Unavailable(NO_AREAS);
         }
+        int room = targetInputTokens - THREAD_AND_PROMPT_RESERVE;
+        String limit = "documentation-analysis.target-input-tokens (" + targetInputTokens + ") less the "
+                + THREAD_AND_PROMPT_RESERVE + " tokens kept for the thread and the prompt";
+        int indexTokens = TokenEstimator.estimate(index.text());
+        if (indexTokens > room) {
+            return new OpenResult.Unavailable("The index of the documentation's pages is estimated at " + indexTokens
+                    + " tokens, more than " + limit + ". With documentation-analysis.context-mode set to " + label()
+                    + ", the index is sent with every ticket, so it has to fit within that.");
+        }
         int tokensWithoutArea = index.tokensWithoutArea();
-        if (tokensWithoutArea > targetInputTokens) {
+        if (tokensWithoutArea > room) {
             return new OpenResult.Unavailable("The pages that belong to no area are estimated at " + tokensWithoutArea
-                    + " tokens, more than documentation-analysis.target-input-tokens (" + targetInputTokens + ")."
-                    + " With documentation-analysis.context-mode set to " + label() + ", they are sent with every"
-                    + " ticket, so they have to fit within that limit.");
+                    + " tokens, more than " + limit + ". With documentation-analysis.context-mode set to " + label()
+                    + ", they are sent with every ticket, so they have to fit within that.");
         }
         for (String area : index.areaNames()) {
             int tokens = tokensWithoutArea + index.areaTokens(area);
-            if (tokens > targetInputTokens) {
+            if (tokens > room) {
                 log.atWarn()
                         .log(
                                 "Area {} is estimated at {} tokens with the pages that belong to no area, more than"
-                                        + " documentation-analysis.target-input-tokens ({}); its tickets will fail with {}",
+                                        + " {}; its tickets will fail with {}",
                                 area,
                                 tokens,
-                                targetInputTokens,
+                                limit,
                                 RoutedDocumentationSession.AREA_TOO_LARGE);
             }
         }
-        return new OpenResult.Opened(
-                new RoutedDocumentationSession(version, index, chatModel, this::routingPromptAsSent, maxAreas));
+        return new OpenResult.Opened(new RoutedDocumentationSession(
+                version, index, chatModel, this::routingPromptAsSent, maxAreas, targetInputTokens));
     }
 
     private String routingPromptAsSent() {
