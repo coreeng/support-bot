@@ -212,7 +212,7 @@ describe("TeamSelector", () => {
     const user = await openMenu();
     await user.click(screen.getByRole("menuitem", { name: /Leadership Team/ }));
 
-    expect(mockReplace).toHaveBeenCalledWith(expect.stringContaining("team=Leadership+Team"));
+    expect(mockReplace).toHaveBeenCalledWith(expect.stringContaining("team=Leadership+Team"), { scroll: false });
     expect(setSelectedTeam).not.toHaveBeenCalledWith("Leadership Team");
   });
 
@@ -286,7 +286,7 @@ describe("TeamSelector", () => {
     expect(modal).toBeInTheDocument();
     expect(within(modal).getByText(/OldTeam/)).toBeInTheDocument();
     expect(within(modal).getByText(/Tenant A/)).toBeInTheDocument();
-    expect(mockReplace).toHaveBeenCalledWith(expect.stringContaining("team=Tenant+A"));
+    expect(mockReplace).toHaveBeenCalledWith(expect.stringContaining("team=Tenant+A"), { scroll: false });
     expect(mockReplace).not.toHaveBeenCalledWith(expect.stringContaining("OldTeam"));
   });
 
@@ -311,6 +311,6 @@ describe("TeamSelector", () => {
 
     // Selecting it writes the immutable code into the URL.
     await user.click(screen.getByRole("menuitem", { name: /PE Core/ }));
-    expect(mockReplace).toHaveBeenCalledWith(expect.stringContaining("team=pe"));
+    expect(mockReplace).toHaveBeenCalledWith(expect.stringContaining("team=pe"), { scroll: false });
   });
 });
