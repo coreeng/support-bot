@@ -141,13 +141,13 @@ public class DocAnalysisRunService {
         if (asyncJobRepository.findJob(JOB_ID) != null) {
             return StartResult.ALREADY_ACTIVE;
         }
+        if (due(from, to, classifier.currentPromptId()).isEmpty()) {
+            return StartResult.NOTHING_DUE;
+        }
         StopReason stopped = state.get().stopped();
         Instant retryAt = stopped == null ? null : stopped.retryAt();
         if (retryAt != null && clock.instant().isBefore(retryAt)) {
             return StartResult.HELD_OFF;
-        }
-        if (due(from, to, classifier.currentPromptId()).isEmpty()) {
-            return StartResult.NOTHING_DUE;
         }
         if (attemptsLeftToday() <= 0) {
             state.set(new DocAnalysisRunState(null, new StopReason.DailyLimitReached()));
@@ -279,6 +279,7 @@ public class DocAnalysisRunService {
         state.set(new DocAnalysisRunState(new Progress(from, to, 0, due.size()), null));
         List<TicketId> providerFailures = new ArrayList<>();
         int threadFetchFailures = 0;
+        boolean threadsLeftUnfetched = false;
         int done = 0;
         for (TicketToClassify ticket : due) {
             if (done >= allowed) {
@@ -291,6 +292,7 @@ public class DocAnalysisRunService {
             ClassificationOutcome outcome = classifyRetrying(session, ticket);
             if (outcome instanceof ClassificationOutcome.ThreadFetchFailed) {
                 threadFetchFailures++;
+                threadsLeftUnfetched = true;
                 if (threadFetchFailures == THREAD_FETCH_FAILURE_STREAK) {
                     Instant retryAt = retryAt();
                     log.warn(
@@ -319,6 +321,17 @@ public class DocAnalysisRunService {
             }
             done++;
             state.set(new DocAnalysisRunState(new Progress(from, to, done, due.size()), null));
+        }
+        if (threadsLeftUnfetched) {
+            // Nothing was recorded against those tickets, so they are still due: without a stop, the
+            // next request would start the same run again.
+            Instant retryAt = retryAt();
+            log.warn(
+                    "Documentation analysis for {}..{} ended with threads Slack did not return; next run from {}",
+                    from,
+                    to,
+                    retryAt);
+            return new StopReason.SlackOutage(retryAt);
         }
         log.info("Documentation analysis for {}..{} completed: {} ticket(s)", from, to, done);
         return null;

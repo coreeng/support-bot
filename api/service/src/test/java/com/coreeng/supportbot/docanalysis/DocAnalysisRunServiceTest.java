@@ -283,7 +283,38 @@ class DocAnalysisRunServiceTest {
         service.start(FROM, TO);
 
         assertThat(classified).contains(id(8));
-        assertThat(service.state()).isEqualTo(DocAnalysisRunState.IDLE);
+    }
+
+    @Test
+    void holdsOffNewRunsWhenARunEndsWithThreadsSlackDidNotReturn() {
+        due = tickets(1, 2, 3);
+        outcomes(1, threadFetchFailed(1));
+        outcomes(3, threadFetchFailed(3));
+        DocAnalysisRunService service = service();
+
+        service.start(FROM, TO);
+
+        assertThat(classified).containsExactly(id(1), id(2), id(3));
+        Instant retryAt = NOW.plus(RUN_RETRY_DELAY);
+        assertThat(service.state().stopped()).isEqualTo(new StopReason.SlackOutage(retryAt));
+        assertThat(asyncJobs.findJob(DocAnalysisRunService.JOB_ID)).isNull();
+
+        clock.set(NOW.plus(Duration.ofMinutes(1)));
+        assertThat(service.start(FROM, TO)).isEqualTo(StartResult.HELD_OFF);
+        assertThat(classified).hasSize(3);
+    }
+
+    @Test
+    void saysNothingIsDueEvenWhileNewRunsAreHeldOff() {
+        due = tickets(1, 2, 3);
+        IntStream.rangeClosed(1, 3).forEach(ticket -> outcomes(ticket, threadFetchFailed(ticket)));
+        DocAnalysisRunService service = service();
+        service.start(FROM, TO);
+        assertThat(service.start(FROM, TO)).isEqualTo(StartResult.HELD_OFF);
+
+        due = List.of();
+
+        assertThat(service.start(FROM, TO)).isEqualTo(StartResult.NOTHING_DUE);
     }
 
     @Test

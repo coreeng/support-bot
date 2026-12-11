@@ -396,7 +396,7 @@ documentation-analysis:
   max-tickets-per-day: ${DOCUMENTATION_ANALYSIS_MAX_TICKETS_PER_DAY:500} # Distinct tickets attempted in any 24 hours
   failure-retry-delay: ${DOCUMENTATION_ANALYSIS_FAILURE_RETRY_DELAY:24h} # Wait before a failed ticket is attempted again
   max-attempts: ${DOCUMENTATION_ANALYSIS_MAX_ATTEMPTS:3} # Failed attempts before a ticket waits for a prompt or setting change
-  run-retry-delay: ${DOCUMENTATION_ANALYSIS_RUN_RETRY_DELAY:15m} # Wait before a run starts again after an LLM provider or Slack outage stopped one
+  run-retry-delay: ${DOCUMENTATION_ANALYSIS_RUN_RETRY_DELAY:15m} # Wait before a run starts again after one stopped for anything but the daily limit
   context-mode: ${DOCUMENTATION_ANALYSIS_CONTEXT_MODE:whole} # How pages are chosen for a ticket; whole: every page is sent with every ticket
   source:
     type: ${DOCUMENTATION_ANALYSIS_SOURCE_TYPE:github} # Which source supplies the documentation: github
@@ -782,7 +782,7 @@ Set these on the **API**:
 | `DOCUMENTATION_ANALYSIS_MAX_TICKETS_PER_DAY` | Distinct tickets attempted in any 24 hours; the cost limit. A ticket attempted again within that time, after a prompt change or a retry, counts once, so the model calls made can exceed it. Default `500`. |
 | `DOCUMENTATION_ANALYSIS_FAILURE_RETRY_DELAY` | Wait before a failed ticket is attempted again. Default `24h`. |
 | `DOCUMENTATION_ANALYSIS_MAX_ATTEMPTS` | Failed attempts before a ticket waits for a prompt or setting change. Default `3`. |
-| `DOCUMENTATION_ANALYSIS_RUN_RETRY_DELAY` | Wait before a run starts again after an LLM provider or Slack outage stopped one. Default `15m`. |
+| `DOCUMENTATION_ANALYSIS_RUN_RETRY_DELAY` | Wait before a run starts again after one stopped for anything but the daily limit: an LLM provider or Slack outage, documentation that could not be read, or an unexpected error. Default `15m`. |
 | `DOCUMENTATION_ANALYSIS_CONTEXT_MODE` | How pages are chosen for a ticket. Default `whole`, the only value: every page with every ticket, so the documentation has to fit in `target-input-tokens` less the 10,000 tokens kept for the thread and the prompt. |
 | `DOCUMENTATION_ANALYSIS_SOURCE_TYPE` | The documentation source. Default `github`, the only one. |
 | `DOCUMENTATION_ANALYSIS_SOURCE_GITHUB_REPOSITORY` | The documentation repository, `owner/name`. Required with the GitHub source. |

@@ -43,7 +43,10 @@ public record DocAnalysisRunState(
         /** Five tickets in a row failed on the provider; no run starts before {@code retryAt}. */
         record ProviderOutage(Instant retryAt) implements StopReason {}
 
-        /** Three threads in a row could not be fetched from Slack; no run starts before {@code retryAt}. */
+        /**
+         * A Slack outage kept threads from being fetched: three in a row, which stopped the run, or
+         * fewer by its end. No run starts before {@code retryAt}.
+         */
         record SlackOutage(Instant retryAt) implements StopReason {}
 
         record DailyLimitReached() implements StopReason {}
