@@ -739,19 +739,41 @@ feature is being built and has no page yet; these settings exist so that it can 
 ### GitHub source
 
 Reads the documentation from one GitHub repository. It needs `repository` (`owner/name`, using
-letters, digits, `-`, `_` and `.`). The `branch` must not start with `-` or contain whitespace. The
+letters, digits, `-`, `_` and `.`). The `branch` must not start with `-`, contain whitespace or
+`..`, or have a part (between `/`) that starts with `.`; Git refuses such branch names too. The
 `path` is the directory holding the documentation, relative to the repository root and without
 `..`; leave it empty or set it to `.` for documentation at the root. Each of `file-extensions`
 starts with `.`. `copy-location` is where the bot keeps its copy: an absolute path other than `/`.
 The bot deletes the copies there that it no longer holds, so the directory must be used only by
 this bot pod and not shared.
 
+The bot creates `copy-location` readable by its own user alone. When the directory is already
+there, startup fails unless the bot's user owns it; when others can open it, the bot empties it,
+restricts it to its own user and fetches the copy again rather than trusting it. On a file system
+without POSIX permissions these checks are skipped. A volume's mount point, such as the root of an
+`emptyDir` or a persistent volume, is usually owned by `root`, so point `copy-location` at a
+subdirectory inside the volume, not at the mount point itself (or `/tmp`).
+
+When a fetch fails, the bot keeps using the copy it holds, however old, and waits before trying
+again: 15 minutes, or `max-copy-age` when that is shorter. A fetch also fails when the repository
+archive unpacks to more than 4 GiB in all, counting the files left out, when one archive entry's
+headers exceed 1 MiB, or when the archive holds a sparse entry, which GitHub's archives never do.
+
 GitHub credentials are read from `pr-review-tracking.github`
 (see [PR review tracking](#pr-review-tracking)), whether or not PR tracking is enabled. When the
 `enabled` setting is `true` with this source, with or without an LLM provider, startup fails,
 naming the setting, unless that block holds usable credentials: a `token` with `auth-mode: token`,
-or `app-id`, `installation-id` and `private-key-pem` with `auth-mode: app`. They need read access
-to the documentation repository's contents.
+or `app-id`, `installation-id` and `private-key-pem` with `auth-mode: app`. See
+[Token permissions](#token-permissions) for what they need on the documentation repository.
+
+There is one connection for both features, so:
+
+- the documentation repository must be on the GitHub host that `api-base-url` names, the same as
+  the tracked repositories;
+- with `auth-mode: app`, the App installation that `installation-id` names must include the
+  documentation repository;
+- both features spend the same GitHub rate limit. A fetch costs one branch lookup and, when the
+  branch has moved, one archive download.
 
 ### Environment variables
 
@@ -968,6 +990,12 @@ The bot only ever **reads** from the provider — it never writes to PRs/MRs.
 Grant the minimum read scopes:
 
 **GitHub** (`github` block):
+
+These are what PR tracking needs. When documentation analysis uses the
+[GitHub source](#github-source), the same credentials also need **Contents: Read** and
+**Metadata: Read** on the documentation repository (classic PAT: `repo` for a private
+repository; nothing more for a public one). Documentation analysis needs no other
+permission, so with PR tracking off those two on the documentation repository are enough.
 
 - **`auth-mode: token`** (a Personal Access Token in `github.token`):
   - Classic PAT: `repo` (read PRs, reviews, and file contents on **private**

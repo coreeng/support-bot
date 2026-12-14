@@ -78,6 +78,28 @@ class GitHubArchiveClientTest {
                 .containsExactly(new Request("/api/v3/repos/example-org/docs/branches/release/1.0%20beta", CREDENTIAL));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"..", ".", "../../x", "release/../main", "main/."})
+    void refusesABranchWithADotPartWithoutCallingGitHub(String branch) {
+        api.respond(exchange -> send(exchange, 200, "{\"commit\":{\"sha\":\"abc123\"}}"));
+        GitHubArchiveClient enterprise = client(api.url() + "/api/v3", () -> CREDENTIAL, PATIENT);
+
+        assertThatThrownBy(() -> enterprise.getBranchHeadCommit(REPOSITORY, branch))
+                .isInstanceOf(GitHubApiException.class)
+                .hasMessageContaining("'.' or '..' part");
+        assertThat(api.requests).isEmpty();
+    }
+
+    @Test
+    void refusesToDownloadACommitWithADotPartWithoutCallingGitHub() {
+        api.respond(exchange -> send(exchange, 200, "archive"));
+
+        assertThatThrownBy(() -> client(PATIENT).downloadArchive(REPOSITORY, "../../x", archive -> 0))
+                .isInstanceOf(GitHubApiException.class)
+                .hasMessageContaining("'.' or '..' part");
+        assertThat(api.requests).isEmpty();
+    }
+
     @Test
     void reportsAMissingRepositoryOrBranchAs404() {
         api.respond(exchange -> send(exchange, 404, "{\"message\":\"Not Found\"}"));

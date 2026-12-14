@@ -15,6 +15,7 @@ import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodyHandlers;
 import java.time.Duration;
 import java.util.Arrays;
+import java.util.List;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -288,8 +289,18 @@ public final class GitHubArchiveClient implements AutoCloseable {
         return "https".equalsIgnoreCase(uri.getScheme()) ? 443 : 80;
     }
 
+    /**
+     * Encodes each part of a repository name, branch or commit for the address. A {@code .} or
+     * {@code ..} part is refused rather than sent: {@link URI#resolve} would drop it and the parent
+     * before it, moving the call to another GitHub API address. The settings refuse such a branch,
+     * so this also covers a commit named by GitHub's own answer.
+     */
     private static String encodePath(String path) {
-        return Arrays.stream(path.split("/", -1))
+        List<String> segments = Arrays.asList(path.split("/", -1));
+        if (segments.contains(".") || segments.contains("..")) {
+            throw new GitHubApiException(0, "Refusing a GitHub API path with a '.' or '..' part: " + path);
+        }
+        return segments.stream()
                 .map(segment -> URLEncoder.encode(segment, UTF_8).replace("+", "%20"))
                 .collect(Collectors.joining("/"));
     }

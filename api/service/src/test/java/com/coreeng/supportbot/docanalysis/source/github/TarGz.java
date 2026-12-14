@@ -5,6 +5,8 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.file.attribute.FileTime;
+import java.time.Instant;
 import java.util.zip.GZIPOutputStream;
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
 import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream;
@@ -14,6 +16,12 @@ import org.apache.commons.compress.archivers.tar.TarConstants;
 final class TarGz {
 
     static final String TOP = "example-org-docs-c0ffee/";
+
+    /**
+     * Whole seconds, as GitHub's archives have. A time with a fraction would make the writer put an
+     * extended header before every entry, splitting a {@link #header} from the entry it is for.
+     */
+    private static final FileTime MODIFIED = FileTime.from(Instant.parse("2026-11-02T09:00:00Z"));
 
     private final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
     private final TarArchiveOutputStream tar;
@@ -31,6 +39,14 @@ final class TarGz {
 
     static TarGz archive() {
         return new TarGz();
+    }
+
+    /**
+     * Adds a header entry, such as a GNU long name or a POSIX extended header, written as is so
+     * that it can be larger than the writer would make it.
+     */
+    TarGz header(byte type, String content) {
+        return file(new TarArchiveEntry("././@LongLink", type), content.getBytes(UTF_8));
     }
 
     TarGz file(String path, String content) {
@@ -71,6 +87,7 @@ final class TarGz {
     }
 
     private TarGz file(TarArchiveEntry entry, byte[] content) {
+        entry.setLastModifiedTime(MODIFIED);
         entry.setSize(content.length);
         try {
             tar.putArchiveEntry(entry);
@@ -83,6 +100,7 @@ final class TarGz {
     }
 
     private TarGz put(TarArchiveEntry entry) {
+        entry.setLastModifiedTime(MODIFIED);
         try {
             tar.putArchiveEntry(entry);
             tar.closeArchiveEntry();

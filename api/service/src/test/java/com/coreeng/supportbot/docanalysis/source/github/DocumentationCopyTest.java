@@ -3,6 +3,7 @@ package com.coreeng.supportbot.docanalysis.source.github;
 import static com.coreeng.supportbot.docanalysis.source.github.ArchiveExtractorTest.filesIn;
 import static com.coreeng.supportbot.docanalysis.source.github.TarGz.archive;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -24,6 +25,8 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -32,6 +35,7 @@ import java.time.ZoneOffset;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -47,6 +51,7 @@ class DocumentationCopyTest {
 
     private static final String REPOSITORY = "example-org/docs";
     private static final Instant START = Instant.parse("2026-11-02T09:00:00Z");
+    private static final Set<PosixFilePermission> OWNER_ONLY = PosixFilePermissions.fromString("rwx------");
 
     @TempDir
     Path temp;
@@ -128,6 +133,120 @@ class DocumentationCopyTest {
 
         assertThat(documentation.refresh()).isEmpty();
         assertThat(documentation.current()).isEmpty();
+    }
+
+    @Test
+    void waitsBeforeFetchingAgainAfterAFailedFetch() {
+        when(gitHub.getBranchHeadCommit(REPOSITORY, "main"))
+                .thenThrow(new GitHubApiException(429, "rate limited"))
+                .thenReturn("c1");
+        downloadIs("c1", archive().file("docs/index.md", "index"));
+        DocumentationCopy documentation = newCopy();
+        assertThat(documentation.refresh()).isEmpty();
+
+        clock.advance(DocumentationCopy.MAX_FETCH_RETRY_DELAY.minusSeconds(1));
+        assertThat(documentation.refresh()).isEmpty();
+        verify(gitHub, times(1)).getBranchHeadCommit(REPOSITORY, "main");
+
+        clock.advance(Duration.ofSeconds(1));
+        assertThat(documentation.refresh()).isPresent();
+    }
+
+    @Test
+    void keepsUsingAnExpiredCopyWithoutFetchingForAWhileAfterAFailedRefresh() throws IOException {
+        headIs("c1", archive().file("docs/index.md", "index"));
+        DocumentationCopy documentation = newCopy();
+        HeldCopy held = documentation.refresh().orElseThrow();
+        clock.advance(Duration.ofHours(30));
+        when(gitHub.getBranchHeadCommit(REPOSITORY, "main")).thenThrow(new GitHubApiException(503, "unavailable"));
+        assertThat(documentation.refresh()).contains(held);
+
+        clock.advance(Duration.ofMinutes(10));
+
+        assertThat(documentation.refresh()).contains(held);
+        verify(gitHub, times(2)).getBranchHeadCommit(REPOSITORY, "main");
+        assertThat(filesIn(held.directory())).containsExactly("index.md");
+    }
+
+    @Test
+    void waitsNoLongerThanMaxCopyAgeAfterAFailedFetch() {
+        when(gitHub.getBranchHeadCommit(REPOSITORY, "main"))
+                .thenThrow(new GitHubApiException(503, "unavailable"))
+                .thenReturn("c1");
+        downloadIs("c1", archive().file("docs/index.md", "index"));
+        DocumentationCopy documentation = newCopy(settings(Duration.ofMinutes(5)));
+        assertThat(documentation.refresh()).isEmpty();
+
+        clock.advance(Duration.ofMinutes(5));
+
+        assertThat(documentation.refresh()).isPresent();
+    }
+
+    @Test
+    void createsTheCopyLocationForTheBotsUserAlone() throws IOException {
+        headIs("c1", archive().file("docs/index.md", "index"));
+
+        assertThat(newCopy().refresh()).isPresent();
+
+        assertThat(Files.getPosixFilePermissions(location())).isEqualTo(OWNER_ONLY);
+    }
+
+    @Test
+    void narrowsACopyLocationOpenToOthersAndFetchesTheCopyInItAgain() throws IOException {
+        headIs("c1", archive().file("docs/index.md", "index"));
+        HeldCopy fetched = newCopy().refresh().orElseThrow();
+        Files.setPosixFilePermissions(location(), PosixFilePermissions.fromString("rwxrwxrwx"));
+
+        DocumentationCopy restarted = newCopy();
+
+        assertThat(Files.getPosixFilePermissions(location())).isEqualTo(OWNER_ONLY);
+        assertThat(restarted.current()).isEmpty();
+        HeldCopy refetched = restarted.refresh().orElseThrow();
+        assertThat(refetched.directory()).isNotEqualTo(fetched.directory());
+        assertOnlyTheHeldCopyIsOnDisk(refetched);
+        verify(gitHub, times(2)).downloadArchive(eq(REPOSITORY), eq("c1"), any());
+    }
+
+    @Test
+    void stillDistrustsTheCopyAfterASecondRestartWithNoFetchInBetween() throws IOException {
+        headIs("c1", archive().file("docs/index.md", "index"));
+        assertThat(newCopy().refresh()).isPresent();
+        Files.setPosixFilePermissions(location(), PosixFilePermissions.fromString("rwxrwxrwx"));
+        Files.createSymbolicLink(location().resolve("copy.properties.tmp"), temp.resolve("elsewhere"));
+
+        assertThat(newCopy().current()).isEmpty();
+        DocumentationCopy restartedAgain = newCopy();
+
+        assertThat(restartedAgain.current()).isEmpty();
+        try (var entries = Files.list(location())) {
+            assertThat(entries).isEmpty();
+        }
+        verify(gitHub, times(1)).downloadArchive(eq(REPOSITORY), eq("c1"), any());
+    }
+
+    @Test
+    void stopsUsingTheCopyHeldWhenItsLocationWasOpenedToOthersSinceStartup() throws IOException {
+        headIs("c1", archive().file("docs/index.md", "index"));
+        DocumentationCopy documentation = newCopy();
+        HeldCopy held = documentation.refresh().orElseThrow();
+        Files.setPosixFilePermissions(location(), PosixFilePermissions.fromString("rwxr-xr-x"));
+        clock.advance(Duration.ofHours(30));
+        when(gitHub.downloadArchive(eq(REPOSITORY), eq("c1"), any()))
+                .thenThrow(new GitHubApiException(503, "unavailable"));
+
+        assertThat(documentation.refresh()).isEmpty();
+        assertThat(documentation.current()).isEmpty();
+        assertThat(Files.getPosixFilePermissions(location())).isEqualTo(OWNER_ONLY);
+        assertThat(held.directory()).doesNotExist();
+    }
+
+    @Test
+    void refusesACopyLocationThatIsNotADirectory() throws IOException {
+        Files.writeString(location(), "not a directory");
+
+        assertThatThrownBy(this::newCopy)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("documentation-analysis.source.github.copy-location");
     }
 
     @Test
@@ -228,6 +347,7 @@ class DocumentationCopyTest {
 
     @Test
     void removesWhatAnInterruptedFetchLeftBehind() throws IOException {
+        createOwnerOnlyLocation();
         Files.createDirectories(location().resolve("incoming/billing"));
         Files.writeString(location().resolve("incoming/billing/half.md"), "half");
         Files.createDirectories(location().resolve("copy-orphan"));
@@ -307,6 +427,7 @@ class DocumentationCopyTest {
     @Test
     void holdsNothingAndLeavesNoCopyWhenTheFirstPointerCannotBeWritten() throws IOException {
         headIs("c1", archive().file("docs/index.md", "index"));
+        createOwnerOnlyLocation();
         Files.createDirectories(location().resolve("copy.properties.tmp"));
 
         DocumentationCopy documentation = newCopy();
@@ -424,8 +545,12 @@ class DocumentationCopyTest {
     }
 
     private void headIs(String commit, TarGz archive) {
-        byte[] bytes = archive.build();
         when(gitHub.getBranchHeadCommit(REPOSITORY, "main")).thenReturn(commit);
+        downloadIs(commit, archive);
+    }
+
+    private void downloadIs(String commit, TarGz archive) {
+        byte[] bytes = archive.build();
         when(gitHub.downloadArchive(eq(REPOSITORY), eq(commit), any()))
                 .thenAnswer(invocation -> streamTo(invocation, new ByteArrayInputStream(bytes)));
     }
@@ -451,15 +576,24 @@ class DocumentationCopyTest {
         return settings(repository, "main", "docs", List.of(".md"));
     }
 
+    private DocumentationAnalysisProps.GitHub settings(Duration maxCopyAge) {
+        return settings(REPOSITORY, "main", "docs", List.of(".md"), maxCopyAge);
+    }
+
     private DocumentationAnalysisProps.GitHub settings(
             String repository, String branch, String path, List<String> fileExtensions) {
+        return settings(repository, branch, path, fileExtensions, Duration.ofHours(24));
+    }
+
+    private DocumentationAnalysisProps.GitHub settings(
+            String repository, String branch, String path, List<String> fileExtensions, Duration maxCopyAge) {
         return new DocumentationAnalysisProps.GitHub(
                 repository,
                 branch,
                 path,
                 fileExtensions,
                 location().toString(),
-                Duration.ofHours(24),
+                maxCopyAge,
                 DataSize.ofBytes(1_000),
                 3,
                 2);
@@ -467,6 +601,10 @@ class DocumentationCopyTest {
 
     private Path location() {
         return temp.resolve("documentation-analysis");
+    }
+
+    private void createOwnerOnlyLocation() throws IOException {
+        Files.createDirectory(location(), PosixFilePermissions.asFileAttribute(OWNER_ONLY));
     }
 
     private Path pointer() {

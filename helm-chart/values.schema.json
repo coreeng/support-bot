@@ -374,13 +374,25 @@
                       "additionalProperties": false,
                       "properties": {
                         "repository": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]*[A-Za-z0-9_-][A-Za-z0-9._-]*$" },
-                        "branch": { "type": "string", "pattern": "^[^-\\s][^\\s]*$" },
-                        "path": { "type": "string" },
+                        "branch": {
+                          "type": "string",
+                          "pattern": "^[^-\\s][^\\s]*$",
+                          "not": { "pattern": "\\.\\.|(^|/)\\." }
+                        },
+                        "path": {
+                          "type": "string",
+                          "not": { "pattern": "^\\s*/|(^\\s*|/)\\.\\.(/|\\s*$)" }
+                        },
                         "file-extensions": {
                           "type": "array",
-                          "items": { "type": "string" }
+                          "minItems": 1,
+                          "items": { "type": "string", "pattern": "^\\s*\\.\\s*\\S" }
                         },
-                        "copy-location": { "type": "string" },
+                        "copy-location": {
+                          "type": "string",
+                          "pattern": "^\\s*/",
+                          "not": { "pattern": "^\\s*(/+(\\.\\.?)?)*/*\\s*$" }
+                        },
                         "max-copy-age": { "type": "string", "pattern": "^([0-9]+(ns|us|ms|s|m|h|d)|[Pp][0-9A-Za-z.]+)$" },
                         "max-copy-size": { "type": "string", "pattern": "^[0-9]+(B|KB|MB|GB|TB)$" },
                         "max-files": { "type": "integer", "minimum": 1 },

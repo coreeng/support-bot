@@ -11,10 +11,14 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.util.Collections;
 import java.util.List;
 import java.util.stream.Stream;
+import org.apache.commons.compress.archivers.tar.TarConstants;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class ArchiveExtractorTest {
 
@@ -143,9 +147,84 @@ class ArchiveExtractorTest {
     }
 
     @Test
+    void failsWhenTheArchiveUnpacksToMoreThanTheLimitEvenInFilesItLeavesOut() {
+        byte[] tarGz = archive()
+                .file("docs/index.md", "index")
+                .file("assets/video.mp4", 20_000)
+                .build();
+        ArchiveExtractor extractor = new ArchiveExtractor("docs", List.of(".md"), 1_000, 10, 10_000);
+
+        assertThatThrownBy(() -> extract(extractor, tarGz))
+                .isInstanceOf(ArchiveRejectedException.class)
+                .hasMessageContaining("unpacks to more than 10000 bytes");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void failsOnAnEntryWhoseHeadersAreLargerThanTheLimit(boolean gnuLongName) {
+        String name = TOP + "docs/" + "a".repeat((int) ArchiveExtractor.MAX_HEADER_BYTES) + ".md";
+        TarGz crafted = archive().file("docs/index.md", "index");
+        if (gnuLongName) {
+            crafted.header(TarConstants.LF_GNUTYPE_LONGNAME, name + "\0");
+        } else {
+            crafted.header(TarConstants.LF_PAX_EXTENDED_HEADER_LC, paxRecord("path", name));
+        }
+        byte[] tarGz = crafted.rawFile("short.md", "long").build();
+
+        assertThatThrownBy(() -> extract(extractor(), tarGz))
+                .isInstanceOf(ArchiveRejectedException.class)
+                .hasMessageContaining("headers are larger than");
+    }
+
+    @Test
+    void failsOnASparseEntryEvenOutsideThePath() {
+        // Its gap is made up by the tar reader rather than read, so it would get past the count of
+        // what the archive unpacks to: here twice the limit.
+        byte[] tarGz = archive()
+                .file("docs/index.md", "index")
+                .header(
+                        TarConstants.LF_PAX_EXTENDED_HEADER_LC,
+                        paxRecord("GNU.sparse.major", "1")
+                                + paxRecord("GNU.sparse.minor", "0")
+                                + paxRecord("GNU.sparse.name", TOP + "assets/hole.bin")
+                                + paxRecord("GNU.sparse.realsize", "20000"))
+                // A sparse map of one 20000-byte gap and no data, padded to a block.
+                .file("assets/hole.bin", "1\n20000\n0\n" + "\0".repeat(502))
+                .build();
+        ArchiveExtractor extractor = new ArchiveExtractor("docs", List.of(".md"), 1_000, 10, 10_000);
+
+        assertThatThrownBy(() -> extract(extractor, tarGz))
+                .isInstanceOf(ArchiveRejectedException.class)
+                .hasMessageContaining("sparse entry");
+    }
+
+    @Test
+    void keepsAFileWithALongPathAfterLargeFilesItLeavesOut() throws IOException {
+        String deep = String.join("/", Collections.nCopies(4, "a".repeat(60))) + "/page.md";
+        byte[] tarGz = archive()
+                .file("assets/video.mp4", 3 * (int) ArchiveExtractor.MAX_HEADER_BYTES)
+                .file("docs/" + deep, "deep")
+                .build();
+
+        extract(extractor(), tarGz);
+
+        assertThat(filesIn(copy())).containsExactly(deep);
+    }
+
+    @Test
     void failsOnAnArchiveThatIsNotGzippedTar() {
         assertThatThrownBy(() -> extract(extractor(), "not an archive".getBytes(UTF_8)))
                 .isInstanceOf(IOException.class);
+    }
+
+    /** A POSIX extended header record: its own length in decimal, then {@code key=value}. */
+    private static String paxRecord(String key, String value) {
+        String body = " " + key + "=" + value + "\n";
+        int length = body.length() + 1;
+        while (String.valueOf(length).length() + body.length() != length) {
+            length++;
+        }
+        return length + body;
     }
 
     private static ArchiveExtractor extractor() {

@@ -111,6 +111,12 @@ public record DocumentationAnalysisProps(
                 throw new IllegalArgumentException(GITHUB_PREFIX
                         + "branch must not start with '-' or contain whitespace or control characters, got: " + branch);
             }
+            // Git refuses both in branch names too. A '.' or '..' segment would otherwise move the
+            // GitHub API address the branch is looked up at.
+            if (branch.contains("..") || Arrays.stream(branch.split("/", -1)).anyMatch(part -> part.startsWith("."))) {
+                throw new IllegalArgumentException(
+                        GITHUB_PREFIX + "branch must not contain '..' or a part starting with '.', got: " + branch);
+            }
             if (path.startsWith("/") || Arrays.asList(path.split("/")).contains("..")) {
                 throw new IllegalArgumentException(
                         GITHUB_PREFIX + "path must be relative to the repository root, without '..', got: " + path);
