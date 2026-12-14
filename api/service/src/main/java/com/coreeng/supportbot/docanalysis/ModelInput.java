@@ -14,8 +14,9 @@ import org.jspecify.annotations.Nullable;
  * cannot close its own wrapper or open a false one.
  *
  * <p>Removal also deletes legitimate text that reads as a tag, such as the {@code <Page>} in
- * {@code List<Page>}. It does not catch a tag broken up by an invisible character, or one written
- * with look-alike characters such as a full-width {@code \uff1c}; the prompts' statement that
+ * {@code List<Page>}. Spaces and invisible characters between the bracket and the name are skipped,
+ * Unicode ones included. It does not catch a name broken up by an invisible character, or a tag
+ * written with look-alike characters such as a full-width {@code \uff1c}; the prompts' statement that
  * everything inside the tags is data is the only defence against those.
  *
  * <pre>{@code
@@ -28,9 +29,11 @@ import org.jspecify.annotations.Nullable;
 public final class ModelInput {
 
     // Possessive and bounded so that no input makes it backtrack. What follows the name is removed
-    // only for tidiness: with the name gone the rest cannot form a tag.
+    // only for tidiness: with the name gone the rest cannot form a tag. Before the name it skips any
+    // Unicode space or invisible format character, not only ASCII whitespace, since a model may read
+    // past those.
     private static final Pattern TAG = Pattern.compile(
-            "<[\\s/]*+(?:"
+            "<[\\s\\p{Z}\\p{Cf}/]*+(?:"
                     + Arrays.stream(InputTag.values())
                             .map(InputTag::tagName)
                             .sorted(Comparator.comparingInt(String::length).reversed())

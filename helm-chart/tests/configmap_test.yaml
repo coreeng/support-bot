@@ -90,6 +90,20 @@ tests:
       - failedTemplate:
           errorPattern: "failure-retry-delay"
 
+  - it: rejects a documentation repository that is not owner/name
+    set:
+      configMap.config.documentation-analysis.source.github.repository: example org/docs
+    asserts:
+      - failedTemplate:
+          errorPattern: "repository"
+
+  - it: rejects a documentation branch that starts with a dash
+    set:
+      configMap.config.documentation-analysis.source.github.branch: -main
+    asserts:
+      - failedTemplate:
+          errorPattern: "branch"
+
   - it: rejects a documentation analysis copy size without a unit
     set:
       configMap.config.documentation-analysis.source.github.max-copy-size: 50

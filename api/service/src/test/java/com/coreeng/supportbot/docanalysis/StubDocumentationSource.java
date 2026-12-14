@@ -89,7 +89,7 @@ public final class StubDocumentationSource implements DocumentationSource {
         return new DocumentationPage(id, area, text);
     }
 
-    /** Pages of a source without product areas. */
+    /** Pages of a source without areas. */
     public static ContextAnswer.Pages pages(DocumentationPage... pages) {
         return new ContextAnswer.Pages(List.of(pages), List.of(), List.of(), null);
     }

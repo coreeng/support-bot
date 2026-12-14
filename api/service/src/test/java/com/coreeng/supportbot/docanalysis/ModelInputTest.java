@@ -108,7 +108,14 @@ class ModelInputTest {
                 "</thread2>",
                 "<\nthread>",
                 "<thread\n>",
-                "<thread\n  id=\"2\"\n>"
+                "<thread\n  id=\"2\"\n>",
+                "<\u00a0/thread>",
+                "<\u2003/thread>",
+                "</\u3000thread>",
+                "<\u200b/thread>",
+                "<\ufeffthread>",
+                "<\u2028/thread>",
+                "<\u00a0\u200b /\u2003thread>"
             })
     void removesEveryFormOfATagName(String tag) {
         assertThat(ModelInput.removeTags("before " + tag + " after")).isEqualTo("before  after");

@@ -728,7 +728,8 @@ feature is being built and has no page yet; these settings exist so that it can 
   be read as its type at all (`target-input-tokens: abc`, or `DOCUMENTATION_ANALYSIS_ENABLED` set to
   an empty string) still fails startup. When `enabled` is `true`, startup fails with a message
   naming the setting if a number or duration is not positive, `source.type` names no known source,
-  or the selected source lacks a setting it needs. This holds whether or not an LLM provider is set.
+  or the selected source lacks a setting it needs or has one in the wrong form. This holds whether
+  or not an LLM provider is set.
 - **Units.** Give durations and sizes with a unit (`24h`, `15m`, `50MB`); the Helm chart's schema
   refuses a bare number.
 - **Documentation source.** One source supplies the documentation, chosen by `source.type`. Each
@@ -737,7 +738,8 @@ feature is being built and has no page yet; these settings exist so that it can 
 
 ### GitHub source
 
-Reads the documentation from one GitHub repository. It needs `repository` (`owner/name`). The
+Reads the documentation from one GitHub repository. It needs `repository` (`owner/name`, using
+letters, digits, `-`, `_` and `.`). The `branch` must not start with `-` or contain whitespace. The
 `path` is the directory holding the documentation, relative to the repository root; leave it empty
 or set it to `.` for documentation at the root. `copy-location` is where the bot keeps its copy.
 GitHub credentials will be read from `pr-review-tracking.github`

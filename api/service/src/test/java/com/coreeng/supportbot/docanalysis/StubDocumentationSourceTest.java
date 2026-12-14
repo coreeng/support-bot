@@ -58,9 +58,9 @@ class StubDocumentationSourceTest {
 
     @Test
     void reportsItselfUnavailable() {
-        StubDocumentationSource source = StubDocumentationSource.unavailable("no product areas");
+        StubDocumentationSource source = StubDocumentationSource.unavailable("no areas");
 
-        assertThat(source.open()).isEqualTo(new OpenResult.Unavailable("no product areas"));
+        assertThat(source.open()).isEqualTo(new OpenResult.Unavailable("no areas"));
     }
 
     @Test

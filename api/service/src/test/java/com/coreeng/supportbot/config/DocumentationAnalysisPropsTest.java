@@ -75,6 +75,26 @@ class DocumentationAnalysisPropsTest {
     }
 
     @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                "example-org/docs   | main",
+                "Example0/docs.site | release/2026-12",
+                "example-org/.docs  | feature_x.y",
+                "a/_                | v1"
+            })
+    void acceptsAValidRepositoryAndBranch(String repository, String branch) {
+        Map<String, Object> values = enabledGitHub();
+        values.put("documentation-analysis.source.github.repository", repository);
+        values.put("documentation-analysis.source.github.branch", branch);
+
+        DocumentationAnalysisProps.GitHub github = bind(values).source().github();
+
+        assertThat(github.repository()).isEqualTo(repository);
+        assertThat(github.branch()).isEqualTo(branch);
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"github", "GITHUB", " GitHub "})
     void selectsTheSourceCaseInsensitively(String type) {
         Map<String, Object> values = enabledGitHub();
@@ -110,7 +130,15 @@ class DocumentationAnalysisPropsTest {
             value = {
                 "source.github.repository | example-org     | source.github.repository must be in owner/name format",
                 "source.github.repository | a/b/c           | source.github.repository must be in owner/name format",
+                "source.github.repository | example org/docs | source.github.repository must be in owner/name format",
+                "source.github.repository | example-org/my docs | source.github.repository must be in owner/name format",
+                "source.github.repository | -org/docs       | source.github.repository must be in owner/name format",
+                "source.github.repository | example-org/..  | source.github.repository must be in owner/name format",
+                "source.github.repository | ../..           | source.github.repository must be in owner/name format",
                 "source.github.branch     | ' '             | source.github.branch is required",
+                "source.github.branch     | -main           | source.github.branch must not start with '-'",
+                "source.github.branch     | --upload-pack=x | source.github.branch must not start with '-'",
+                "source.github.branch     | my branch       | source.github.branch must not start with '-' or contain whitespace",
                 "source.github.max-copy-age | 0s            | source.github.max-copy-age must be positive",
                 "source.github.max-copy-size | 0B           | source.github.max-copy-size must be positive",
                 "source.github.max-files  | 0               | source.github.max-files must be positive",

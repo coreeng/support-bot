@@ -10,7 +10,8 @@ public interface DocumentationSession {
      * included. An exception thrown from here is a defect; the analysis records the ticket as a
      * failed attempt and carries on.
      *
-     * @param thread the role-labelled thread, and nothing else about the ticket
+     * @param thread the role-labelled thread, and nothing else about the ticket. It has already been
+     *     through the configured thread sanitisation (ADR-005); text it leaves may reach a model
      * @param budget the most page text the answer may hold, in tokens as {@link TokenEstimator}
      *     counts them
      */

@@ -15,9 +15,9 @@ public sealed interface ContextAnswer {
     /**
      * The pages to classify the thread against, in the order they are to be sent.
      *
-     * @param areasSupplied the product areas whose pages are among {@code pages}, most likely first;
+     * @param areasSupplied the areas whose pages are among {@code pages}, most likely first;
      *     pages that belong to no area are not counted. Empty for a source without areas
-     * @param areasNotSupplied product areas that exist and whose pages are not among {@code pages}
+     * @param areasNotSupplied areas that exist and whose pages are not among {@code pages}
      * @param question null when the source did not distil one; the classification call then does
      */
     record Pages(

@@ -373,8 +373,8 @@
                       "type": "object",
                       "additionalProperties": false,
                       "properties": {
-                        "repository": { "type": "string" },
-                        "branch": { "type": "string" },
+                        "repository": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]*[A-Za-z0-9_-][A-Za-z0-9._-]*$" },
+                        "branch": { "type": "string", "pattern": "^[^-\\s][^\\s]*$" },
                         "path": { "type": "string" },
                         "file-extensions": {
                           "type": "array",

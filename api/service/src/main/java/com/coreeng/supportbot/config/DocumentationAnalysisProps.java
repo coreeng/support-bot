@@ -2,6 +2,7 @@ package com.coreeng.supportbot.config;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.regex.Pattern;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 import org.springframework.util.unit.DataSize;
@@ -64,6 +65,10 @@ public record DocumentationAnalysisProps(
 
         private static final String GITHUB_PREFIX = PREFIX + ".source.github.";
         private static final String WHEN_SELECTED = " when " + DocumentationSourceType.PROPERTY + "=github";
+        // The owner starts with a letter or digit; the name is not made of dots alone, so not . or ..
+        // The Helm schema holds the same pattern.
+        private static final Pattern REPOSITORY =
+                Pattern.compile("[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]*[A-Za-z0-9_-][A-Za-z0-9._-]*");
 
         public GitHub {
             repository = repository.trim();
@@ -74,13 +79,18 @@ public record DocumentationAnalysisProps(
             if (repository.isEmpty()) {
                 throw new IllegalArgumentException(GITHUB_PREFIX + "repository is required" + WHEN_SELECTED);
             }
-            String[] parts = repository.split("/", -1);
-            if (parts.length != 2 || parts[0].isBlank() || parts[1].isBlank()) {
-                throw new IllegalArgumentException(
-                        GITHUB_PREFIX + "repository must be in owner/name format, got: " + repository);
+            if (!REPOSITORY.matcher(repository).matches()) {
+                throw new IllegalArgumentException(GITHUB_PREFIX
+                        + "repository must be in owner/name format, using letters, digits, '-', '_' and '.', got: "
+                        + repository);
             }
             if (branch.isEmpty()) {
                 throw new IllegalArgumentException(GITHUB_PREFIX + "branch is required" + WHEN_SELECTED);
+            }
+            if (branch.startsWith("-")
+                    || branch.chars().anyMatch(c -> Character.isWhitespace(c) || Character.isISOControl(c))) {
+                throw new IllegalArgumentException(GITHUB_PREFIX
+                        + "branch must not start with '-' or contain whitespace or control characters, got: " + branch);
             }
             requirePositive(maxCopyAge, "source.github.max-copy-age");
             if (maxCopySize.toBytes() <= 0) {

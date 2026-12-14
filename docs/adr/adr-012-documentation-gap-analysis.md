@@ -64,25 +64,33 @@ Decision describes. The other three were rejected:
 
 ## Decision
 
-Classify each ticket against whole pages of the documentation: all of it when it fits in one
-prompt, and the pages the ticket is about when it does not. An installation chooses one of two
-ways to supply the pages, with a setting. Each way is a context mode. A context mode works on the
-pages of any source that holds pages, so it is not tied to GitHub.
+Classify each ticket against whole pages of the documentation. An installation chooses one of two
+ways to supply the pages with a setting, and every ticket of that installation is classified that
+way: the bot never switches from one to the other by itself. Each way is a context mode, named
+`whole` and `routed` in the setting. A context mode works on the pages of any source that holds
+pages, so it is not tied to GitHub.
 
-- **The whole documentation by default.** One model call is given every page and the thread, and
-  classifies the ticket.
+- **The whole documentation (`whole`), the default.** One model call is given every page and the
+  thread, and classifies the ticket. A ticket whose pages and thread do not fit in one prompt fails;
+  it is not narrowed instead. When the documentation outgrows one prompt, the operator switches the
+  installation to narrowing by area.
 - **Narrowing by area, for documentation too large to send whole.** A first model call reads the
   thread and an index of the documentation's pages, and chooses the areas of the documentation the
   question belongs to. The classifying call is then given the pages of those areas only.
 - **Whole pages, not fragments.** However the pages are chosen, the classifying call sees each one
   in full. It is also told which areas it was not given. When the question belongs to one of
-  those, it answers that it cannot tell, and not `missing`.
+  those, it answers that it cannot tell, and not `missing`. That answer is not a classification:
+  the ticket is recorded as a failed attempt, like an answer that cannot be read.
 - **A local copy.** The bot keeps a copy of the documentation repository on the pod and refreshes
   it periodically. Every option above reads from it.
 - **Finding documentation is kept apart from classifying.** The part that finds documentation
   answers one question: which documentation is relevant to this thread. The rest of the analysis
   does not know where documentation comes from, so another source can replace the first without
   changing it.
+- **The thread is sanitised first.** The thread is passed through the sanitisation an installation
+  configures under [ADR-005](adr-005-configurable-thread-sanitisation.md) before a source or a
+  model is given it, as for the existing analysis. Whatever those rules do not remove reaches the
+  LLM provider.
 
 ## Consequences
 
@@ -99,7 +107,7 @@ pages of any source that holds pages, so it is not tied to GitHub.
 ### Negative
 
 - ⚠️ **Sending the documentation whole has a ceiling.** Documentation that no longer fits in one
-  prompt has to be narrowed instead.
+  prompt has to be narrowed instead, and its tickets fail until the operator changes the setting.
 - ⚠️ **Narrowing can leave out the page that answers the question.** The first call may choose the
   wrong area. A `missing` verdict can then be wrong. How often this happens has to be measured on
   real tickets.
