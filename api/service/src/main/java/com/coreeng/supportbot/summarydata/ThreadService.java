@@ -195,8 +195,10 @@ public class ThreadService {
      * whoever raised the ticket or is outside the support team, or {@code [support]}, judged by the
      * support team's membership at the time of the call. The label carries no name or user id, and
      * user mentions are replaced; otherwise the text is only as clean as the configured sanitisation.
-     * Each message is collapsed to one line before it is labelled, so message text cannot forge a
-     * label.
+     * Each message is collapsed to one line before it is labelled, so message text cannot start a
+     * line with a label. Labels are only trustworthy at the start of a line: text that looks like a
+     * label inside a line, such as {@code [support]} typed by a tenant, is passed through as message
+     * text, and a reader must treat it as such.
      */
     public String getThreadAsRoleLabelledText(String channelId, String threadTs) {
         ImmutableList<Message> messages = fetchThreadMessages(channelId, threadTs);

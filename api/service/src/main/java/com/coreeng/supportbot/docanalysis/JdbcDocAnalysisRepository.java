@@ -91,7 +91,7 @@ public class JdbcDocAnalysisRepository implements DocAnalysisRepository {
                 row.getPromptId(),
                 DocClassification.fromCode(requireNonNull(row.getClassification())),
                 requireNonNull(row.getSource()),
-                row.getDocsVersion(),
+                requireNonNull(row.getDocsVersion()),
                 requireNonNull(row.getQuestion()),
                 row.getAnswerSummary(),
                 row.getTags(),

@@ -1,11 +1,14 @@
 analysis:
+  # The model writes summary from the thread text, which is only as clean as the configured
+  # sanitisation, so a name typed in plain text can reach it.
+  anonymised:
+    - summary
   reviewed:
     - id
     - ticket_id
     - driver
     - category
     - feature
-    - summary
     - created_at
     - updated_at
     - prompt_id
@@ -26,19 +29,25 @@ async_job:
     - started_at
 
 doc_analysis:
+  # The model writes question, answer_summary and rationale from the thread text, which is only as
+  # clean as the configured sanitisation, so a name typed in plain text can reach them.
+  anonymised:
+    - question
+    - answer_summary
+    - rationale
+  # evidence_quote must appear in the cited documentation page, not the thread. tags are a few
+  # words the prompt forbids from naming people, teams or hosts; product_areas and doc_paths name
+  # documentation areas and pages; failure_reason is a fixed code.
   reviewed:
     - ticket_id
     - prompt_id
     - classification
     - source
     - docs_version
-    - question
-    - answer_summary
     - tags
     - product_areas
     - doc_paths
     - evidence_quote
-    - rationale
     - model
     - analysed_at
     - failed_at

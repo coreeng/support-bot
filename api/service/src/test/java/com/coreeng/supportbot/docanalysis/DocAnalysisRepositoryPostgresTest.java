@@ -109,6 +109,16 @@ class DocAnalysisRepositoryPostgresTest {
     }
 
     @Test
+    void refusesAResultWithoutADocsVersion() {
+        TicketId ticket = closedTicket("ts-result-no-docs-version");
+        repository.saveResult(result(ticket, DocClassification.CORRECT));
+
+        assertThatThrownBy(() -> jdbcTemplate.update(
+                        "UPDATE doc_analysis SET docs_version = NULL WHERE ticket_id = ?", ticket.id()))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
     void refusesAResultWithoutAQuestion() {
         TicketId ticket = closedTicket("ts-result-no-question");
         repository.saveResult(result(ticket, DocClassification.MISSING));
@@ -170,6 +180,18 @@ class DocAnalysisRepositoryPostgresTest {
         repository.saveResult(result);
 
         assertThat(repository.findByTicketId(ticket)).contains(result);
+    }
+
+    @Test
+    void deletingTheTicketDeletesItsRow() {
+        TicketId ticket = closedTicket("ts-result-ticket-deleted");
+        repository.saveResult(result(ticket, DocClassification.CORRECT));
+
+        jdbcTemplate.update("DELETE FROM ticket WHERE id = ?", ticket.id());
+
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT count(*) FROM doc_analysis WHERE ticket_id = ?", Integer.class, ticket.id()))
+                .isZero();
     }
 
     @Test
