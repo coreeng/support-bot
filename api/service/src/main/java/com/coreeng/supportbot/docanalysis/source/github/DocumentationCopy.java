@@ -35,10 +35,9 @@ import org.jspecify.annotations.Nullable;
  * replaced only once that directory is complete. The copy survives a restart of the bot and is
  * reused while it was made from the same repository, branch, path and file extensions.
  *
- * <p>On a POSIX file system, {@code copy-location} is created readable by the bot's user alone. An
- * existing one is refused unless that user owns it. When others had access, it is emptied and
- * narrowed to that user, so a copy found in it is fetched again rather than trusted, after a
- * restart too.
+ * <p>On a POSIX file system, {@code copy-location} is created readable by the bot's user alone,
+ * and one already there is refused at startup unless that user owns it and others have no access.
+ * Users are compared by numeric ID, so this works for any user, root or not.
  */
 @Slf4j
 final class DocumentationCopy {
@@ -82,14 +81,15 @@ final class DocumentationCopy {
         this.fetchRetryDelay = settings.maxCopyAge().compareTo(MAX_FETCH_RETRY_DELAY) < 0
                 ? settings.maxCopyAge()
                 : MAX_FETCH_RETRY_DELAY;
-        boolean trusted;
-        try {
-            trusted = !Files.exists(location) || secureLocation();
-        } catch (IOException e) {
-            throw new IllegalStateException(
-                    "documentation-analysis.source.github.copy-location " + location + " cannot be used", e);
+        if (Files.exists(location)) {
+            try {
+                checkLocation();
+            } catch (IOException e) {
+                throw new IllegalStateException(
+                        "documentation-analysis.source.github.copy-location cannot be used: " + e.getMessage(), e);
+            }
         }
-        this.held = trusted ? load() : null;
+        this.held = load();
     }
 
     /** The copy held now. Never contacts GitHub. */
@@ -136,20 +136,14 @@ final class DocumentationCopy {
         return Optional.ofNullable(held);
     }
 
-    private HeldCopy fetch(@Nullable HeldCopy current) throws IOException {
-        HeldCopy before = current;
-        if (!createLocation()) {
-            // Opened to others since startup, the copy held may have been changed: it is no longer
-            // used, even when this fetch fails.
-            held = null;
-            before = null;
-        }
+    private HeldCopy fetch(@Nullable HeldCopy before) throws IOException {
         String commit = gitHub.getBranchHeadCommit(settings.repository(), settings.branch());
         Instant now = clock.instant();
         if (before != null && before.commit().equals(commit) && Files.isDirectory(before.directory())) {
             writePointer(before.directory(), commit, now);
             return new HeldCopy(commit, now, before.directory());
         }
+        createLocation();
         removeLeftovers(before);
         Path incoming = location.resolve(INCOMING);
         Files.createDirectory(incoming);
@@ -175,72 +169,47 @@ final class DocumentationCopy {
         }
     }
 
-    /**
-     * Creates {@code copy-location} owner-only, or makes sure the one there may be used.
-     *
-     * @return whether a copy in it can be trusted
-     */
-    private boolean createLocation() throws IOException {
+    /** Creates {@code copy-location} readable by the bot's user alone, unless it is there already. */
+    private void createLocation() throws IOException {
+        if (Files.isDirectory(location)) {
+            return;
+        }
         Path parent = location.getParent();
         if (parent != null) {
             Files.createDirectories(parent);
         }
-        boolean posix = location.getFileSystem().supportedFileAttributeViews().contains("posix");
         try {
-            if (posix) {
+            if (location.getFileSystem().supportedFileAttributeViews().contains("posix")) {
                 Files.createDirectory(location, PosixFilePermissions.asFileAttribute(OWNER_ONLY));
             } else {
                 Files.createDirectory(location);
             }
-            return true;
         } catch (FileAlreadyExistsException e) {
-            return secureLocation();
+            checkLocation();
         }
     }
 
     /**
-     * Refuses an existing {@code copy-location} the bot's user does not own. When others had
-     * access, empties it and narrows its permissions to that user. Does nothing on a file system
-     * without POSIX permissions.
-     *
-     * @return whether only the bot's user had access, so a copy in it can be trusted
-     * @throws IOException when it is not a directory, the bot's user does not own it or it cannot
-     *     be emptied
+     * Refuses a {@code copy-location} that is not a directory, that another user owns, or that
+     * others can open: they could plant documentation or read a private repository's. Only the
+     * directory itself is checked; skipped on a file system without POSIX permissions.
      */
-    private boolean secureLocation() throws IOException {
+    private void checkLocation() throws IOException {
         if (!Files.isDirectory(location)) {
             throw new IOException(location + " is not a directory");
         }
         if (!location.getFileSystem().supportedFileAttributeViews().contains("unix")) {
-            return true;
+            return;
         }
-        long owner = ((Number) Files.getAttribute(location, "unix:uid")).longValue();
+        // The process's numeric user ID: no user name or /etc/passwd entry is needed.
         long bot = new UnixSystem().getUid();
+        long owner = ((Number) Files.getAttribute(location, "unix:uid")).longValue();
         if (owner != bot) {
-            throw new IOException(location + " is owned by user " + owner + ", not by the bot's user " + bot);
+            throw new IOException(location + " is owned by user " + owner + ", not by the bot's user " + bot
+                    + "; use a directory the bot creates, such as a subdirectory of a writable volume");
         }
-        if (Files.getPosixFilePermissions(location).equals(OWNER_ONLY)) {
-            return true;
-        }
-        // Emptied first so that a restart before the narrowing finds nothing to trust. That can
-        // fall short, as a sticky bit keeps others' files until the narrowing clears it, so it is
-        // emptied again after, when others can no longer add files and a failure is not ignored.
-        try {
-            deleteContents(location);
-        } catch (IOException e) {
-            log.atDebug().setCause(e).log("Could not empty {} before restricting it", location);
-        }
-        Files.setPosixFilePermissions(location, OWNER_ONLY);
-        deleteContents(location);
-        log.atWarn().log("Emptied {} and restricted it to the bot's user; the copy is fetched again", location);
-        return false;
-    }
-
-    private static void deleteContents(Path directory) throws IOException {
-        try (DirectoryStream<Path> entries = Files.newDirectoryStream(directory)) {
-            for (Path entry : entries) {
-                deleteRecursively(entry);
-            }
+        if (!OWNER_ONLY.containsAll(Files.getPosixFilePermissions(location))) {
+            throw new IOException(location + " can be opened by other users; restrict it with chmod 700");
         }
     }
 

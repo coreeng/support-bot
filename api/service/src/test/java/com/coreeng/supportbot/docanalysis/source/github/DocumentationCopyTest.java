@@ -43,7 +43,11 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.invocation.InvocationOnMock;
 import org.springframework.util.unit.DataSize;
 
@@ -183,6 +187,7 @@ class DocumentationCopyTest {
     }
 
     @Test
+    @EnabledOnOs({OS.LINUX, OS.MAC})
     void createsTheCopyLocationForTheBotsUserAlone() throws IOException {
         headIs("c1", archive().file("docs/index.md", "index"));
 
@@ -192,61 +197,40 @@ class DocumentationCopyTest {
     }
 
     @Test
-    void narrowsACopyLocationOpenToOthersAndFetchesTheCopyInItAgain() throws IOException {
-        headIs("c1", archive().file("docs/index.md", "index"));
-        HeldCopy fetched = newCopy().refresh().orElseThrow();
-        Files.setPosixFilePermissions(location(), PosixFilePermissions.fromString("rwxrwxrwx"));
-
-        DocumentationCopy restarted = newCopy();
-
-        assertThat(Files.getPosixFilePermissions(location())).isEqualTo(OWNER_ONLY);
-        assertThat(restarted.current()).isEmpty();
-        HeldCopy refetched = restarted.refresh().orElseThrow();
-        assertThat(refetched.directory()).isNotEqualTo(fetched.directory());
-        assertOnlyTheHeldCopyIsOnDisk(refetched);
-        verify(gitHub, times(2)).downloadArchive(eq(REPOSITORY), eq("c1"), any());
-    }
-
-    @Test
-    void stillDistrustsTheCopyAfterASecondRestartWithNoFetchInBetween() throws IOException {
-        headIs("c1", archive().file("docs/index.md", "index"));
-        assertThat(newCopy().refresh()).isPresent();
-        Files.setPosixFilePermissions(location(), PosixFilePermissions.fromString("rwxrwxrwx"));
-        Files.createSymbolicLink(location().resolve("copy.properties.tmp"), temp.resolve("elsewhere"));
-
-        assertThat(newCopy().current()).isEmpty();
-        DocumentationCopy restartedAgain = newCopy();
-
-        assertThat(restartedAgain.current()).isEmpty();
-        try (var entries = Files.list(location())) {
-            assertThat(entries).isEmpty();
-        }
-        verify(gitHub, times(1)).downloadArchive(eq(REPOSITORY), eq("c1"), any());
-    }
-
-    @Test
-    void stopsUsingTheCopyHeldWhenItsLocationWasOpenedToOthersSinceStartup() throws IOException {
+    void createsTheCopyLocationAgainWhenItIsGone() throws IOException {
         headIs("c1", archive().file("docs/index.md", "index"));
         DocumentationCopy documentation = newCopy();
-        HeldCopy held = documentation.refresh().orElseThrow();
-        Files.setPosixFilePermissions(location(), PosixFilePermissions.fromString("rwxr-xr-x"));
+        assertThat(documentation.refresh()).isPresent();
+        deleteCopyLocation();
         clock.advance(Duration.ofHours(30));
-        when(gitHub.downloadArchive(eq(REPOSITORY), eq("c1"), any()))
-                .thenThrow(new GitHubApiException(503, "unavailable"));
 
-        assertThat(documentation.refresh()).isEmpty();
-        assertThat(documentation.current()).isEmpty();
-        assertThat(Files.getPosixFilePermissions(location())).isEqualTo(OWNER_ONLY);
-        assertThat(held.directory()).doesNotExist();
+        HeldCopy refetched = documentation.refresh().orElseThrow();
+
+        assertOnlyTheHeldCopyIsOnDisk(refetched);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"rwxr-xr-x", "rwx---r--", "rwxrwx---", "rwxrwxrwx"})
+    @EnabledOnOs({OS.LINUX, OS.MAC})
+    void refusesAtStartupACopyLocationOthersCanOpen(String permissions) throws IOException {
+        Files.createDirectory(location());
+        Files.setPosixFilePermissions(location(), PosixFilePermissions.fromString(permissions));
+
+        assertThatThrownBy(this::newCopy)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("documentation-analysis.source.github.copy-location cannot be used")
+                .hasMessageContaining("chmod 700");
+        verifyNoInteractions(gitHub);
     }
 
     @Test
-    void refusesACopyLocationThatIsNotADirectory() throws IOException {
+    void refusesAtStartupACopyLocationThatIsNotADirectory() throws IOException {
         Files.writeString(location(), "not a directory");
 
         assertThatThrownBy(this::newCopy)
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("documentation-analysis.source.github.copy-location");
+                .hasMessageContaining("documentation-analysis.source.github.copy-location cannot be used")
+                .hasMessageContaining("is not a directory");
     }
 
     @Test
@@ -603,8 +587,13 @@ class DocumentationCopyTest {
         return temp.resolve("documentation-analysis");
     }
 
+    /** As an operator would make it: readable by the bot's user alone. */
     private void createOwnerOnlyLocation() throws IOException {
-        Files.createDirectory(location(), PosixFilePermissions.asFileAttribute(OWNER_ONLY));
+        if (location().getFileSystem().supportedFileAttributeViews().contains("posix")) {
+            Files.createDirectory(location(), PosixFilePermissions.asFileAttribute(OWNER_ONLY));
+        } else {
+            Files.createDirectory(location());
+        }
     }
 
     private Path pointer() {

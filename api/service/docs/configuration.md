@@ -748,11 +748,10 @@ The bot deletes the copies there that it no longer holds, so the directory must 
 this bot pod and not shared.
 
 The bot creates `copy-location` readable by its own user alone. When the directory is already
-there, startup fails unless the bot's user owns it; when others can open it, the bot empties it,
-restricts it to its own user and fetches the copy again rather than trusting it. On a file system
-without POSIX permissions these checks are skipped. A volume's mount point, such as the root of an
-`emptyDir` or a persistent volume, is usually owned by `root`, so point `copy-location` at a
-subdirectory inside the volume, not at the mount point itself (or `/tmp`).
+there, startup fails unless the bot's user owns it and other users cannot open it (`chmod 700`).
+A volume's mount point, such as the root of an `emptyDir` or a persistent volume, is usually owned
+by `root`, so point `copy-location` at a subdirectory inside the volume, not at the mount point
+itself (or `/tmp`). On a file system without POSIX permissions these checks are skipped.
 
 When a fetch fails, the bot keeps using the copy it holds, however old, and waits before trying
 again: 15 minutes, or `max-copy-age` when that is shorter. A fetch also fails when the repository
