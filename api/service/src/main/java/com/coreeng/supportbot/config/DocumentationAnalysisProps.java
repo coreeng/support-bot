@@ -25,6 +25,7 @@ public record DocumentationAnalysisProps(
         @DefaultValue("24h") Duration failureRetryDelay,
         @DefaultValue("3") int maxAttempts,
         @DefaultValue("15m") Duration runRetryDelay,
+        @DefaultValue("5m") Duration callTimeout,
         @DefaultValue("whole") String contextMode,
         @DefaultValue Source source) {
 
@@ -37,6 +38,7 @@ public record DocumentationAnalysisProps(
             requirePositive(failureRetryDelay, "failure-retry-delay");
             requirePositive(maxAttempts, "max-attempts");
             requirePositive(runRetryDelay, "run-retry-delay");
+            requirePositive(callTimeout, "call-timeout");
             source.validate();
             ContextModeType.parse(contextMode);
         }

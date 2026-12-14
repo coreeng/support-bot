@@ -999,7 +999,7 @@ class DocClassifierTest {
         when(analysisService.inUsePrompt(AnalysisPromptType.DOCUMENTATION_CLASSIFICATION))
                 .thenReturn(prompt == null ? null : new AnalysisPrompt(1, prompt));
         return new DocClassifier(
-                chatModel,
+                new DocClassificationModel(chatModel),
                 threads,
                 new ThreadSanitiser(summaryAreaProps()),
                 analysisService,
@@ -1089,6 +1089,7 @@ class DocClassifierTest {
                 Duration.ofHours(24),
                 3,
                 Duration.ofMinutes(15),
+                Duration.ofMinutes(5),
                 "whole",
                 new DocumentationAnalysisProps.Source(
                         "github",
@@ -1195,7 +1196,7 @@ class DocClassifierTest {
         }
 
         @Override
-        public void deleteFailedAttempts(Collection<TicketId> ticketIds, String reasonCode) {
+        public void giveBackAttempts(Collection<TicketId> ticketIds, Collection<String> reasonCodes) {
             throw new UnsupportedOperationException();
         }
     }

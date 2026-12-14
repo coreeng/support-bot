@@ -40,8 +40,18 @@ public record DocAnalysisRunState(
          */
         record SourceUnavailable(String reason, Instant retryAt) implements StopReason {}
 
-        /** Five tickets in a row failed on the provider; no run starts before {@code retryAt}. */
+        /**
+         * Five tickets in a row failed on the provider, or were rejected by it, not all rejected: it
+         * is likely to recover by itself. No run starts before {@code retryAt}.
+         */
         record ProviderOutage(Instant retryAt) implements StopReason {}
+
+        /**
+         * The provider rejected five tickets' requests in a row: the model, a gateway in front of it
+         * or a setting refuses them, and waiting alone will not change that. No run starts before
+         * {@code retryAt}.
+         */
+        record ProviderRejecting(Instant retryAt) implements StopReason {}
 
         /**
          * A Slack outage kept threads from being fetched: three in a row, which stopped the run, or

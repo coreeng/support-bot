@@ -124,11 +124,14 @@ public class JdbcDocAnalysisRepository implements DocAnalysisRepository {
 
     @Override
     @Transactional
-    public void deleteFailedAttempts(Collection<TicketId> ticketIds, String reasonCode) {
-        dsl.deleteFrom(DOC_ANALYSIS)
+    public void giveBackAttempts(Collection<TicketId> ticketIds, Collection<String> reasonCodes) {
+        dsl.update(DOC_ANALYSIS)
+                .set(DOC_ANALYSIS.ATTEMPTS, DOC_ANALYSIS.ATTEMPTS.minus(1))
                 .where(DOC_ANALYSIS.TICKET_ID.in(
                         ticketIds.stream().map(TicketId::id).toList()))
-                .and(DOC_ANALYSIS.FAILURE_REASON.eq(reasonCode))
+                .and(DOC_ANALYSIS.FAILED_AT.isNotNull())
+                .and(DOC_ANALYSIS.FAILURE_REASON.in(reasonCodes))
+                .and(DOC_ANALYSIS.ATTEMPTS.gt(1))
                 .execute();
     }
 

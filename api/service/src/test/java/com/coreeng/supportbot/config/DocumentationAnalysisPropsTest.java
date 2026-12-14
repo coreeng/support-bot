@@ -32,6 +32,7 @@ class DocumentationAnalysisPropsTest {
         assertThat(props.failureRetryDelay()).isEqualTo(Duration.ofHours(24));
         assertThat(props.maxAttempts()).isEqualTo(3);
         assertThat(props.runRetryDelay()).isEqualTo(Duration.ofMinutes(15));
+        assertThat(props.callTimeout()).isEqualTo(Duration.ofMinutes(5));
         assertThat(props.contextMode()).isEqualTo("whole");
         assertThat(props.source().type()).isEqualTo("github");
         DocumentationAnalysisProps.GitHub github = props.source().github();
@@ -178,7 +179,8 @@ class DocumentationAnalysisPropsTest {
                 "max-tickets-per-day      | -1              | max-tickets-per-day must be positive",
                 "failure-retry-delay      | 0s              | failure-retry-delay must be positive",
                 "max-attempts             | 0               | max-attempts must be positive",
-                "run-retry-delay          | -1m             | run-retry-delay must be positive"
+                "run-retry-delay          | -1m             | run-retry-delay must be positive",
+                "call-timeout             | 0s              | call-timeout must be positive"
             })
     void failsWhenEnabledWithAnInvalidSetting(String setting, String value, String message) {
         Map<String, Object> values = enabledGitHub();

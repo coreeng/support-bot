@@ -47,11 +47,21 @@ import org.springframework.stereotype.Service;
 public class DocAnalysisRunService {
 
     static final String JOB_ID = "documentation-analysis";
+    /** Tickets in a row the provider failed or rejected before the run stops. */
     static final int PROVIDER_FAILURE_STREAK = 5;
+
     static final int THREAD_FETCH_FAILURE_STREAK = 3;
     static final List<Duration> JOB_RELEASE_WAITS = List.of(Duration.ofSeconds(1), Duration.ofSeconds(5));
     static final List<Duration> PROVIDER_RETRY_WAITS =
             List.of(Duration.ofSeconds(5), Duration.ofSeconds(20), Duration.ofSeconds(60));
+    /**
+     * Retries one run makes in all, so a run makes at most this many classification calls more
+     * than it has tickets. Past it, a provider failure is recorded without a retry.
+     */
+    static final int MAX_RETRIES_PER_RUN = 10;
+
+    private static final List<String> PROVIDER_FAILURE_REASONS =
+            List.of(ContextAnswer.Failed.PROVIDER_ERROR, DocClassifier.PROVIDER_REJECTED);
 
     private static final Duration DAY = Duration.ofHours(24);
     private static final ObjectMapper JOB_DATA = new ObjectMapper()
@@ -278,6 +288,8 @@ public class DocAnalysisRunService {
         log.info("Documentation analysis for {}..{}: {} ticket(s) due", from, to, due.size());
         state.set(new DocAnalysisRunState(new Progress(from, to, 0, due.size()), null));
         List<TicketId> providerFailures = new ArrayList<>();
+        int providerRejections = 0;
+        RetryBudget retries = new RetryBudget(MAX_RETRIES_PER_RUN);
         int threadFetchFailures = 0;
         boolean threadsLeftUnfetched = false;
         int done = 0;
@@ -289,7 +301,7 @@ public class DocAnalysisRunService {
             if (done > 0) {
                 sleeper.sleep(llmProps.requestDelay());
             }
-            ClassificationOutcome outcome = classifyRetrying(session, ticket);
+            ClassificationOutcome outcome = classifyRetrying(session, ticket, retries);
             if (outcome instanceof ClassificationOutcome.ThreadFetchFailed) {
                 threadFetchFailures++;
                 threadsLeftUnfetched = true;
@@ -301,23 +313,22 @@ public class DocAnalysisRunService {
                             retryAt);
                     return new StopReason.SlackOutage(retryAt);
                 }
-            } else if (outcome instanceof ClassificationOutcome.ProviderFailed failed) {
+            } else if (outcome instanceof ClassificationOutcome.ProviderFailed || isProviderRejection(outcome)) {
                 threadFetchFailures = 0;
-                classifier.recordFailedAttempt(
-                        failed.ticketId(), failed.promptId(), ContextAnswer.Failed.PROVIDER_ERROR);
-                providerFailures.add(failed.ticketId());
+                if (outcome instanceof ClassificationOutcome.ProviderFailed failed) {
+                    classifier.recordFailedAttempt(
+                            failed.ticketId(), failed.promptId(), ContextAnswer.Failed.PROVIDER_ERROR);
+                } else {
+                    providerRejections++;
+                }
+                providerFailures.add(ticket.ticketId());
                 if (providerFailures.size() == PROVIDER_FAILURE_STREAK) {
-                    repository.deleteFailedAttempts(providerFailures, ContextAnswer.Failed.PROVIDER_ERROR);
-                    Instant retryAt = retryAt();
-                    log.warn(
-                            "Documentation analysis stopped: the provider failed {} tickets in a row; next run from {}",
-                            PROVIDER_FAILURE_STREAK,
-                            retryAt);
-                    return new StopReason.ProviderOutage(retryAt);
+                    return stopForTheProvider(providerFailures, providerRejections == providerFailures.size());
                 }
             } else {
                 threadFetchFailures = 0;
                 providerFailures.clear();
+                providerRejections = 0;
             }
             done++;
             state.set(new DocAnalysisRunState(new Progress(from, to, done, due.size()), null));
@@ -337,12 +348,57 @@ public class DocAnalysisRunService {
         return null;
     }
 
-    private ClassificationOutcome classifyRetrying(DocumentationSession session, TicketToClassify ticket)
-            throws InterruptedException {
+    private static boolean isProviderRejection(ClassificationOutcome outcome) {
+        return outcome instanceof ClassificationOutcome.AttemptFailed failed
+                && failed.attempt().reasonCode().equals(DocClassifier.PROVIDER_REJECTED);
+    }
+
+    /**
+     * Stops the run after {@link #PROVIDER_FAILURE_STREAK} tickets in a row failed or were rejected
+     * on the provider. Their failed attempts are kept, so they count towards the daily limit and wait
+     * {@code failure-retry-delay}, but each gives back the attempt it cost: the cause was the
+     * provider's, not the ticket's. A failed attempt counts at least one, so a ticket on its first
+     * keeps it.
+     */
+    private StopReason stopForTheProvider(List<TicketId> ticketIds, boolean allRejected) {
+        try {
+            repository.giveBackAttempts(ticketIds, PROVIDER_FAILURE_REASONS);
+        } catch (RuntimeException e) {
+            if (Thread.currentThread().isInterrupted()) {
+                throw e;
+            }
+            log.error(
+                    "Could not give back the attempts of tickets {} after the provider stopped the run", ticketIds, e);
+        }
+        Instant retryAt = retryAt();
+        if (allRejected) {
+            log.warn(
+                    "Documentation analysis stopped: the provider rejected {} tickets in a row; check the model,"
+                            + " any gateway in front of it and their settings; next run from {}",
+                    ticketIds.size(),
+                    retryAt);
+            return new StopReason.ProviderRejecting(retryAt);
+        }
+        log.warn(
+                "Documentation analysis stopped: the provider failed or rejected {} tickets in a row; next run from {}",
+                ticketIds.size(),
+                retryAt);
+        return new StopReason.ProviderOutage(retryAt);
+    }
+
+    private ClassificationOutcome classifyRetrying(
+            DocumentationSession session, TicketToClassify ticket, RetryBudget retries) throws InterruptedException {
         ClassificationOutcome outcome = classifier.classify(session, ticket);
         for (Duration wait : PROVIDER_RETRY_WAITS) {
             if (!(outcome instanceof ClassificationOutcome.ProviderFailed)) {
                 return outcome;
+            }
+            if (!retries.take()) {
+                log.info(
+                        "The provider failed on ticket {}; not retried, as this run has made its {} retries",
+                        ticket.ticketId(),
+                        MAX_RETRIES_PER_RUN);
+                break;
             }
             log.info("The provider failed on ticket {}; retrying in {}", ticket.ticketId(), wait);
             sleeper.sleep(wait);
@@ -352,6 +408,23 @@ public class DocAnalysisRunService {
             throw new InterruptedException();
         }
         return outcome;
+    }
+
+    /** The retries left to one run. */
+    private static final class RetryBudget {
+        private int left;
+
+        RetryBudget(int left) {
+            this.left = left;
+        }
+
+        boolean take() {
+            if (left == 0) {
+                return false;
+            }
+            left--;
+            return true;
+        }
     }
 
     private List<TicketToClassify> due(LocalDate from, LocalDate to, String promptId) {

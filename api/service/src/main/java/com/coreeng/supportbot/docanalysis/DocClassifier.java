@@ -16,7 +16,6 @@ import com.coreeng.supportbot.summarydata.ThreadService;
 import com.coreeng.supportbot.ticket.TicketId;
 import dev.langchain4j.data.message.UserMessage;
 import dev.langchain4j.exception.InvalidRequestException;
-import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.model.chat.request.ChatRequest;
 import dev.langchain4j.model.chat.response.ChatResponse;
 import java.time.Clock;
@@ -94,7 +93,7 @@ public class DocClassifier {
             "service_unavailable",
             "request_timeout");
 
-    private final ChatModel chatModel;
+    private final DocClassificationModel model;
     private final ThreadService threadService;
     private final ThreadSanitiser sanitiser;
     private final AnalysisService analysisService;
@@ -208,7 +207,7 @@ public class DocClassifier {
 
         ChatResponse response;
         try {
-            response = chatModel.chat(request(input));
+            response = model.chatModel().chat(request(input));
         } catch (InvalidRequestException e) {
             rethrowIfInterrupted(e);
             // About this ticket's request, not the provider's health: saved, so that a ticket rejected
@@ -296,7 +295,7 @@ public class DocClassifier {
 
     private ChatRequest request(String input) {
         ChatRequest.Builder request = ChatRequest.builder().messages(UserMessage.from(input));
-        if (chatModel.supportedCapabilities().contains(RESPONSE_FORMAT_JSON_SCHEMA)) {
+        if (model.chatModel().supportedCapabilities().contains(RESPONSE_FORMAT_JSON_SCHEMA)) {
             request.responseFormat(ClassificationAnswer.RESPONSE_FORMAT);
         }
         return request.build();
@@ -482,7 +481,7 @@ public class DocClassifier {
 
     /** As the model reports itself, so the stub's output is never stamped with a real model's name. */
     private String modelName() {
-        String reported = chatModel.defaultRequestParameters().modelName();
+        String reported = model.chatModel().defaultRequestParameters().modelName();
         return reported != null && !reported.isBlank() ? reported : llmProps.modelName();
     }
 }

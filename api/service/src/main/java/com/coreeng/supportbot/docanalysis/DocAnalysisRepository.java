@@ -35,6 +35,9 @@ public interface DocAnalysisRepository {
     /** Tickets whose row, a result or a failed attempt, was saved at or after {@code since}. */
     int countAttemptedSince(Instant since);
 
-    /** Removes the tickets' failed attempts with this reason code; any other row is kept. */
-    void deleteFailedAttempts(Collection<TicketId> ticketIds, String reasonCode);
+    /**
+     * Takes one off the attempts of the tickets' failed attempts that have one of these reason codes
+     * and more than one attempt. Any other row is left as it is.
+     */
+    void giveBackAttempts(Collection<TicketId> ticketIds, Collection<String> reasonCodes);
 }

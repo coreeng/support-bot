@@ -319,24 +319,39 @@ class DocAnalysisRepositoryPostgresTest {
     }
 
     @Test
-    void removesOnlyTheGivenTicketsFailuresWithTheGivenReason() {
-        TicketId providerError = closedTicket("ts-delete-provider", "2026-03-10T09:00:00");
-        TicketId otherReason = closedTicket("ts-delete-other-reason", "2026-03-10T10:00:00");
-        TicketId notGiven = closedTicket("ts-delete-not-given", "2026-03-10T11:00:00");
-        TicketId withResult = closedTicket("ts-delete-result", "2026-03-10T12:00:00");
-        repository.saveFailedAttempt(
-                new DocAnalysis.FailedAttempt(providerError, PROMPT_ID, NOW, "provider_error", 1, true));
-        repository.saveFailedAttempt(
-                new DocAnalysis.FailedAttempt(otherReason, PROMPT_ID, NOW, "undetermined", 1, true));
-        repository.saveFailedAttempt(
-                new DocAnalysis.FailedAttempt(notGiven, PROMPT_ID, NOW, "provider_error", 1, true));
-        repository.saveResult(result(withResult, DocClassification.CORRECT));
+    void givesBackOneAttemptOnlyToTheGivenTicketsFailuresWithTheGivenReasons() {
+        TicketId providerError = closedTicket("ts-give-back-error", "2026-03-10T09:00:00");
+        TicketId providerRejected = closedTicket("ts-give-back-rejected", "2026-03-10T10:00:00");
+        TicketId firstAttempt = closedTicket("ts-give-back-first", "2026-03-10T11:00:00");
+        TicketId otherReason = closedTicket("ts-give-back-other-reason", "2026-03-10T12:00:00");
+        TicketId notGiven = closedTicket("ts-give-back-not-given", "2026-03-10T13:00:00");
+        TicketId withResult = closedTicket("ts-give-back-result", "2026-03-10T14:00:00");
+        DocAnalysis.FailedAttempt errorAttempt =
+                new DocAnalysis.FailedAttempt(providerError, PROMPT_ID, NOW, "provider_error", 2, true);
+        DocAnalysis.FailedAttempt rejectedAttempt =
+                new DocAnalysis.FailedAttempt(providerRejected, PROMPT_ID, NOW, "provider_rejected", 3, true);
+        DocAnalysis.FailedAttempt first =
+                new DocAnalysis.FailedAttempt(firstAttempt, PROMPT_ID, NOW, "provider_error", 1, true);
+        DocAnalysis.FailedAttempt other =
+                new DocAnalysis.FailedAttempt(otherReason, PROMPT_ID, NOW, "undetermined", 2, true);
+        DocAnalysis.FailedAttempt notGivenAttempt =
+                new DocAnalysis.FailedAttempt(notGiven, PROMPT_ID, NOW, "provider_error", 2, true);
+        List.of(errorAttempt, rejectedAttempt, first, other, notGivenAttempt).forEach(repository::saveFailedAttempt);
+        DocAnalysis.Result result = result(withResult, DocClassification.CORRECT);
+        repository.saveResult(result);
 
-        repository.deleteFailedAttempts(List.of(providerError, otherReason, withResult), "provider_error");
+        repository.giveBackAttempts(
+                List.of(providerError, providerRejected, firstAttempt, otherReason, withResult),
+                List.of("provider_error", "provider_rejected"));
 
-        assertThat(repository.findByTicketId(providerError)).isEmpty();
-        assertThat(repository.findByTicketId(otherReason)).isPresent();
-        assertThat(repository.findByTicketId(notGiven)).isPresent();
+        assertThat(repository.findByTicketId(providerError))
+                .contains(new DocAnalysis.FailedAttempt(providerError, PROMPT_ID, NOW, "provider_error", 1, true));
+        assertThat(repository.findByTicketId(providerRejected))
+                .contains(
+                        new DocAnalysis.FailedAttempt(providerRejected, PROMPT_ID, NOW, "provider_rejected", 2, true));
+        assertThat(repository.findByTicketId(firstAttempt)).contains(first);
+        assertThat(repository.findByTicketId(otherReason)).contains(other);
+        assertThat(repository.findByTicketId(notGiven)).contains(notGivenAttempt);
         assertThat(repository.findByTicketId(withResult)).isPresent();
     }
 

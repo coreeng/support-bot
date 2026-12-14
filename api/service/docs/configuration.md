@@ -353,7 +353,7 @@ pr-review-tracking:
 llm:
   provider: ${LLM_PROVIDER:none} # none (off, default) | vertex | proxy | anthropic | stub (local development only)
   model-name: ${LLM_MODEL_NAME:} # Model id. Empty means gemini-2.5-flash for vertex/proxy; required for anthropic
-  request-delay: ${LLM_REQUEST_DELAY:500ms} # Pause between per-thread LLM calls (rate-limit mitigation)
+  request-delay: ${LLM_REQUEST_DELAY:500ms} # Pause between one job's LLM calls (rate-limit mitigation); each job paces only its own
   vertex: # Hosted Vertex AI via ADC. Validated only when provider=vertex.
     project-id: ${VERTEX_PROJECT_ID:} # Required when provider=vertex
     location: ${VERTEX_LOCATION:europe-west2} # Required when provider=vertex
@@ -393,10 +393,11 @@ team-groups:
 documentation-analysis:
   enabled: ${DOCUMENTATION_ANALYSIS_ENABLED:false} # Also needs llm.provider other than none
   target-input-tokens: ${DOCUMENTATION_ANALYSIS_TARGET_INPUT_TOKENS:150000} # Estimated size one classification call should stay within; a target, not the model's limit
-  max-tickets-per-day: ${DOCUMENTATION_ANALYSIS_MAX_TICKETS_PER_DAY:500} # Distinct tickets attempted in any 24 hours
+  max-tickets-per-day: ${DOCUMENTATION_ANALYSIS_MAX_TICKETS_PER_DAY:500} # Distinct tickets attempted in any 24 hours; it does not limit model calls
   failure-retry-delay: ${DOCUMENTATION_ANALYSIS_FAILURE_RETRY_DELAY:24h} # Wait before a failed ticket is attempted again
   max-attempts: ${DOCUMENTATION_ANALYSIS_MAX_ATTEMPTS:3} # Failed attempts before a ticket waits for a prompt or setting change
   run-retry-delay: ${DOCUMENTATION_ANALYSIS_RUN_RETRY_DELAY:15m} # Wait before a run starts again after one stopped for anything but the daily limit
+  call-timeout: ${DOCUMENTATION_ANALYSIS_CALL_TIMEOUT:5m} # Timeout of one classification call; the client does not retry it, the run does
   context-mode: ${DOCUMENTATION_ANALYSIS_CONTEXT_MODE:whole} # How pages are chosen for a ticket; whole: every page is sent with every ticket
   source:
     type: ${DOCUMENTATION_ANALYSIS_SOURCE_TYPE:github} # Which source supplies the documentation: github
@@ -585,7 +586,7 @@ Set these on the **API**:
 |----------|-------------|
 | `LLM_PROVIDER` | `none` (default), `vertex`, `proxy`, `anthropic` or `stub`. Turns the analysis run and the Support Summary page on together and picks the LLM client. Case-insensitive. |
 | `LLM_MODEL_NAME` | Model id used by the Vertex, proxy and Anthropic providers. Defaults to `gemini-2.5-flash` for Vertex and proxy. **Required** for Anthropic (a Claude model id such as `claude-opus-5-5`). The stub ignores it and stamps summaries as `stub`. |
-| `LLM_REQUEST_DELAY` | Pause between per-thread LLM calls to stay under rate limits. Default `500ms`. |
+| `LLM_REQUEST_DELAY` | Pause between one job's LLM calls, to ease the load on the provider's rate limits. Each job paces only its own calls: while a [documentation analysis](#documentation-analysis) run is active alongside the analysis job, the provider can see up to twice the rate, and either job can cause the other's rate-limit failures. Default `500ms`. |
 | `VERTEX_PROJECT_ID` | GCP project hosting Vertex AI. Required when `LLM_PROVIDER=vertex`. |
 | `VERTEX_LOCATION` | Vertex AI region, e.g. `europe-west2`. Required when `LLM_PROVIDER=vertex`. |
 | `AI_PROXY_BASE_URL` | Proxy base URL **including the `/v1beta` suffix**, e.g. `https://<proxy-host>/platform/google-vertex/proxy/v1beta`; the client appends `/models/<model>:generateContent`. Must be an absolute HTTP(S) URL without query or fragment; trailing slashes are stripped. Plain `http` is accepted for in-cluster proxies — note the Basic credential then travels unencrypted. Required when `LLM_PROVIDER=proxy`. |
@@ -729,7 +730,10 @@ feature is being built and has no page yet; these settings exist so that it can 
   request, for example because it is over the model's real context window, the response format is
   refused or a content filter blocks it, the ticket records a failed attempt, `provider_rejected`,
   and is tried again after `failure-retry-delay`, up to `max-attempts`. Timeouts, rate limits,
-  server errors and refused credentials are provider failures, not rejections.
+  server errors and refused credentials are provider failures, not rejections. Classification calls
+  go through a client of their own, built from the same provider settings as the shared one but with
+  `call-timeout` as its timeout and no retries of its own; the shared client and its timeout are
+  left as they are for the other features.
 - **Sanitisation.** The `summary-area.sanitisation` patterns also apply here: to the thread before
   it is sent to the documentation source or the model, and to the question, answer summary,
   rationale and tags stored from the model's answer. Whatever they do not remove reaches the LLM
@@ -758,6 +762,40 @@ target fails with `context_too_large`. Like other failures, it is tried again af
 thread that is over the target on its own, with the prompt, is not tried again until the prompt or a
 setting changes. Any other value fails startup when the feature is enabled.
 Changing `context-mode` makes earlier results stale, so their tickets are classified again.
+
+### Runs
+
+A run classifies a window's due tickets one at a time, oldest first, with `llm.request-delay`
+between tickets. One run is active at a time, on a lock and a thread of its own, so it can run
+alongside the analysis job ([ADR-002](../../../docs/adr/adr-002-automated-analysis-workflow.md)).
+
+- **Retries.** A call that fails at the provider (a timeout, a rate limit, a server, network or
+  authentication error) is tried again after 5, 20 and 60 seconds, so a ticket makes at most four
+  classification calls in a run. A run makes at most 10 retries in all; after those, a failed call
+  is recorded at once. The classification client makes no retries of its own. A ticket whose calls
+  all fail records `provider_error`. Rejections (`provider_rejected`) are not retried within the run.
+- **Calls.** `max-tickets-per-day` limits tickets, not calls: a run makes at most one call per
+  ticket plus its 10 retries. A ticket counts towards the limit once its result or failed attempt
+  is saved, the tickets of a run the provider stopped included.
+- **Stops.** A run stops early, and no run starts again until `run-retry-delay` has passed, when:
+  - five tickets in a row failed at the provider or were rejected by it. When all five were
+    rejected, the run stops as the provider rejecting requests: that does not clear by waiting, so
+    check the model, any gateway in front of it and the settings it refuses. Otherwise it stops as a
+    provider outage. Either way the five keep their failed attempts, so they count towards
+    `max-tickets-per-day` and wait `failure-retry-delay`, but each gets back the attempt the stop
+    cost it, down to one: stops for the provider never use up a ticket's `max-attempts`;
+  - Slack failed to return three threads in a row, or any thread by the end of the run. Nothing is
+    recorded against those tickets;
+  - the documentation could not be read, or the run failed unexpectedly.
+
+  At `max-tickets-per-day` a run stops too, and none starts until the 24 hours allow more tickets.
+- **Hold-off.** The time before which no run starts is kept in memory, so a restart clears it.
+- **Failures that are not retried**, such as an empty thread or a thread over the target on its
+  own, come back only when the ticket's `prompt_id` changes: when the classification prompt,
+  `target-input-tokens`, `context-mode` or the documentation source's settings change.
+- **Restarts.** A shutdown interrupts the run and keeps its lock, and the next startup resumes it.
+  This assumes one API replica: an instance that starts up resumes the run without checking that
+  the instance that held it has stopped.
 
 ### GitHub source
 
@@ -812,10 +850,11 @@ Set these on the **API**:
 |----------|-------------|
 | `DOCUMENTATION_ANALYSIS_ENABLED` | `true` turns the feature on, together with an `LLM_PROVIDER` other than `none`. Default `false`. |
 | `DOCUMENTATION_ANALYSIS_TARGET_INPUT_TOKENS` | Estimated size one classification call should stay within, thread and documentation included. A target, not the model's limit. Default `150000`. |
-| `DOCUMENTATION_ANALYSIS_MAX_TICKETS_PER_DAY` | Distinct tickets attempted in any 24 hours; the cost limit. A ticket attempted again within that time, after a prompt change or a retry, counts once, so the model calls made can exceed it. Default `500`. |
+| `DOCUMENTATION_ANALYSIS_MAX_TICKETS_PER_DAY` | Distinct tickets attempted in any 24 hours. It limits tickets, not model calls: a ticket can take up to four calls in one run, and one attempted again within that time, after a prompt change or a retry, counts once. See [Runs](#runs) for what bounds the calls. Default `500`. |
 | `DOCUMENTATION_ANALYSIS_FAILURE_RETRY_DELAY` | Wait before a failed ticket is attempted again. Default `24h`. |
 | `DOCUMENTATION_ANALYSIS_MAX_ATTEMPTS` | Failed attempts before a ticket waits for a prompt or setting change. Default `3`. |
 | `DOCUMENTATION_ANALYSIS_RUN_RETRY_DELAY` | Wait before a run starts again after one stopped for anything but the daily limit: an LLM provider or Slack outage, documentation that could not be read, or an unexpected error. Default `15m`. |
+| `DOCUMENTATION_ANALYSIS_CALL_TIMEOUT` | Timeout of one classification call, which carries the thread and documentation up to `target-input-tokens`. It replaces the provider's own timeout (`AI_PROXY_TIMEOUT` or `ANTHROPIC_TIMEOUT`) for these calls only; the Support Summary and the analysis job keep theirs. The Vertex AI client takes no timeout setting, so with `LLM_PROVIDER=vertex` this has no effect. Default `5m`. |
 | `DOCUMENTATION_ANALYSIS_CONTEXT_MODE` | How pages are chosen for a ticket. Default `whole`, the only value: every page with every ticket, so the documentation has to fit in `target-input-tokens` less the 10,000 tokens kept for the thread and the prompt. |
 | `DOCUMENTATION_ANALYSIS_SOURCE_TYPE` | The documentation source. Default `github`, the only one. |
 | `DOCUMENTATION_ANALYSIS_SOURCE_GITHUB_REPOSITORY` | The documentation repository, `owner/name`. Required with the GitHub source. |

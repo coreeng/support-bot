@@ -57,6 +57,8 @@ class DocAnalysisRunServiceTest {
     private static final Duration RUN_RETRY_DELAY = Duration.ofMinutes(15);
     private static final int MAX_ATTEMPTS = 3;
     private static final int MAX_TICKETS_PER_DAY = 500;
+    private static final List<String> PROVIDER_FAILURE_REASONS =
+            List.of(PROVIDER_ERROR, DocClassifier.PROVIDER_REJECTED);
 
     private final InMemoryAsyncJobRepository asyncJobs = new InMemoryAsyncJobRepository();
     private final DocAnalysisRepository repository = mock(DocAnalysisRepository.class);
@@ -218,7 +220,7 @@ class DocAnalysisRunServiceTest {
     }
 
     @Test
-    void stopsAfterFiveProviderErrorsInARowRemovesThemAndHoldsOffNewRuns() {
+    void stopsAfterFiveProviderErrorsInARowKeepsThemGivesBackTheirAttemptsAndHoldsOffNewRuns() {
         due = tickets(1, 2, 3, 4, 5, 6);
         IntStream.rangeClosed(1, 6).forEach(this::alwaysProviderFailed);
         DocAnalysisRunService service = service();
@@ -226,7 +228,9 @@ class DocAnalysisRunServiceTest {
         service.start(FROM, TO);
 
         assertThat(classified).doesNotContain(id(6));
-        verify(repository).deleteFailedAttempts(List.of(id(1), id(2), id(3), id(4), id(5)), PROVIDER_ERROR);
+        IntStream.rangeClosed(1, 5)
+                .forEach(ticket -> verify(classifier).recordFailedAttempt(id(ticket), PROMPT_ID, PROVIDER_ERROR));
+        verify(repository).giveBackAttempts(List.of(id(1), id(2), id(3), id(4), id(5)), PROVIDER_FAILURE_REASONS);
         Instant retryAt = NOW.plus(RUN_RETRY_DELAY);
         assertThat(service.state().stopped()).isEqualTo(new StopReason.ProviderOutage(retryAt));
         assertThat(asyncJobs.findJob(DocAnalysisRunService.JOB_ID)).isNull();
@@ -247,7 +251,82 @@ class DocAnalysisRunServiceTest {
 
         service.start(FROM, TO);
 
-        verify(repository, never()).deleteFailedAttempts(any(), anyString());
+        verify(repository, never()).giveBackAttempts(any(), any());
+        assertThat(service.state()).isEqualTo(DocAnalysisRunState.IDLE);
+    }
+
+    @Test
+    void stopsAfterFiveProviderRejectionsInARowAsTheProviderRejectingAndGivesBackTheirAttempts() {
+        due = tickets(1, 2, 3, 4, 5, 6);
+        IntStream.rangeClosed(1, 6).forEach(ticket -> outcomes(ticket, providerRejected(ticket)));
+        DocAnalysisRunService service = service();
+
+        service.start(FROM, TO);
+
+        assertThat(classified).containsExactly(id(1), id(2), id(3), id(4), id(5));
+        assertThat(waits).doesNotContainAnyElementsOf(DocAnalysisRunService.PROVIDER_RETRY_WAITS);
+        verify(classifier, never()).recordFailedAttempt(any(), anyString(), anyString());
+        verify(repository).giveBackAttempts(List.of(id(1), id(2), id(3), id(4), id(5)), PROVIDER_FAILURE_REASONS);
+        Instant retryAt = NOW.plus(RUN_RETRY_DELAY);
+        assertThat(service.state().stopped()).isEqualTo(new StopReason.ProviderRejecting(retryAt));
+
+        clock.set(NOW.plus(Duration.ofMinutes(1)));
+        assertThat(service.start(FROM, TO)).isEqualTo(StartResult.HELD_OFF);
+    }
+
+    @Test
+    void stopsAsAnOutageWhenTheStreakMixesProviderErrorsAndRejections() {
+        due = tickets(1, 2, 3, 4, 5);
+        IntStream.of(1, 3).forEach(ticket -> outcomes(ticket, providerRejected(ticket)));
+        IntStream.of(2, 4, 5).forEach(this::alwaysProviderFailed);
+        DocAnalysisRunService service = service();
+
+        service.start(FROM, TO);
+
+        verify(repository).giveBackAttempts(List.of(id(1), id(2), id(3), id(4), id(5)), PROVIDER_FAILURE_REASONS);
+        assertThat(service.state().stopped()).isEqualTo(new StopReason.ProviderOutage(NOW.plus(RUN_RETRY_DELAY)));
+    }
+
+    @Test
+    void aTicketThatClassifiesBreaksTheProviderRejectionStreak() {
+        due = tickets(1, 2, 3, 4, 5, 6, 7, 8, 9);
+        IntStream.of(1, 2, 3, 4, 6, 7, 8, 9).forEach(ticket -> outcomes(ticket, providerRejected(ticket)));
+        DocAnalysisRunService service = service();
+
+        service.start(FROM, TO);
+
+        verify(repository, never()).giveBackAttempts(any(), any());
+        assertThat(service.state()).isEqualTo(DocAnalysisRunState.IDLE);
+    }
+
+    @Test
+    void stillStopsForTheProviderWhenTheAttemptsCannotBeGivenBack() {
+        due = tickets(1, 2, 3, 4, 5);
+        IntStream.rangeClosed(1, 5).forEach(ticket -> outcomes(ticket, providerRejected(ticket)));
+        doThrow(new IllegalStateException("database down")).when(repository).giveBackAttempts(any(), any());
+        DocAnalysisRunService service = service();
+
+        service.start(FROM, TO);
+
+        assertThat(service.state().stopped()).isEqualTo(new StopReason.ProviderRejecting(NOW.plus(RUN_RETRY_DELAY)));
+        assertThat(asyncJobs.findJob(DocAnalysisRunService.JOB_ID)).isNull();
+    }
+
+    @Test
+    void retriesNoMoreThanTheRunsRetryBudget() {
+        due = tickets(1, 2, 3, 4, 5);
+        IntStream.rangeClosed(1, 4).forEach(this::alwaysProviderFailed);
+        DocAnalysisRunService service = service();
+
+        service.start(FROM, TO);
+
+        // 3 retries each for tickets 1 to 3, then the last of the 10 for ticket 4.
+        assertThat(classified.stream().filter(id(4)::equals)).hasSize(2);
+        assertThat(classified).hasSize(4 + DocAnalysisRunService.MAX_RETRIES_PER_RUN + 1);
+        assertThat(waits.stream().filter(DocAnalysisRunService.PROVIDER_RETRY_WAITS::contains))
+                .hasSize(DocAnalysisRunService.MAX_RETRIES_PER_RUN);
+        IntStream.rangeClosed(1, 4)
+                .forEach(ticket -> verify(classifier).recordFailedAttempt(id(ticket), PROMPT_ID, PROVIDER_ERROR));
         assertThat(service.state()).isEqualTo(DocAnalysisRunState.IDLE);
     }
 
@@ -576,18 +655,28 @@ class DocAnalysisRunServiceTest {
         return new ClassificationOutcome.ThreadFetchFailed(id(ticket), PROMPT_ID);
     }
 
+    private static ClassificationOutcome providerRejected(int ticket) {
+        return new ClassificationOutcome.AttemptFailed(
+                new DocAnalysis.FailedAttempt(id(ticket), PROMPT_ID, NOW, DocClassifier.PROVIDER_REJECTED, 1, true));
+    }
+
     private static ClassificationOutcome providerFailed(int ticket) {
         return new ClassificationOutcome.ProviderFailed(id(ticket), PROMPT_ID);
     }
 
     static DocumentationAnalysisProps props() {
+        return props(MAX_TICKETS_PER_DAY);
+    }
+
+    static DocumentationAnalysisProps props(int maxTicketsPerDay) {
         return new DocumentationAnalysisProps(
                 false,
                 10_000,
-                MAX_TICKETS_PER_DAY,
+                maxTicketsPerDay,
                 FAILURE_RETRY_DELAY,
                 MAX_ATTEMPTS,
                 RUN_RETRY_DELAY,
+                Duration.ofMinutes(5),
                 "whole",
                 new DocumentationAnalysisProps.Source(
                         "github",

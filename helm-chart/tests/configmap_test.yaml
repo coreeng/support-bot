@@ -74,7 +74,7 @@ tests:
     asserts:
       - matchRegex:
           path: data["application.yaml"]
-          pattern: 'documentation-analysis:\n\s+context-mode: whole\n\s+enabled: true\n\s+failure-retry-delay: 24h\n\s+source:\n\s+github:\n\s+file-extensions:\n\s+- \.md\n\s+- \.mdx\n\s+max-copy-size: 50MB\n\s+path: docs\n\s+repository: example-org/docs\n\s+type: github\n\s+target-input-tokens: 150000'
+          pattern: 'documentation-analysis:\n\s+call-timeout: 5m\n\s+context-mode: whole\n\s+enabled: true\n\s+failure-retry-delay: 24h\n\s+source:\n\s+github:\n\s+file-extensions:\n\s+- \.md\n\s+- \.mdx\n\s+max-copy-size: 50MB\n\s+path: docs\n\s+repository: example-org/docs\n\s+type: github\n\s+target-input-tokens: 150000'
 
   - it: rejects an unknown documentation analysis setting
     set:
@@ -96,6 +96,13 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: "repository"
+
+  - it: rejects a documentation analysis call timeout without a unit
+    set:
+      configMap.config.documentation-analysis.call-timeout: "300"
+    asserts:
+      - failedTemplate:
+          errorPattern: "call-timeout"
 
   - it: rejects a documentation branch that starts with a dash
     set:
