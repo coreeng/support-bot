@@ -454,6 +454,35 @@ class DocumentationCopyTest {
     }
 
     @Test
+    void holdsNothingWhenTheDirectoryOfTheCopyHeldIsGoneAndCannotBeFetchedAgain() throws IOException {
+        headIs("c1", archive().file("docs/index.md", "index"));
+        DocumentationCopy documentation = newCopy();
+        HeldCopy lost = documentation.refresh().orElseThrow();
+        deleteRecursively(lost.directory());
+        when(gitHub.getBranchHeadCommit(REPOSITORY, "main")).thenThrow(new GitHubApiException(503, "unavailable"));
+
+        assertThat(documentation.refresh()).isEmpty();
+        assertThat(documentation.current()).isEmpty();
+    }
+
+    @Test
+    void holdsNothingWhileWaitingAfterAFailedFetchOnceTheDirectoryOfTheCopyHeldIsGone() throws IOException {
+        headIs("c1", archive().file("docs/index.md", "index"));
+        DocumentationCopy documentation = newCopy();
+        HeldCopy held = documentation.refresh().orElseThrow();
+        clock.advance(Duration.ofHours(30));
+        when(gitHub.getBranchHeadCommit(REPOSITORY, "main")).thenThrow(new GitHubApiException(503, "unavailable"));
+        assertThat(documentation.refresh()).contains(held);
+        deleteRecursively(held.directory());
+
+        clock.advance(Duration.ofMinutes(10));
+
+        assertThat(documentation.refresh()).isEmpty();
+        assertThat(documentation.current()).isEmpty();
+        verify(gitHub, times(2)).getBranchHeadCommit(REPOSITORY, "main");
+    }
+
+    @Test
     void fallsBackToTheCopyHeldWhenTheFetchFailsUnexpectedly() throws IOException {
         headIs("c1", archive().file("docs/index.md", "index"));
         DocumentationCopy documentation = newCopy();

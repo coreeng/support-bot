@@ -5,6 +5,7 @@ import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -31,6 +32,7 @@ import java.io.UncheckedIOException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermission;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -38,6 +40,7 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -47,6 +50,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 import org.slf4j.LoggerFactory;
 import org.springframework.util.FileSystemUtils;
@@ -166,7 +171,7 @@ class GitHubDocumentationSourceTest {
     }
 
     @Test
-    void isUnavailableWhenTheCopyHeldIsGoneAndCannotBeFetchedAgain() throws IOException {
+    void isUnavailableWithNoCopyHeldWhenTheCopyHeldIsGoneAndCannotBeFetchedAgain() throws IOException {
         headIs("c1", archive().file("docs/a.md", "a"));
         GitHubDocumentationSource source = source();
         source.open();
@@ -176,8 +181,47 @@ class GitHubDocumentationSourceTest {
 
         OpenResult result = source.open();
 
-        assertThat(result).isEqualTo(new OpenResult.Unavailable(GitHubDocumentationSource.UNREADABLE_COPY));
+        assertThat(result).isEqualTo(new OpenResult.Unavailable(GitHubDocumentationSource.NO_COPY));
+        assertThat(source.status()).isEmpty();
         assertThat(mode.openings()).hasSize(1);
+    }
+
+    @Test
+    @EnabledOnOs({OS.LINUX, OS.MAC})
+    void isUnavailableWhenAPageOfTheCopyCannotBeRead() throws IOException {
+        headIs("c1", archive().file("docs/a.md", "a"));
+        GitHubDocumentationSource source = source();
+        source.open();
+        Path page = heldDirectory().resolve("a.md");
+        Set<PosixFilePermission> readable = Files.getPosixFilePermissions(page);
+        Files.setPosixFilePermissions(page, Set.of());
+        try {
+            assumeFalse(Files.isReadable(page), "the file stays readable, as it does for root");
+
+            OpenResult result = source.open();
+
+            assertThat(result).isEqualTo(new OpenResult.Unavailable(GitHubDocumentationSource.UNREADABLE_COPY));
+            assertThat(mode.openings()).hasSize(1);
+        } finally {
+            Files.setPosixFilePermissions(page, readable);
+        }
+    }
+
+    @Test
+    void readsTheExpiredCopyHeldWhenItCannotBeRefreshed() {
+        headIs("c1", archive().file("docs/a.md", "a"));
+        GitHubDocumentationSource source = source();
+        source.open();
+        clock.advance(Duration.ofHours(30));
+        when(gitHub.getBranchHeadCommit(eq(REPOSITORY), anyString()))
+                .thenThrow(new GitHubApiException(503, "unavailable"));
+
+        source.open();
+
+        RecordingMode.Opening fromTheHeldCopy =
+                new RecordingMode.Opening(List.of(new DocumentationPage("a.md", null, "a")), "c1", 1_000);
+        assertThat(mode.openings()).containsExactly(fromTheHeldCopy, fromTheHeldCopy);
+        assertThat(source.status()).contains(new SourceStatus("c1", FETCHED_AT));
     }
 
     @Test

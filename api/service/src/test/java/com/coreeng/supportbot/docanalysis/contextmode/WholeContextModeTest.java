@@ -59,12 +59,12 @@ class WholeContextModeTest {
     }
 
     @Test
-    void failsWhenThePagesExceedTheBudgetAndTryingAgainCannotHelp() {
+    void failsWhenThePagesExceedTheBudgetSoThatALaterAttemptCanTryAgain() {
         DocumentationSession session = open(twentyTokensOfPages(), ROOMY);
 
         assertThat(session.findContext("[tenant] question", 20)).isInstanceOf(ContextAnswer.Pages.class);
         assertThat(session.findContext("[tenant] question", 19))
-                .isEqualTo(new ContextAnswer.Failed(ContextAnswer.Failed.CONTEXT_TOO_LARGE, false));
+                .isEqualTo(new ContextAnswer.Failed(ContextAnswer.Failed.CONTEXT_TOO_LARGE, true));
     }
 
     @Test

@@ -24,7 +24,8 @@ final class WholeDocumentationSession implements DocumentationSession {
     @Override
     public ContextAnswer findContext(String thread, int budget) {
         if (estimatedTokens > budget) {
-            return new ContextAnswer.Failed(ContextAnswer.Failed.CONTEXT_TOO_LARGE, false);
+            // Retryable: a later commit can shrink the documentation without changing the prompt ID.
+            return new ContextAnswer.Failed(ContextAnswer.Failed.CONTEXT_TOO_LARGE, true);
         }
         return whole;
     }
