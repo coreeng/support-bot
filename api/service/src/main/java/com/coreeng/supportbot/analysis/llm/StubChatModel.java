@@ -140,7 +140,7 @@ public class StubChatModel implements ChatModel {
 
     /**
      * A JSON answer that passes the documentation classification's checks: {@code correct} quoting the
-     * first line of the first page that holds more than emphasis markers, {@code missing} naming that
+     * first line of the first page that is long enough to quote, {@code missing} naming that
      * page as the closest, or {@code not_applicable}, varying with the request so the page shows more
      * than one bucket.
      */
@@ -160,7 +160,7 @@ public class StubChatModel implements ChatModel {
             String opening = page.group(2)
                     .lines()
                     .map(EvidenceQuote::normalise)
-                    .filter(line -> !line.isEmpty())
+                    .filter(line -> line.length() >= EvidenceQuote.MIN_LENGTH)
                     .findFirst()
                     .orElse("");
             classification = switch (seed % 3) {

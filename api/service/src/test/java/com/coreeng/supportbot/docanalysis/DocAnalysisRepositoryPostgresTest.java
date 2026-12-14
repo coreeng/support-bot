@@ -132,9 +132,9 @@ class DocAnalysisRepositoryPostgresTest {
     void storesAResultWithABlankQuestion() {
         TicketId ticket = closedTicket("ts-result-blank-question");
         jdbcTemplate.update(
-                "INSERT INTO doc_analysis (ticket_id, prompt_id, classification, source, question, rationale, model,"
-                        + " analysed_at) VALUES (?, ?, 'not_applicable', 'github', '', 'The thread asks nothing.',"
-                        + " 'test-model', now())",
+                "INSERT INTO doc_analysis (ticket_id, prompt_id, classification, source, docs_version, question,"
+                        + " rationale, model, analysed_at) VALUES (?, ?, 'not_applicable', 'github', '3f2c1a9', '',"
+                        + " 'The thread asks nothing.', 'test-model', now())",
                 ticket.id(),
                 PROMPT_ID);
 

@@ -80,7 +80,8 @@ pages, so it is not tied to GitHub.
 - **Whole pages, not fragments.** However the pages are chosen, the classifying call sees each one
   in full. It is also told which areas it was not given. When the question belongs to one of
   those, it answers that it cannot tell, and not `missing`. That answer is not a classification:
-  the ticket is recorded as a failed attempt, like an answer that cannot be read.
+  the ticket is recorded as a failed attempt with the reason `undetermined`, like an answer that
+  cannot be read, and is tried again up to the configured number of attempts.
 - **A local copy.** The bot keeps a copy of the documentation repository on the pod and refreshes
   it periodically. Every option above reads from it.
 - **Finding documentation is kept apart from classifying.** The part that finds documentation

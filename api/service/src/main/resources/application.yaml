@@ -422,7 +422,8 @@ llm:
 
 # Support Summary area: the /summary page and the /summary-data thread export.
 summary-area:
-  # Patterns scrubbed from thread text before it reaches the page's classifier or the export file.
+  # Patterns scrubbed from thread text before it reaches the page's classifier, the export file or
+  # documentation analysis, and from the text documentation analysis stores.
   # Deployments set their own (see docs/adr/adr-005-configurable-thread-sanitisation.md).
   sanitisation:
     patterns: []

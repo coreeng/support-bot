@@ -12,8 +12,10 @@ public sealed interface ClassificationOutcome {
     record AttemptFailed(DocAnalysis.FailedAttempt attempt) implements ClassificationOutcome {}
 
     /**
-     * A model call failed, in the classification call or in the source. Nothing was saved: whether
-     * to try again, and what to record if not, is the caller's decision.
+     * A model call failed, in the classification call or in the source, for a reason that is not
+     * about this ticket's request: a timeout, a rate limit, a server, network or authentication
+     * error. Nothing was saved: whether to try again, and what to record if not, is the caller's
+     * decision.
      */
     record ProviderFailed(TicketId ticketId, String promptId) implements ClassificationOutcome {}
 

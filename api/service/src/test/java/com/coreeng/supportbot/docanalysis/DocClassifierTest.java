@@ -32,7 +32,13 @@ import com.slack.api.methods.response.conversations.ConversationsRepliesResponse
 import com.slack.api.model.Message;
 import dev.langchain4j.data.message.AiMessage;
 import dev.langchain4j.data.message.UserMessage;
+import dev.langchain4j.exception.AuthenticationException;
+import dev.langchain4j.exception.ContentFilteredException;
+import dev.langchain4j.exception.InternalServerException;
+import dev.langchain4j.exception.InvalidRequestException;
+import dev.langchain4j.exception.ModelNotFoundException;
 import dev.langchain4j.exception.RateLimitException;
+import dev.langchain4j.exception.TimeoutException;
 import dev.langchain4j.model.chat.Capability;
 import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.model.chat.request.ChatRequest;
@@ -140,23 +146,25 @@ class DocClassifierTest {
     }
 
     @Test
-    void recordsContextTooLargeWithoutAModelCallWhenTheSourceReturnsMoreThanTheBudget() {
+    void recordsARetryableContextTooLargeWithoutAModelCallWhenTheSourceReturnsMoreThanTheBudget() {
         int budget = TARGET_INPUT_TOKENS - TokenEstimator.estimate(THREAD) - TokenEstimator.estimate(PROMPT);
         source.answer(pages(page("huge.md", null, "x".repeat(budget * 4))));
 
         ClassificationOutcome.AttemptFailed failed = attemptFailed(classify(THREAD));
 
+        // The pages may have shrunk by the next attempt.
         assertThat(failed.attempt().reasonCode()).isEqualTo(ContextAnswer.Failed.CONTEXT_TOO_LARGE);
-        assertThat(failed.attempt().retryable()).isFalse();
+        assertThat(failed.attempt().retryable()).isTrue();
         assertThat(model.requests).isEmpty();
     }
 
     @Test
-    void recordsContextTooLargeWithoutAskingTheSourceWhenTheThreadLeavesNoBudget() {
+    void recordsAContextTooLargeThatIsNotRetriedWithoutAskingTheSourceWhenTheThreadLeavesNoBudget() {
         String longThread = "[tenant] " + "word ".repeat(TARGET_INPUT_TOKENS * 2);
 
         ClassificationOutcome.AttemptFailed failed = attemptFailed(classify(longThread));
 
+        // Neither the thread nor the prompt changes under one prompt ID.
         assertThat(failed.attempt().reasonCode()).isEqualTo(ContextAnswer.Failed.CONTEXT_TOO_LARGE);
         assertThat(failed.attempt().retryable()).isFalse();
         assertThat(source.requests()).isEmpty();
@@ -223,6 +231,18 @@ class DocClassifierTest {
         model.answer(json(answer));
 
         assertThat(classified(classify(THREAD)).evidenceQuote()).isEqualTo(QUOTE);
+    }
+
+    @Test
+    void acceptsAQuoteOfTheMinimumLength() {
+        String quote = "To rotate a key, run";
+        assertThat(quote).hasSize(EvidenceQuote.MIN_LENGTH);
+        Map<String, Object> answer = answer("correct");
+        answer.put("doc_paths", List.of(KEYS.id()));
+        answer.put("evidence_quote", quote);
+        model.answer(json(answer));
+
+        assertThat(classified(classify(THREAD)).evidenceQuote()).isEqualTo(quote);
     }
 
     @Test
@@ -452,6 +472,10 @@ class DocClassifierTest {
         twoPages.put("evidence_quote", QUOTE);
         Map<String, Object> noQuote = answer("correct");
         noQuote.put("doc_paths", List.of(KEYS.id()));
+        Map<String, Object> shortQuote = answer("correct");
+        shortQuote.put("doc_paths", List.of(KEYS.id()));
+        // In the page, but too short to prove anything.
+        shortQuote.put("evidence_quote", "the **rotate** command");
         Map<String, Object> longQuote = answer("correct");
         longQuote.put("doc_paths", List.of(KEYS.id()));
         longQuote.put("evidence_quote", "a".repeat(EvidenceQuote.MAX_LENGTH + 1));
@@ -472,6 +496,7 @@ class DocClassifierTest {
                 Arguments.of("a classification outside the set", json(unknownClassification)),
                 Arguments.of("correct citing two pages", json(twoPages)),
                 Arguments.of("correct without a quote", json(noQuote)),
+                Arguments.of("a quote under 20 characters", json(shortQuote)),
                 Arguments.of("a quote over 200 characters", json(longQuote)),
                 Arguments.of("incorrect without support's answer", json(noSummary)),
                 Arguments.of("no question when the source gave none", json(noQuestion)),
@@ -487,15 +512,39 @@ class DocClassifierTest {
         assertSavedFailure(classify(THREAD), ContextAnswer.Failed.INVALID_RESPONSE, true);
     }
 
-    @Test
-    void returnsAFailedModelCallUnsaved() {
-        model.failure = new RateLimitException("slow down");
+    static Stream<Arguments> providerFailures() {
+        return Stream.of(
+                Arguments.of("a rate limit", new RateLimitException("slow down")),
+                Arguments.of("a timeout", new TimeoutException("timed out")),
+                Arguments.of("a server error", new InternalServerException("unavailable")),
+                Arguments.of("a refused key", new AuthenticationException("invalid x-api-key")),
+                Arguments.of("an unknown model", new ModelNotFoundException("no such model")));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("providerFailures")
+    void returnsAFailedModelCallUnsaved(String description, RuntimeException failure) {
+        model.failure = failure;
 
         ClassificationOutcome outcome = classify(THREAD);
 
         assertThat(outcome).isInstanceOf(ClassificationOutcome.ProviderFailed.class);
         assertThat(((ClassificationOutcome.ProviderFailed) outcome).ticketId()).isEqualTo(TICKET.ticketId());
         assertThat(repository.findByTicketId(TICKET.ticketId())).isEmpty();
+    }
+
+    static Stream<Arguments> providerRejections() {
+        return Stream.of(
+                Arguments.of("an invalid request", new InvalidRequestException("prompt is too long")),
+                Arguments.of("a content filter", new ContentFilteredException("blocked")));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("providerRejections")
+    void recordsARequestTheProviderRejectedAsARetryableFailedAttempt(String description, RuntimeException failure) {
+        model.failure = failure;
+
+        assertSavedFailure(classify(THREAD), DocClassifier.PROVIDER_REJECTED, true);
     }
 
     @Test

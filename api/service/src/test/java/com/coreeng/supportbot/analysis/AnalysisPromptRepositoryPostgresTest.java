@@ -245,7 +245,7 @@ class AnalysisPromptRepositoryPostgresTest {
         assertThat(prompt.content())
                 .startsWith("Documentation Gap Classification Prompt\n")
                 .contains("Each page is wrapped in <page path=\"...\">")
-                .contains("one contiguous passage of\n  at most 200 characters")
+                .contains("one contiguous passage of\n  at least 20 and at most 200 characters")
                 .endsWith("  \"rationale\": \"<one or two sentences>\"\n}\n");
     }
 

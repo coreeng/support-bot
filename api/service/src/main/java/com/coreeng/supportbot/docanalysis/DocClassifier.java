@@ -15,6 +15,7 @@ import com.coreeng.supportbot.summarydata.ThreadSanitiser;
 import com.coreeng.supportbot.summarydata.ThreadService;
 import com.coreeng.supportbot.ticket.TicketId;
 import dev.langchain4j.data.message.UserMessage;
+import dev.langchain4j.exception.InvalidRequestException;
 import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.model.chat.request.ChatRequest;
 import dev.langchain4j.model.chat.response.ChatResponse;
@@ -36,8 +37,9 @@ import org.springframework.stereotype.Service;
 
 /**
  * Classifies one closed ticket against the documentation an open session supplies, checks the
- * answer and saves the result or the failed attempt. A failed model call is returned unsaved, and
- * so is a thread fetch that failed for a reason that is not about the ticket.
+ * answer and saves the result or the failed attempt. A failed model call is returned unsaved, unless
+ * the provider rejected the request itself, and so is a thread fetch that failed for a reason that is
+ * not about the ticket.
  */
 @Service
 @ConditionalOnLlmEnabled
@@ -49,10 +51,20 @@ public class DocClassifier {
     static final String QUOTE_NOT_FOUND = "quote_not_found";
     static final String UNKNOWN_PAGE = "unknown_page";
     static final String NO_SUPPORT_ANSWER = "no_support_answer";
+    /**
+     * The model could not tell from the pages it was given, because the page that would settle the
+     * question may be in an area it was not given. Not a classification: saved as a failed attempt.
+     */
     static final String UNDETERMINED = "undetermined";
+
     static final String THREAD_UNAVAILABLE = "thread_unavailable";
     static final String EMPTY_THREAD = "empty_thread";
     static final String SOURCE_ERROR = "source_error";
+    /**
+     * The provider answered the classification call with a rejection of the request itself: over the
+     * model's real context window, a response format it does not accept, or a content filter.
+     */
+    static final String PROVIDER_REJECTED = "provider_rejected";
 
     // The prompt asks for less than each of these; an answer over one is cut, not failed.
     static final int MAX_QUESTION_LENGTH = 500;
@@ -122,6 +134,8 @@ public class DocClassifier {
 
         int budget = props.targetInputTokens() - TokenEstimator.estimate(thread) - TokenEstimator.estimate(prompt);
         if (budget <= 0) {
+            // Not retryable: neither the thread of a closed ticket nor the prompt changes under one
+            // prompt ID, so every attempt would fail the same way.
             return failed(ticketId, promptId, ContextAnswer.Failed.CONTEXT_TOO_LARGE, false);
         }
 
@@ -167,7 +181,8 @@ public class DocClassifier {
             case ContextAnswer.Failed failure -> failed(ticketId, promptId, failure.reasonCode(), failure.retryable());
             case ContextAnswer.Pages pages ->
                 pages.estimatedTokens() > budget
-                        ? failed(ticketId, promptId, ContextAnswer.Failed.CONTEXT_TOO_LARGE, false)
+                        // Retryable: the pages change with each documentation commit.
+                        ? failed(ticketId, promptId, ContextAnswer.Failed.CONTEXT_TOO_LARGE, true)
                         : classifyAgainst(ticketId, promptId, session, prompt, thread, pages);
         };
     }
@@ -194,6 +209,13 @@ public class DocClassifier {
         ChatResponse response;
         try {
             response = chatModel.chat(request(input));
+        } catch (InvalidRequestException e) {
+            rethrowIfInterrupted(e);
+            // About this ticket's request, not the provider's health: saved, so that a ticket rejected
+            // every time uses up its attempts instead of counting as a provider failure on every run.
+            // Retryable, since the pages may change by the next attempt.
+            log.warn("The provider rejected the classification call on ticket {}", ticketId, e);
+            return failed(ticketId, promptId, PROVIDER_REJECTED, true);
         } catch (RuntimeException e) {
             rethrowIfInterrupted(e);
             log.warn("The classification call failed on ticket {}", ticketId, e);
@@ -302,7 +324,7 @@ public class DocClassifier {
             if (docPaths.size() != 1) {
                 return ContextAnswer.Failed.INVALID_RESPONSE;
             }
-            if (quote.isEmpty() || quote.length() > EvidenceQuote.MAX_LENGTH) {
+            if (quote.length() < EvidenceQuote.MIN_LENGTH || quote.length() > EvidenceQuote.MAX_LENGTH) {
                 return ContextAnswer.Failed.INVALID_RESPONSE;
             }
             DocumentationPage cited = Objects.requireNonNull(supplied.get(docPaths.getFirst()));

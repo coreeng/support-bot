@@ -118,9 +118,9 @@ this from the passage alone? If not, choose `missing`.
 Evidence rules
 - For `correct` and `incorrect` you must quote the passage you rely on.
 - The quote must be copied word for word from one page: one contiguous passage of
-  at most 200 characters. Do not paraphrase, join separate passages or fix typos.
-  Line breaks and emphasis markers may differ; the words may not. A quote that is
-  not in the page you cite is rejected.
+  at least 20 and at most 200 characters. Do not paraphrase, join separate
+  passages or fix typos. Line breaks and emphasis markers may differ; the words
+  may not. A quote that is not in the page you cite is rejected.
 - For `correct` and `incorrect`, `doc_paths` holds exactly one path: the page the
   quote comes from.
 - For `incorrect`, `answer_summary` must not be empty.

@@ -74,6 +74,8 @@ class AnthropicChatModelContractTest {
         assertThat(body.at("/messages/0/role").asText()).isEqualTo("user");
         assertThat(body.toString()).contains("hello claude");
         assertThat(body.has("thinking")).isFalse();
+        // Only the documentation classification asks for structured output.
+        assertThat(body.has("output_config")).isFalse();
     }
 
     @ParameterizedTest(name = "llm.anthropic.base-url={0}")

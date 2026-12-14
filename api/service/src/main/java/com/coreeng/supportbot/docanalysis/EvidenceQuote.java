@@ -5,6 +5,12 @@ import java.util.regex.Pattern;
 /** The forms in which a quoted passage is compared with its page and stored. */
 public final class EvidenceQuote {
 
+    /**
+     * Of the normalised quote. A shorter one, such as a single word, is found in almost any page, so
+     * it would prove nothing.
+     */
+    public static final int MIN_LENGTH = 20;
+
     /** Of the normalised quote. */
     public static final int MAX_LENGTH = 200;
 

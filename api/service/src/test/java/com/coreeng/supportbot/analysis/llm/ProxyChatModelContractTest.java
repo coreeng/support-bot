@@ -75,6 +75,9 @@ class ProxyChatModelContractTest {
         JsonNode body = new ObjectMapper().readTree(request.body());
         assertThat(body.at("/contents/0/role").asText()).isEqualTo("user");
         assertThat(body.at("/contents/0/parts/0/text").asText()).contains("hello proxy");
+        // Only the documentation classification asks for structured output.
+        assertThat(body.at("/generationConfig/responseMimeType").asText()).isEqualTo("text/plain");
+        assertThat(body.at("/generationConfig/responseSchema").isMissingNode()).isTrue();
     }
 
     @Test
