@@ -24,15 +24,35 @@ const CLASSIFICATION_STYLES: Record<DocClassification, string> = {
 
 export const NO_AREA_LABEL = "No area";
 
+/** Marks a result made against an earlier version of the documentation than the source holds now. */
+export const OLDER_DOCS_LABEL = "Older docs";
+
+/** A classification added to the backend after this page is shown as it is sent, in a neutral badge. */
+export function classificationLabel(classification: DocClassification): string {
+  return CLASSIFICATION_LABELS[classification] ?? classification;
+}
+
 /** A commit hash is shortened as git does; any other version is shown whole. */
 export function shortVersion(version: string): string {
   return /^[0-9a-f]{12,}$/i.test(version) ? version.slice(0, 7) : version;
 }
 
+export function OlderDocsBadge() {
+  return (
+    <Badge
+      variant="outline"
+      className="text-muted-foreground font-normal"
+      title="Made against an earlier version of the documentation, so it may be out of date"
+    >
+      {OLDER_DOCS_LABEL}
+    </Badge>
+  );
+}
+
 export function ClassificationBadge({ classification }: { classification: DocClassification }) {
   return (
-    <Badge variant="outline" className={CLASSIFICATION_STYLES[classification]}>
-      {CLASSIFICATION_LABELS[classification]}
+    <Badge variant="outline" className={CLASSIFICATION_STYLES[classification] ?? CLASSIFICATION_STYLES.not_applicable}>
+      {classificationLabel(classification)}
     </Badge>
   );
 }
@@ -52,13 +72,11 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
  */
 export default function ResultDetails({
   result,
-  currentVersion,
   onClose,
   onOpenTicket,
 }: {
   /** The ticket to show; null closes the dialog. */
   result: DocAnalysisResult | null;
-  currentVersion?: string;
   onClose: () => void;
   onOpenTicket: (ticketId: string) => void;
 }) {
@@ -70,21 +88,13 @@ export default function ResultDetails({
       }}
     >
       <DialogContent data-testid="doc-analysis-result-details" className="max-h-[90vh] max-w-3xl overflow-y-auto sm:min-w-2xl">
-        {result && <Details result={result} currentVersion={currentVersion} onOpenTicket={onOpenTicket} />}
+        {result && <Details result={result} onOpenTicket={onOpenTicket} />}
       </DialogContent>
     </Dialog>
   );
 }
 
-function Details({
-  result,
-  currentVersion,
-  onOpenTicket,
-}: {
-  result: DocAnalysisResult;
-  currentVersion?: string;
-  onOpenTicket: (ticketId: string) => void;
-}) {
+function Details({ result, onOpenTicket }: { result: DocAnalysisResult; onOpenTicket: (ticketId: string) => void }) {
   const cites = result.classification === "correct" || result.classification === "incorrect";
   const pagesLabel = cites ? "Cited page" : result.docPaths.length === 1 ? "Closest page" : "Closest pages";
 
@@ -109,7 +119,7 @@ function Details({
 
         <div className="text-muted-foreground flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
           <span>
-            Product area: <span className="text-foreground">{result.areas.length ? result.areas.join(", ") : NO_AREA_LABEL}</span>
+            Area: <span className="text-foreground">{result.areas.length ? result.areas.join(", ") : NO_AREA_LABEL}</span>
           </span>
           {result.tags.length > 0 && (
             <span className="flex flex-wrap items-center gap-1">
@@ -167,7 +177,7 @@ function Details({
               <span className="text-foreground font-mono" title={result.docsVersion}>
                 {shortVersion(result.docsVersion)}
               </span>
-              {currentVersion && currentVersion !== result.docsVersion && " (not the current version)"}
+              {result.docsChanged && " (not the current version, so this result may be out of date)"}
             </>
           ) : (
             "Documentation version not recorded"

@@ -19,6 +19,7 @@ const conflict = {
   area: "guides",
   areas: ["guides"],
   docsVersion: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+  docsChanged: false,
   analysedAt: "2026-09-09T12:00:00Z",
 };
 
@@ -45,8 +46,8 @@ Given("the documentation analysis page is enabled", async function (this: Custom
       body: JSON.stringify({
         ...window,
         counts: firstVisit
-          ? { total: 1, correct: 0, missing: 0, incorrect: 0, notApplicable: 0, unclassified: 1, failed: 0 }
-          : { total: 1, correct: 0, missing: 0, incorrect: 1, notApplicable: 0, unclassified: 0, failed: 0 },
+          ? { total: 1, correct: 0, missing: 0, incorrect: 0, notApplicable: 0, unclassified: 1, failed: 0, docsChanged: 0 }
+          : { total: 1, correct: 0, missing: 0, incorrect: 1, notApplicable: 0, unclassified: 0, failed: 0, docsChanged: 0 },
         areas: firstVisit ? [] : [{ area: "guides", total: 1, correct: 0, missing: 0, incorrect: 1, notApplicable: 0 }],
         citedPages: firstVisit ? [] : [{ page: "guides/keys.md", count: 1, correct: 0, incorrect: 1, ticketIds: ["101"] }],
         missingByArea: [],

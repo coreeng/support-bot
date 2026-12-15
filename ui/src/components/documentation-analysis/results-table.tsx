@@ -4,6 +4,7 @@ import ResultDetails, {
   CLASSIFICATION_LABELS,
   ClassificationBadge,
   NO_AREA_LABEL,
+  OlderDocsBadge,
 } from "@/components/documentation-analysis/result-details";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -138,7 +139,7 @@ export default function ResultsTable({
               showSearch={false}
             />
             <SingleSelectFilter
-              title="Product area"
+              title="Area"
               value={area}
               onChange={(value) => onChange({ area: value ?? "", page: "0" })}
               options={withSelected(areaOptions, area, area === NO_AREA_VALUE ? NO_AREA_LABEL : area)}
@@ -170,7 +171,7 @@ export default function ResultsTable({
                   <TableHead>Classification</TableHead>
                   <TableHead>Ticket</TableHead>
                   <TableHead>Question</TableHead>
-                  <TableHead>Product area</TableHead>
+                  <TableHead>Area</TableHead>
                   <TableHead>Tags</TableHead>
                   <TableHead>Page</TableHead>
                   <TableHead>Raised (UTC)</TableHead>
@@ -200,7 +201,10 @@ export default function ResultsTable({
                       className="hover:bg-accent focus-visible:ring-ring cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset"
                     >
                       <TableCell>
-                        <ClassificationBadge classification={result.classification} />
+                        <span className="flex flex-col items-start gap-1">
+                          <ClassificationBadge classification={result.classification} />
+                          {result.docsChanged && <OlderDocsBadge />}
+                        </span>
                       </TableCell>
                       <TableCell className="font-mono text-sm tabular-nums">#{result.ticketId}</TableCell>
                       <TableCell className="max-w-md min-w-64 align-top whitespace-normal">
@@ -260,7 +264,6 @@ export default function ResultsTable({
 
       <ResultDetails
         result={details}
-        currentVersion={data.documentation?.version}
         onClose={() => setDetailsTicketId(null)}
         onOpenTicket={(ticketId) => {
           setDetailsTicketId(null);

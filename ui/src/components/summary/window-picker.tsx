@@ -1,9 +1,11 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { enumValidator, isoDateValidator } from "@/lib/hooks/useUrlParams";
 import { MAX_SUMMARY_WINDOW_DAYS, presetWindow, summaryWindowProblem, type SummaryWindowPreset } from "@/lib/utils/summary-window";
+import { useState } from "react";
 
 /**
  * The presets the window picker offers. Each named one is a whole business period before the current
@@ -38,10 +40,11 @@ export const WINDOW_PARAM_VALIDATORS = {
 
 /**
  * The window to load. Falls back to the default preset while a custom range is incomplete or
- * invalid, so the page always has a window to load rather than sitting empty.
+ * invalid, so the page always has a window to load rather than sitting empty. `latestDay` is the
+ * last day a custom range may end on, when the endpoint has one.
  */
-export function chosenWindow({ dateFilter, dateFrom, dateTo }: WindowParams): { from: string; to: string } {
-  if (dateFilter === "custom" && dateFrom && dateTo && summaryWindowProblem(dateFrom, dateTo) === null) {
+export function chosenWindow({ dateFilter, dateFrom, dateTo }: WindowParams, latestDay?: string): { from: string; to: string } {
+  if (dateFilter === "custom" && dateFrom && dateTo && summaryWindowProblem(dateFrom, dateTo, latestDay) === null) {
     return { from: dateFrom, to: dateTo };
   }
   const preset = dateFilter === "custom" ? DEFAULT_PRESET : (dateFilter as SummaryWindowPreset);
@@ -84,28 +87,91 @@ export function presetForWindow(from: string, to: string): SummaryPreset {
 const RANGE_PROBLEM_LABELS = {
   inverted: "Invalid range: end date is before start date",
   tooLong: `Invalid range: ${MAX_SUMMARY_WINDOW_DAYS} days at most`,
+  afterLatestDay: "Invalid range: end date is after today",
 } as const;
 
-/** The preset dropdown, with from/to inputs for a custom range. */
+/**
+ * The preset dropdown, with from/to inputs for a custom range. `latestDay` (`YYYY-MM-DD`, today in
+ * UTC on a page that passes it) caps the date inputs, for an endpoint that refuses a later end.
+ *
+ * By default every edit is passed on at once. With `apply`, for a page whose request starts paid
+ * work, a preset is still passed on when chosen, but a custom range only by its Apply button (or
+ * Enter): choosing Custom opens the inputs on `apply.window`, the window on screen, and edits stay
+ * in the picker until applied.
+ */
 export function WindowPicker({
   params,
   onChange,
   testId,
+  latestDay,
+  apply,
 }: {
   params: WindowParams;
   onChange: (updates: Partial<WindowParams>) => void;
   testId: string;
+  latestDay?: string;
+  apply?: { window: { from: string; to: string } };
 }) {
+  // A custom range being edited and not yet applied; only used with `apply`.
+  const [draft, setDraft] = useState<{ from: string; to: string } | null>(null);
+  const editing = apply !== undefined && draft !== null;
+  const dateFrom = editing ? draft.from : params.dateFrom;
+  const dateTo = editing ? draft.to : params.dateTo;
+
   // Mirrors the backend's window rules, so a range it would reject with 400 is never requested.
-  const rangeProblem = params.dateFrom && params.dateTo ? summaryWindowProblem(params.dateFrom, params.dateTo) : null;
-  const custom = params.dateFilter === "custom";
+  const rangeProblem = dateFrom && dateTo ? summaryWindowProblem(dateFrom, dateTo, latestDay) : null;
+  const custom = editing || params.dateFilter === "custom";
+  // Applying the window already on screen would change nothing.
+  const onScreen = apply !== undefined && dateFrom === apply.window.from && dateTo === apply.window.to;
+  const canApply = Boolean(dateFrom && dateTo) && rangeProblem === null && !onScreen;
+
+  const choosePreset = (value: string) => {
+    if (apply === undefined) {
+      onChange(value !== "custom" ? { dateFilter: value, dateFrom: "", dateTo: "" } : { dateFilter: value });
+    } else if (value === "custom") {
+      setDraft({ from: params.dateFrom || apply.window.from, to: params.dateTo || apply.window.to });
+    } else {
+      setDraft(null);
+      onChange({ dateFilter: value, dateFrom: "", dateTo: "" });
+    }
+  };
+  const editDate = (updates: { from?: string; to?: string }) => {
+    if (apply === undefined) {
+      onChange({ ...(updates.from !== undefined && { dateFrom: updates.from }), ...(updates.to !== undefined && { dateTo: updates.to }) });
+    } else {
+      setDraft({ from: dateFrom, to: dateTo, ...updates });
+    }
+  };
+  const applyRange = () => {
+    if (!canApply) return;
+    setDraft(null);
+    onChange({ dateFilter: "custom", dateFrom, dateTo });
+  };
+
+  const inputs = (
+    <>
+      <Input
+        type="date"
+        aria-label="From date"
+        value={dateFrom}
+        max={latestDay}
+        onChange={(event) => editDate({ from: event.target.value })}
+        className="w-[150px]"
+      />
+      <Input
+        type="date"
+        aria-label="To date"
+        value={dateTo}
+        max={latestDay}
+        onChange={(event) => editDate({ to: event.target.value })}
+        className="w-[150px]"
+      />
+    </>
+  );
 
   return (
     <>
-      <Select
-        value={params.dateFilter}
-        onValueChange={(value) => onChange(value !== "custom" ? { dateFilter: value, dateFrom: "", dateTo: "" } : { dateFilter: value })}
-      >
+      <Select value={custom ? "custom" : params.dateFilter} onValueChange={choosePreset}>
         <SelectTrigger className="w-[160px]" data-testid={testId}>
           <SelectValue />
         </SelectTrigger>
@@ -116,24 +182,23 @@ export function WindowPicker({
           <SelectItem value="custom">Custom</SelectItem>
         </SelectContent>
       </Select>
-      {custom && (
-        <>
-          <Input
-            type="date"
-            aria-label="From date"
-            value={params.dateFrom}
-            onChange={(event) => onChange({ dateFrom: event.target.value })}
-            className="w-[150px]"
-          />
-          <Input
-            type="date"
-            aria-label="To date"
-            value={params.dateTo}
-            onChange={(event) => onChange({ dateTo: event.target.value })}
-            className="w-[150px]"
-          />
-        </>
-      )}
+      {custom &&
+        (apply === undefined ? (
+          inputs
+        ) : (
+          <form
+            className="flex flex-wrap items-center gap-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              applyRange();
+            }}
+          >
+            {inputs}
+            <Button type="submit" variant="outline" size="sm" disabled={!canApply}>
+              Apply
+            </Button>
+          </form>
+        ))}
       {custom && rangeProblem !== null && (
         <span className="text-destructive text-xs font-medium" role="alert">
           {RANGE_PROBLEM_LABELS[rangeProblem]}

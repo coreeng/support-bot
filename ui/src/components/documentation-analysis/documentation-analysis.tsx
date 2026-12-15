@@ -1,6 +1,6 @@
 "use client";
 
-import { CLASSIFICATION_LABELS, NO_AREA_LABEL, shortVersion } from "@/components/documentation-analysis/result-details";
+import { CLASSIFICATION_LABELS, NO_AREA_LABEL, OLDER_DOCS_LABEL, shortVersion } from "@/components/documentation-analysis/result-details";
 import ResultsTable, { RESULT_PARAM_DEFAULTS, RESULT_PARAM_VALIDATORS } from "@/components/documentation-analysis/results-table";
 import BreakdownCard from "@/components/summary/breakdown-card";
 import {
@@ -14,12 +14,12 @@ import {
 } from "@/components/summary/window-picker";
 import EditTicketModal from "@/components/tickets/EditTicketModal";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { isApiError, MAX_SUMMARY_POLL_FAILURES, useDocAnalysis, useDocAnalysisEnabled } from "@/lib/hooks";
+import { DOC_ANALYSIS_STALL_MS, isApiError, MAX_SUMMARY_POLL_FAILURES, useDocAnalysis, useDocAnalysisEnabled } from "@/lib/hooks";
 import { useUrlParams } from "@/lib/hooks/useUrlParams";
 import type { DocAnalysisData, DocAnalysisDocumentation, DocAnalysisResult, DocAnalysisRun } from "@/lib/types/documentation-analysis";
 import type { SummaryCount } from "@/lib/types/summary";
 import { cn, formatUtcDateTime } from "@/lib/utils";
-import { MAX_SUMMARY_WINDOW_DAYS } from "@/lib/utils/summary-window";
+import { MAX_SUMMARY_WINDOW_DAYS, summaryWindowProblem, toUtcDateString } from "@/lib/utils/summary-window";
 import { useQueryClient } from "@tanstack/react-query";
 import { AlertCircle } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
@@ -41,7 +41,8 @@ export function docAnalysisErrorMessage(error: unknown): { title: string; detail
     return {
       title: "The selected range is invalid",
       detail:
-        error.detail ?? `The window must not exceed ${MAX_SUMMARY_WINDOW_DAYS} days, and the end date must not be before the start date.`,
+        error.detail ??
+        `The window must not exceed ${MAX_SUMMARY_WINDOW_DAYS} days, and the end date must be no earlier than the start date and no later than today.`,
     };
   }
   return { title: "Error loading the documentation analysis", detail: "Please try again later" };
@@ -147,6 +148,20 @@ function RunNotice({ run }: { run: DocAnalysisRun }) {
           <p className="text-muted-foreground">{retryText(run.retryAt, "resumes")}</p>
         </Notice>
       );
+    case "provider_rejecting":
+      // Unlike an outage, this does not clear by itself, so the notice asks for a fix, not patience.
+      return (
+        <Notice tone="destructive">
+          <p className="font-medium">The LLM provider is rejecting the classification requests, so classification has stopped.</p>
+          <p className="text-muted-foreground">
+            Waiting will not fix this. An administrator needs to fix the model, the gateway in front of it or the documentation analysis
+            settings.
+          </p>
+          {run.retryAt && (
+            <p className="text-muted-foreground">Once that is fixed, a visit after {formatUtcDateTime(run.retryAt)} UTC tries again.</p>
+          )}
+        </Notice>
+      );
     case "slack_outage":
       return (
         <Notice tone="warning">
@@ -177,6 +192,16 @@ function RunNotice({ run }: { run: DocAnalysisRun }) {
       );
     case "idle":
       return null;
+    default: {
+      // A state added to the backend after this page: say so rather than show nothing.
+      const state: string = run.state;
+      return (
+        <Notice tone="warning">
+          <p className="font-medium">The analysis reports a state this page does not recognise: {state}.</p>
+          <p className="text-muted-foreground">Results saved so far are shown below. Reload the page to check again.</p>
+        </Notice>
+      );
+    }
   }
 }
 
@@ -194,6 +219,21 @@ function DocumentationLine({ documentation }: { documentation?: DocAnalysisDocum
       ) : (
         "The documentation has not been fetched yet."
       )}
+    </p>
+  );
+}
+
+/**
+ * How many results were made against an earlier version of the documentation. A result is not made
+ * again when the documentation changes, so these may be out of date.
+ */
+function OlderDocsLine({ count }: { count: number }) {
+  if (count === 0) return null;
+  return (
+    <p className="text-muted-foreground text-sm" data-testid="doc-analysis-docs-changed">
+      <Metric>{count.toLocaleString()}</Metric> {count === 1 ? "result was" : "results were"} made against an earlier version of the
+      documentation and may be out of date: a missing page may exist now, or a cited page may have changed. They are marked{" "}
+      <span className="text-foreground">{OLDER_DOCS_LABEL}</span> in the table.
     </p>
   );
 }
@@ -286,14 +326,14 @@ function Counts({ data }: { data: DocAnalysisData }) {
 function ProductAreaTable({ data }: { data: DocAnalysisData }) {
   return (
     <div className="bg-card rounded-xl border p-6" data-testid="doc-analysis-product-areas">
-      <h2 className="text-foreground mb-4 text-base font-semibold">By product area</h2>
+      <h2 className="text-foreground mb-4 text-base font-semibold">By area</h2>
       {data.areas.length === 0 ? (
         <p className="text-muted-foreground p-16 text-center text-sm">No ticket in this window has been classified yet.</p>
       ) : (
         <Table>
           <TableHeader className="bg-muted">
             <TableRow>
-              <TableHead>Product area</TableHead>
+              <TableHead>Area</TableHead>
               <TableHead className="text-right">Conflicts</TableHead>
               <TableHead className="text-right">Missing</TableHead>
               <TableHead className="text-right">Correct</TableHead>
@@ -366,7 +406,7 @@ function Groupings({ data, onOpenTicket }: { data: DocAnalysisData; onOpenTicket
       />
       <div className="flex flex-col gap-6 lg:grid lg:grid-rows-2">
         <BreakdownCard
-          title="Missing documentation by product area"
+          title="Missing documentation by area"
           counts={missing}
           accent="warning"
           onOpenTicket={onOpenTicket}
@@ -403,16 +443,21 @@ function CenteredMessage({
 export default function DocumentationAnalysisPage() {
   const [params, setParams] = useUrlParams(PARAM_DEFAULTS, PARAM_VALIDATORS);
   const { dateFilter, dateFrom, dateTo } = params;
-  const analysisWindow = useMemo(() => chosenWindow({ dateFilter, dateFrom, dateTo }), [dateFilter, dateFrom, dateTo]);
+  // The endpoint refuses a window that ends after today (UTC).
+  const today = toUtcDateString(new Date());
+  const analysisWindow = useMemo(() => chosenWindow({ dateFilter, dateFrom, dateTo }, today), [dateFilter, dateFrom, dateTo, today]);
+  // The picker applies only complete, valid custom ranges, so this comes from a link. Loading the
+  // default window in its place would start a run nobody asked for.
+  const awaitingRange = dateFilter === "custom" && (!dateFrom || !dateTo || summaryWindowProblem(dateFrom, dateTo, today) !== null);
 
   // The sidebar hides the entry while the feature is off, but a direct visit must not fall through
   // to a request the backend will refuse. When the flag check itself fails, the request still goes
   // ahead so its own error explains why.
   const { data: enabled, isLoading: isCheckingEnabled, isError: enabledCheckFailed } = useDocAnalysisEnabled();
-  const { data, isLoading, error, isFetching, isPlaceholderData, pollFailures } = useDocAnalysis(
+  const { data, isLoading, error, isFetching, isPlaceholderData, pollFailures, stalled } = useDocAnalysis(
     analysisWindow.from,
     analysisWindow.to,
-    enabled === true || enabledCheckFailed
+    (enabled === true || enabledCheckFailed) && !awaitingRange
   );
   const refreshing = isFetching && isPlaceholderData;
 
@@ -435,7 +480,13 @@ export default function DocumentationAnalysisPage() {
         </div>
         {enabled !== false && (
           <div className="flex flex-wrap items-center gap-2">
-            <WindowPicker params={params} onChange={(updates) => setParams({ ...updates, page: "0" })} testId="doc-analysis-date-filter" />
+            <WindowPicker
+              params={params}
+              onChange={(updates) => setParams({ ...updates, page: "0" })}
+              testId="doc-analysis-date-filter"
+              latestDay={today}
+              apply={{ window: analysisWindow }}
+            />
           </div>
         )}
       </div>
@@ -447,6 +498,14 @@ export default function DocumentationAnalysisPage() {
             <p className="text-muted-foreground">Loading documentation analysis...</p>
           </div>
         </div>
+      )}
+
+      {awaitingRange && enabled !== false && !isCheckingEnabled && (
+        <CenteredMessage
+          testId="doc-analysis-choose-range"
+          title="Choose the dates of the custom range"
+          detail="Set both dates and select Apply. Nothing is analysed until then."
+        />
       )}
 
       {enabled === false && (
@@ -466,7 +525,7 @@ export default function DocumentationAnalysisPage() {
         />
       )}
 
-      {data && (
+      {data && !awaitingRange && (
         <div
           className={cn("space-y-6 transition-opacity duration-[400ms]", refreshing && "opacity-60")}
           aria-busy={refreshing}
@@ -490,6 +549,16 @@ export default function DocumentationAnalysisPage() {
               )}
             </div>
             <DocumentationLine documentation={data.documentation} />
+            <OlderDocsLine count={data.counts.docsChanged} />
+            {stalled && !error && (
+              <p className="text-warning flex items-center gap-2 text-sm" role="status" data-testid="doc-analysis-stalled">
+                <AlertCircle className="h-4 w-4 shrink-0" />
+                <span>
+                  The run has shown no progress for {DOC_ANALYSIS_STALL_MS / 60_000} minutes, so the page has stopped checking. Reload the
+                  page to check again.
+                </span>
+              </p>
+            )}
             {error && (
               <p className="text-warning flex items-center gap-2 text-sm" role="status" data-testid="doc-analysis-refresh-failing">
                 <AlertCircle className="h-4 w-4 shrink-0" />

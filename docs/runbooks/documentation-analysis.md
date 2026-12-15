@@ -38,9 +38,13 @@ Migration `V48` seeds the documentation classification prompt (`analysis_prompt.
 'documentation_classification'`, version 1) and marks it as in use. Nothing needs to be run by
 hand.
 
-There is no scheduled job and no button. Each visit to the page, and each poll it makes while a run
-is active, may start a run over the window shown. Leave the feature off until the deployment is
-ready to spend on it.
+There is no scheduled job and no run button. Each visit to the page, each preset chosen on it, each
+custom range applied with its **Apply** button, and each poll it makes while a run is active, may
+start a run over the window shown. Editing the dates of a custom range asks for nothing until it is
+applied, and a link with an incomplete custom range asks for nothing at all. Showing an open tab
+again, or the network coming back, does not ask again. While a run is active the page polls every 3
+seconds as long as the run moves; while it does not, the gap doubles up to 30 seconds, and after 30
+minutes without progress the page stops polling until it is reloaded.
 
 ## GitHub permission
 
@@ -70,12 +74,15 @@ The bot sends the **whole documentation with every ticket**
     the thread and the prompt, every run stops as `source_unavailable` with a reason that names
     `documentation-analysis.target-input-tokens` and the estimated size.
   - When one ticket's thread and the prompt leave too little of the target for the pages, that
-    ticket fails with `context_too_large`. The lists and tags around the pages are not counted,
-    so a call can come out a little over the target.
+    ticket fails with `context_too_large`, and is tried again after `failure-retry-delay`, as the
+    documentation may have shrunk by then. A thread that, with the prompt, is over the target on its
+    own is not tried again until a setting changes. The lists and tags around the pages are not
+    counted, so a call can come out a little over the target.
 - **The model's context window.** `target-input-tokens` has to be below it, with room for the answer
   and for the gap between the estimate and the real token count. A call the model refuses as too long
-  fails like any provider call, so a `target-input-tokens` above what the model accepts shows up as
-  `provider_error` failures and provider outages.
+  is a rejection, so a `target-input-tokens` above what the model accepts shows up as
+  `provider_rejected` failures and, when five tickets in a row are rejected, a `provider_rejecting`
+  stop.
 - **Provider timeouts.** A call that carries the documentation takes far longer than a Support
   Summary call. The defaults are likely too short:
   - `AI_PROXY_TIMEOUT` (proxy provider), default `20s`;
@@ -95,11 +102,13 @@ made against, until one of those settings changes.
 
 - **Daily limit.** `max-tickets-per-day` (`DOCUMENTATION_ANALYSIS_MAX_TICKETS_PER_DAY`, default
   `500`) caps the distinct tickets attempted in any 24 hours, counted from the saved results and failed
-  attempts. It is the cost limit: a run stops on reaching it, and no run starts until older
-  attempts fall out of the 24 hours. A large window therefore fills in over several days. The limit
-  counts tickets, not calls: a call retried after a provider error is one ticket, and so is a
-  ticket attempted again within the 24 hours after a prompt change or a failure. The calls made in
-  a day can therefore exceed it.
+  attempts, the tickets of a run the provider stopped included. A run stops on reaching it, and no
+  run starts until older attempts fall out of the 24 hours. A large window therefore fills in over
+  several days. The limit counts tickets, not calls, so it bounds spend only together with the
+  retry limits: a ticket makes up to four calls in a run (the first and three retries after
+  provider errors), and a run makes at most 10 retries in all, so a run makes at most one call per
+  ticket plus 10. A ticket attempted again within the 24 hours, after a prompt change or a failure,
+  counts once. The calls made in a day can therefore exceed it.
 - **Two LLM jobs at once.** A documentation run has its own lock (`async_job` row
   `documentation-analysis`) and its own worker, so it can call the provider while a Support Summary
   refresh or a manual `POST /analysis/run` is also calling it. Within each run calls stay one at a
@@ -111,15 +120,17 @@ made against, until one of those settings changes.
 ## Run states
 
 The page shows the state of the run for its window. The state is held in memory, so a restart
-clears it.
+clears it. A stop is shown only while the window has a ticket without a current result; once each
+has one, the page shows `idle`.
 
 | State | What it means | What to do |
 |---|---|---|
-| `running` | A run is classifying this window. The page shows `done` of `total` (`total` is 0 until the run has counted the due tickets) and polls every 3 seconds. | Nothing. |
-| `busy` | A run is active for another window, or on another instance. Only one runs at a time. The page shows that run's progress when this instance holds it, and polls; this window's run starts on a poll after the other ends. | Nothing. A `busy` state with no progress that never clears means an `async_job` row named `documentation-analysis` held by another instance; the chart runs one API replica. |
+| `running` | A run is classifying this window. The page shows `done` of `total` (`total` is 0 until the run has counted the due tickets) and polls (see [Enabling it](#enabling-it) for how often). | Nothing. |
+| `busy` | A run is active for another window, or on another instance. Only one runs at a time. The page shows that run's progress when this instance holds it, and polls; this window's run starts on a poll after the other ends. | Nothing. A `busy` state with no progress that never clears means an `async_job` row named `documentation-analysis` held by another instance; the chart runs one API replica. The page stops polling after 30 minutes without progress and says so. |
 | `idle` | No ticket of the window is due: each has a current result, failed too recently, is out of attempts, or failed in a way another try cannot help. | Nothing. Check the [failed tickets](#failure-reason-codes) if the "Not yet classified" count stays above zero. |
 | `source_unavailable` | The run could not open the documentation; the page shows the reason. No ticket is classified, and no run starts before the time shown (`run-retry-delay`, default `15m`). | See [A failed fetch](#a-failed-fetch). To try again sooner, restart the API. |
-| `provider_outage` | Five tickets in a row failed on the provider. The run stopped and no run starts before the time shown (`run-retry-delay`, default `15m`). | Check the provider's status, quota and the timeouts above. The five failures are not kept, so those tickets are tried again on the next run. |
+| `provider_outage` | Five tickets in a row failed at the provider or were rejected by it, not all of them rejected. The run stopped and no run starts before the time shown (`run-retry-delay`, default `15m`). | Check the provider's status, quota and the timeouts above. The five failures are kept, so they count towards `max-tickets-per-day` and wait `failure-retry-delay`, but each ticket gets back the attempt the stop cost it (down to one), so a provider outage never uses up a ticket's `max-attempts`. |
+| `provider_rejecting` | Five tickets in a row were rejected by the provider (`provider_rejected`): it refused the requests themselves, rather than failing to answer. The run stopped and no run starts before the time shown (`run-retry-delay`, default `15m`). | Waiting does not clear this. Fix the model, any gateway in front of it, or the setting it refuses: the model must accept structured (JSON schema) output, and `target-input-tokens` must fit its context window. The API logs `The provider rejected the classification call on ticket <id>` with the provider's answer. The five failures are kept and get back their attempts, as for `provider_outage`. |
 | `slack_outage` | A Slack outage kept the run from fetching a ticket's thread: Slack gave no answer, kept rate limiting, failed, or refused the bot's token or a scope. Three such tickets in a row stop the run; fewer let it finish the rest. Either way no run starts before the time shown (`run-retry-delay`, default `15m`). | Check Slack's status and the bot's token and scopes. The API logs `Could not fetch the thread of ticket <id>` with the cause. Nothing is recorded against those tickets, so they are tried again on the next run. |
 | `daily_limit_reached` | The run stopped at `max-tickets-per-day`, or none could start because the limit is reached. | Wait, or raise the limit. |
 | `failed` | The run ended on an unexpected error. The API logs `Documentation analysis for <from>..<to> failed` with the cause. No run starts before the time shown (`run-retry-delay`, default `15m`). | Fix the cause. A visit after that time starts a new run. |
@@ -144,7 +155,7 @@ A ticket that cannot be classified keeps a failed attempt in `doc_analysis` (`fa
 where it logs `The provider failed on ticket <id>; retrying in <wait>` before each retry. A failed ticket is tried
 again once `failure-retry-delay` (default `24h`) has passed, up to `max-attempts` (default `3`)
 attempts; after that it waits until the prompt or a setting above changes. A failure with
-`retryable` false, such as `context_too_large`, waits for that change after its first attempt,
+`retryable` false, such as `empty_thread` or a thread over the target on its own, waits for that change after its first attempt,
 whatever `max-attempts` is.
 
 ```sql
@@ -154,13 +165,14 @@ GROUP BY failure_reason, retryable;
 
 | Code | What it means | What to do |
 |---|---|---|
-| `provider_error` | The provider call failed after three retries (waits of 5, 20 and 60 seconds): a rate limit, a timeout, a server or network error. | Check the timeouts and rate limits above. Five in a row stop the run as a provider outage instead. |
-| `invalid_response` | The model answered, but the answer could not be read or broke the contract: a classification outside the four, no question, not exactly one page or no quote where one is required, a quote over 200 characters, no summary of support's answer for a conflict. | Occasional ones are expected and are retried. Many suggest the model is unsuited, or that its output is cut off (on Anthropic, check `ANTHROPIC_MAX_TOKENS`). |
+| `provider_error` | The provider call failed after three retries (waits of 5, 20 and 60 seconds): a rate limit, a timeout, a server, network or authentication error. A run makes at most 10 retries in all; after those, a failed call is recorded at once, and the API logs `The provider failed on ticket <id>; not retried, as this run has made its 10 retries`. | Check the timeouts and rate limits above. Five tickets in a row failing stop the run as a provider outage. Retried. |
+| `provider_rejected` | The provider rejected the ticket's request rather than failing to answer it: for example it is over the model's real context window, the response format is refused or a content filter blocks it. Not retried within the run. The API logs `The provider rejected the classification call on ticket <id>`. | Retried after `failure-retry-delay`. Many of them point at the model or a gateway in front of it; five tickets in a row stop the run as `provider_rejecting`. |
+| `invalid_response` | The model answered, but the answer could not be read or broke the contract: a classification outside the four, no question, not exactly one page or no quote where one is required, a quote under 20 or over 200 characters, no summary of support's answer for a conflict. | Occasional ones are expected and are retried. Many suggest the model is unsuited, or that its output is cut off (on Anthropic, check `ANTHROPIC_MAX_TOKENS`). |
 | `quote_not_found` | A `correct` or `incorrect` answer quoted a passage that is not in the page it cites. | None; retried. This keeps unsupported verdicts off the page. |
 | `unknown_page` | The answer named a page it was not given. For `missing`, only the first three pages it names are kept and checked. | None; retried. |
 | `no_support_answer` | The answer was `incorrect`, but the thread has no message from a support engineer to conflict with. | None; retried. |
 | `undetermined` | The model said the page that would settle the question may be in an area it was not given. With `context-mode` set to `whole` it is given every page, so this should not appear. | None; retried. It is not a fifth classification. |
-| `context_too_large` | The thread, the prompt and the pages for the ticket are over `target-input-tokens`. A thread that is too long on its own fails this way too. | Not retried until a setting changes. See [Size, context and timeouts](#size-context-and-timeouts). |
+| `context_too_large` | The thread, the prompt and the pages for the ticket are over `target-input-tokens`. A thread that is too long on its own, with the prompt, fails this way too. | When the pages take it over the target, retried after `failure-retry-delay`, as the documentation may have shrunk by then. When the thread and the prompt alone are over the target, not retried until a setting changes. See [Size, context and timeouts](#size-context-and-timeouts). |
 | `thread_unavailable` | The thread could not be fetched for a reason taken to be about the ticket: Slack answered `thread_not_found`, `channel_not_found`, `not_in_channel` or anything else that is not an outage. The API logs `The thread of ticket <id> could not be read` with the cause. A Slack outage records nothing (see `slack_outage` under [Run states](#run-states)). | Check that the bot is in the channel and the thread still exists. Retried. |
 | `empty_thread` | The thread was fetched and holds no text to classify. | Not retried until the prompt or a setting changes. |
 | `source_error` | The documentation source failed on this ticket. | Check the API log at the time of the failure. |

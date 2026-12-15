@@ -17,6 +17,8 @@ export interface DocAnalysisCounts {
   unclassified: number;
   /** Those of `unclassified` whose last attempt failed. */
   failed: number;
+  /** The classified tickets whose result has `docsChanged`. */
+  docsChanged: number;
 }
 
 export interface DocAnalysisAreaCounts {
@@ -68,6 +70,11 @@ export interface DocAnalysisResult {
   areas: string[];
   /** The documentation version the result was made against. */
   docsVersion?: string;
+  /**
+   * The source now holds another version than `docsVersion`, so a `missing` result may be answered
+   * now and `docPaths` may name pages that changed. False while the source holds nothing.
+   */
+  docsChanged: boolean;
   analysedAt: string;
 }
 
@@ -77,6 +84,8 @@ export type DocAnalysisRunState =
   | "idle"
   | "source_unavailable"
   | "provider_outage"
+  /** The provider rejected every request of five tickets in a row: the model, a gateway or a setting needs fixing. */
+  | "provider_rejecting"
   | "slack_outage"
   | "daily_limit_reached"
   | "failed"

@@ -5,10 +5,10 @@
  */
 
 import { clearMockUrlParamsInitial, useMockUrlParams as mockUseUrlParams, setMockUrlParamsInitial } from "@/test-utils/mock-url-params";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { focusManager, onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MAX_SUMMARY_POLL_FAILURES } from "../../../lib/hooks";
+import { DOC_ANALYSIS_STALL_MS, MAX_SUMMARY_POLL_FAILURES } from "../../../lib/hooks";
 import type { DocAnalysisData, DocAnalysisRun } from "../../../lib/types/documentation-analysis";
 import { presetWindow } from "../../../lib/utils/summary-window";
 import DocumentationAnalysisPage, { DOC_ANALYSIS_NOT_ENABLED } from "../documentation-analysis";
@@ -36,7 +36,7 @@ const window = { from: "2026-03-10", to: "2026-03-23" };
 
 const example: DocAnalysisData = {
   ...window,
-  counts: { total: 8, correct: 1, missing: 2, incorrect: 1, notApplicable: 1, unclassified: 3, failed: 1 },
+  counts: { total: 8, correct: 1, missing: 2, incorrect: 1, notApplicable: 1, unclassified: 3, failed: 1, docsChanged: 1 },
   areas: [
     { area: "access", total: 2, correct: 1, missing: 0, incorrect: 1, notApplicable: 0 },
     { area: "builds", total: 1, correct: 0, missing: 1, incorrect: 0, notApplicable: 0 },
@@ -63,6 +63,7 @@ const example: DocAnalysisData = {
       area: "access",
       areas: ["access"],
       docsVersion: COMMIT_A,
+      docsChanged: true,
       analysedAt: "2026-03-24T08:00:00Z",
     },
     {
@@ -78,6 +79,7 @@ const example: DocAnalysisData = {
       area: "builds",
       areas: ["builds"],
       docsVersion: COMMIT_B,
+      docsChanged: false,
       analysedAt: "2026-03-25T08:00:00Z",
     },
     {
@@ -92,6 +94,7 @@ const example: DocAnalysisData = {
       rationale: "Nothing in the documentation covers runtime pinning.",
       areas: [],
       docsVersion: COMMIT_B,
+      docsChanged: false,
       analysedAt: "2026-03-25T08:00:00Z",
     },
     {
@@ -108,6 +111,7 @@ const example: DocAnalysisData = {
       area: "access",
       areas: ["access"],
       docsVersion: COMMIT_B,
+      docsChanged: false,
       analysedAt: "2026-03-25T08:00:00Z",
     },
     {
@@ -122,6 +126,7 @@ const example: DocAnalysisData = {
       rationale: "A request for a change, not a documentation question.",
       areas: [],
       docsVersion: COMMIT_B,
+      docsChanged: false,
       analysedAt: "2026-03-25T08:00:00Z",
     },
   ],
@@ -293,17 +298,96 @@ describe("DocumentationAnalysisPage", () => {
       expect(screen.getByTestId("doc-analysis-window")).toHaveTextContent("8 closed tickets");
     });
 
-    it("requests a custom range once both dates are set", async () => {
+    it("asks for nothing while a custom range is edited, and asks once it is applied", async () => {
+      renderPage();
+      await findBody();
+      const { from, to } = presetWindow("last2Weeks");
+
+      fireEvent.click(screen.getByTestId("doc-analysis-date-filter"));
+      fireEvent.click(await screen.findByRole("option", { name: "Custom" }));
+      expect(screen.getByLabelText("From date")).toHaveValue(from);
+      expect(screen.getByLabelText("To date")).toHaveValue(to);
+      const apply = screen.getByRole("button", { name: "Apply" });
+      expect(apply).toBeDisabled();
+
+      fireEvent.change(screen.getByLabelText("From date"), { target: { value: "2026-02-02" } });
+      fireEvent.change(screen.getByLabelText("To date"), { target: { value: "" } });
+      expect(apply).toBeDisabled();
+      fireEvent.change(screen.getByLabelText("To date"), { target: { value: "2026-02-10" } });
+      fireEvent.change(screen.getByLabelText("To date"), { target: { value: "2026-02-20" } });
+      await act(async () => {});
+      expect(analysisRequests()).toEqual([`/api/documentation-analysis?from=${from}&to=${to}`]);
+      expect(screen.getByTestId("doc-analysis-window")).toHaveTextContent("Last 2 weeks");
+
+      fireEvent.click(apply);
+
+      await waitFor(() => expect(screen.getByTestId("doc-analysis-window")).toHaveTextContent("2 – 20 Feb 2026"));
+      expect(analysisRequests()).toEqual([
+        `/api/documentation-analysis?from=${from}&to=${to}`,
+        "/api/documentation-analysis?from=2026-02-02&to=2026-02-20",
+      ]);
+      expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
+    });
+
+    it("applies a custom range with Enter, and refuses an inverted one", async () => {
       renderPage();
       await findBody();
 
       fireEvent.click(screen.getByTestId("doc-analysis-date-filter"));
       fireEvent.click(await screen.findByRole("option", { name: "Custom" }));
-      fireEvent.change(screen.getByLabelText("From date"), { target: { value: "2026-02-02" } });
-      fireEvent.change(screen.getByLabelText("To date"), { target: { value: "2026-02-20" } });
+      fireEvent.change(screen.getByLabelText("From date"), { target: { value: "2026-02-20" } });
+      fireEvent.change(screen.getByLabelText("To date"), { target: { value: "2026-02-02" } });
+      expect(screen.getByRole("alert")).toHaveTextContent("Invalid range: end date is before start date");
+      expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
+      fireEvent.submit(screen.getByLabelText("To date"));
+      await act(async () => {});
+      expect(analysisRequests()).toHaveLength(1);
 
-      await waitFor(() => expect(analysisRequests()).toContain("/api/documentation-analysis?from=2026-02-02&to=2026-02-20"));
-      await waitFor(() => expect(screen.getByTestId("doc-analysis-window")).toHaveTextContent("2 – 20 Feb 2026"));
+      fireEvent.change(screen.getByLabelText("To date"), { target: { value: "2026-02-27" } });
+      fireEvent.submit(screen.getByLabelText("To date"));
+
+      await waitFor(() => expect(analysisRequests()).toContain("/api/documentation-analysis?from=2026-02-20&to=2026-02-27"));
+    });
+
+    it("asks for nothing while a link's custom range is incomplete, and says to choose one", async () => {
+      setMockUrlParamsInitial({ dateFilter: "custom", dateFrom: "2026-02-02" });
+
+      renderPage();
+
+      expect(await screen.findByTestId("doc-analysis-choose-range")).toHaveTextContent("Choose the dates of the custom range");
+      await act(async () => {});
+      expect(analysisRequests()).toHaveLength(0);
+      expect(screen.queryByTestId("doc-analysis-body")).not.toBeInTheDocument();
+    });
+
+    it("loads a link's complete custom range at once", async () => {
+      setMockUrlParamsInitial({ dateFilter: "custom", dateFrom: "2026-02-02", dateTo: "2026-02-20" });
+
+      renderPage();
+
+      await findBody();
+      expect(analysisRequests()).toEqual(["/api/documentation-analysis?from=2026-02-02&to=2026-02-20"]);
+    });
+
+    it("caps a custom range at today (UTC) and asks for nothing that ends later", async () => {
+      jest.useFakeTimers({ now: new Date("2026-03-25T23:30:00Z"), doNotFake: ["setTimeout", "setInterval", "queueMicrotask"] });
+      renderPage();
+      await findBody();
+
+      fireEvent.click(screen.getByTestId("doc-analysis-date-filter"));
+      fireEvent.click(await screen.findByRole("option", { name: "Custom" }));
+      expect(screen.getByLabelText("From date")).toHaveAttribute("max", "2026-03-25");
+      expect(screen.getByLabelText("To date")).toHaveAttribute("max", "2026-03-25");
+      fireEvent.change(screen.getByLabelText("From date"), { target: { value: "2026-03-20" } });
+      fireEvent.change(screen.getByLabelText("To date"), { target: { value: "2026-03-26" } });
+
+      expect(screen.getByRole("alert")).toHaveTextContent("Invalid range: end date is after today");
+      expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
+
+      fireEvent.change(screen.getByLabelText("To date"), { target: { value: "2026-03-25" } });
+      fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+      await waitFor(() => expect(analysisRequests()).toContain("/api/documentation-analysis?from=2026-03-20&to=2026-03-25"));
+      expect(analysisRequests()).not.toContain("/api/documentation-analysis?from=2026-03-20&to=2026-03-26");
     });
 
     it("shows the backend's explanation of an invalid window", async () => {
@@ -347,7 +431,7 @@ describe("DocumentationAnalysisPage", () => {
       expect(unclassified).toHaveTextContent("1 of them failed to classify");
     });
 
-    it("counts per product area, with the tickets that have none last as No area", async () => {
+    it("counts per area, with the tickets that have none last as No area", async () => {
       renderPage();
       await findBody();
 
@@ -355,7 +439,7 @@ describe("DocumentationAnalysisPage", () => {
       expect(rows.map((row) => row.textContent)).toEqual(["access10102", "builds01001", "No area01012"]);
     });
 
-    it("groups missing tickets by product area and cited pages with their split", async () => {
+    it("groups missing tickets by area and cited pages with their split", async () => {
       renderPage();
       await findBody();
 
@@ -437,8 +521,8 @@ describe("DocumentationAnalysisPage", () => {
 
     it("does not open the details again when a ticket's result goes away and comes back", async () => {
       jest.useFakeTimers();
-      const running: DocAnalysisRun = { state: "running", progress: { ...window, done: 1, total: 4 } };
-      mockApi(sequence(withRun(running), withRun(running, { ...example, results: example.results.slice(1) }), example));
+      const running = (done: number): DocAnalysisRun => ({ state: "running", progress: { ...window, done, total: 4 } });
+      mockApi(sequence(withRun(running(1)), withRun(running(2), { ...example, results: example.results.slice(1) }), example));
       renderPage();
       await findBody();
       await openDetails(results()[0]);
@@ -488,7 +572,7 @@ describe("DocumentationAnalysisPage", () => {
       await findBody();
 
       expect(within(await openDetails(results()[0])).getByTestId("doc-analysis-result-version")).toHaveTextContent(
-        "Made against documentation a1b2c3d (not the current version)"
+        "Made against documentation a1b2c3d (not the current version, so this result may be out of date)"
       );
       await closeDetails();
       const current = within(await openDetails(results()[1])).getByTestId("doc-analysis-result-version");
@@ -514,6 +598,46 @@ describe("DocumentationAnalysisPage", () => {
       expect(screen.getByTestId("doc-analysis-documentation")).toHaveTextContent("The documentation has not been fetched yet.");
     });
 
+    it("counts and marks the results made against an earlier version of the documentation, as the API flags them", async () => {
+      renderPage();
+      await findBody();
+
+      expect(screen.getByTestId("doc-analysis-docs-changed")).toHaveTextContent(
+        "1 result was made against an earlier version of the documentation and may be out of date"
+      );
+      expect(within(results()[0]).getByText("Older docs")).toBeInTheDocument();
+      for (const row of results().slice(1)) expect(within(row).queryByText("Older docs")).not.toBeInTheDocument();
+    });
+
+    it("says nothing of older documentation when no result was made against it", async () => {
+      mockApi(
+        ok({
+          ...example,
+          counts: { ...example.counts, docsChanged: 0 },
+          results: example.results.map((result) => ({ ...result, docsChanged: false })),
+        })
+      );
+
+      renderPage();
+      await findBody();
+
+      expect(screen.queryByTestId("doc-analysis-docs-changed")).not.toBeInTheDocument();
+      expect(screen.queryByText("Older docs")).not.toBeInTheDocument();
+      expect(within(await openDetails(results()[0])).getByTestId("doc-analysis-result-version")).not.toHaveTextContent(
+        "not the current version"
+      );
+    });
+
+    it("shows a classification it does not know as the API sends it", async () => {
+      const unknown = { ...example.results[3], classification: "partly_correct" } as unknown as DocAnalysisData["results"][number];
+      mockApi(ok({ ...example, results: [unknown] }));
+
+      renderPage();
+      await findBody();
+
+      expect(within(results()[0]).getByText("partly_correct")).toBeInTheDocument();
+    });
+
     it("links each ticket to its Slack thread and opens the ticket in place of the details", async () => {
       renderPage();
       await findBody();
@@ -529,7 +653,7 @@ describe("DocumentationAnalysisPage", () => {
       await waitFor(() => expect(screen.queryByTestId("doc-analysis-result-details")).not.toBeInTheDocument());
     });
 
-    it("filters the table by classification, product area and tag in the browser", async () => {
+    it("filters the table by classification, area and tag in the browser", async () => {
       const user = userEvent.setup();
       renderPage();
       await findBody();
@@ -539,7 +663,7 @@ describe("DocumentationAnalysisPage", () => {
       await waitFor(() => expect(ticketNumbers()).toEqual(["#4", "#2"]));
       expect(screen.getByTestId("doc-analysis-results-count")).toHaveTextContent("2 of 5 classified");
 
-      await pickFilter(user, /Product area/, "No area");
+      await pickFilter(user, /^Area/, "No area");
       await waitFor(() => expect(ticketNumbers()).toEqual(["#2"]));
 
       await pickFilter(user, /Tag/, "deploy-key");
@@ -553,7 +677,7 @@ describe("DocumentationAnalysisPage", () => {
       renderPage();
       await findBody();
 
-      await pickFilter(user, /Product area/, "access");
+      await pickFilter(user, /^Area/, "access");
       await waitFor(() => expect(ticketNumbers()).toEqual(["#1", "#3"]));
 
       await pickFilter(user, /Tag/, "deploy-key");
@@ -577,7 +701,7 @@ describe("DocumentationAnalysisPage", () => {
 
       expect(screen.getByText("No ticket matches these filters.")).toBeInTheDocument();
       expect(screen.getByTestId("doc-analysis-results-count")).toHaveTextContent("0 of 5 classified");
-      expect(within(screen.getByTestId("doc-analysis-filters")).getByRole("button", { name: /Product area/ })).toHaveTextContent(
+      expect(within(screen.getByTestId("doc-analysis-filters")).getByRole("button", { name: /^Area/ })).toHaveTextContent(
         "an-area-of-another-window"
       );
     });
@@ -656,7 +780,7 @@ describe("DocumentationAnalysisPage", () => {
       mockApi(
         ok({
           ...example,
-          counts: { total: 0, correct: 0, missing: 0, incorrect: 0, notApplicable: 0, unclassified: 0, failed: 0 },
+          counts: { total: 0, correct: 0, missing: 0, incorrect: 0, notApplicable: 0, unclassified: 0, failed: 0, docsChanged: 0 },
           areas: [],
           citedPages: [],
           missingByArea: [],
@@ -678,7 +802,7 @@ describe("DocumentationAnalysisPage", () => {
             { state: "running", progress: { ...window, done: 0, total: 0 } },
             {
               ...example,
-              counts: { total: 4, correct: 0, missing: 0, incorrect: 0, notApplicable: 0, unclassified: 4, failed: 0 },
+              counts: { total: 4, correct: 0, missing: 0, incorrect: 0, notApplicable: 0, unclassified: 4, failed: 0, docsChanged: 0 },
               areas: [],
               citedPages: [],
               missingByArea: [],
@@ -749,6 +873,20 @@ describe("DocumentationAnalysisPage", () => {
         ["The LLM provider is failing, so classification has paused.", "It resumes on a visit after 26 Mar 2026, 09:25 UTC."],
       ],
       [
+        "rejected by the provider",
+        { state: "provider_rejecting", retryAt: "2026-03-26T09:25:00Z" },
+        [
+          "The LLM provider is rejecting the classification requests, so classification has stopped.",
+          "Waiting will not fix this. An administrator needs to fix the model, the gateway in front of it or the documentation analysis settings.",
+          "Once that is fixed, a visit after 26 Mar 2026, 09:25 UTC tries again.",
+        ],
+      ],
+      [
+        "in a state the page does not know",
+        { state: "paused_for_maintenance" } as unknown as DocAnalysisRun,
+        ["The analysis reports a state this page does not recognise: paused_for_maintenance."],
+      ],
+      [
         "Slack outage",
         { state: "slack_outage", retryAt: "2026-03-26T09:25:00Z" },
         ["Slack is not returning ticket threads, so classification has paused.", "It resumes on a visit after 26 Mar 2026, 09:25 UTC."],
@@ -812,6 +950,92 @@ describe("DocumentationAnalysisPage", () => {
         jest.advanceTimersByTime(30000);
       });
       expect(analysisRequests()).toHaveLength(3);
+    });
+
+    it("keeps polling after a window change while another window's run has not moved, rather than calling it stalled", async () => {
+      // Another window's run is active and has not moved between the two requests.
+      const busy = withRun({ state: "busy", progress: { from: "2026-01-05", to: "2026-01-18", done: 5, total: 40 } });
+      mockApi(ok(busy));
+      renderPage();
+      await findBody();
+
+      fireEvent.click(screen.getByTestId("doc-analysis-date-filter"));
+      fireEvent.click(await screen.findByRole("option", { name: "Last Week" }));
+      await waitFor(() => expect(analysisRequests()).toHaveLength(2));
+      await act(async () => {});
+
+      expect(screen.queryByTestId("doc-analysis-stalled")).not.toBeInTheDocument();
+      await waitFor(() => expect(analysisRequests().length).toBeGreaterThanOrEqual(3), { timeout: 5000 });
+    }, 15000);
+
+    it("backs off while a run shows no progress, and polls every 3 seconds again once it moves", async () => {
+      jest.useFakeTimers();
+      const running = (done: number) => withRun({ state: "running", progress: { ...window, done, total: 40 } });
+      mockApi(sequence(running(1), running(1), running(1), running(2), running(3)));
+      const advance = async (ms: number) => {
+        await act(async () => {
+          jest.advanceTimersByTime(ms);
+        });
+      };
+
+      renderPage();
+      await findBody();
+      expect(analysisRequests()).toHaveLength(1);
+
+      await advance(3000);
+      expect(analysisRequests()).toHaveLength(2);
+      await advance(5900);
+      expect(analysisRequests()).toHaveLength(2);
+      await advance(100);
+      expect(analysisRequests()).toHaveLength(3);
+      await advance(11900);
+      expect(analysisRequests()).toHaveLength(3);
+      await advance(100);
+      expect(analysisRequests()).toHaveLength(4);
+      await waitFor(() => expect(screen.getByTestId("doc-analysis-run")).toHaveTextContent("2 of 40 done"));
+      const afterProgress = analysisRequests().length;
+      await advance(3000);
+      expect(analysisRequests()).toHaveLength(afterProgress + 1);
+    });
+
+    it("stops polling after 30 minutes without progress, and says so", async () => {
+      jest.useFakeTimers();
+      mockApi(ok(withRun({ state: "busy" })));
+
+      renderPage();
+      await findBody();
+      for (let elapsed = 0; elapsed < DOC_ANALYSIS_STALL_MS + 60_000; elapsed += 10_000) {
+        await act(async () => {
+          jest.advanceTimersByTime(10_000);
+        });
+      }
+
+      expect(await screen.findByTestId("doc-analysis-stalled")).toHaveTextContent(
+        "The run has shown no progress for 30 minutes, so the page has stopped checking. Reload the page to check again."
+      );
+      // About one poll every 30 seconds once backed off, far fewer than one every 3 seconds.
+      expect(analysisRequests().length).toBeLessThan(80);
+      const stoppedAt = analysisRequests().length;
+      for (let elapsed = 0; elapsed < 10 * 60_000; elapsed += 10_000) {
+        await act(async () => {
+          jest.advanceTimersByTime(10_000);
+        });
+      }
+      expect(analysisRequests()).toHaveLength(stoppedAt);
+      expect(screen.getByTestId("doc-analysis-run")).toHaveTextContent("Another analysis is running.");
+    });
+
+    it("does not ask again when the tab regains focus or the network comes back, as a request may start a run", async () => {
+      renderPage();
+      await findBody();
+
+      await act(async () => {
+        focusManager.setFocused(false);
+        focusManager.setFocused(true);
+        onlineManager.setOnline(false);
+        onlineManager.setOnline(true);
+      });
+      expect(analysisRequests()).toHaveLength(1);
     });
 
     it("does not poll a stopped run", async () => {

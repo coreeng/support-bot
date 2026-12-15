@@ -730,16 +730,47 @@ export function useDocAnalysisEnabled() {
   });
 }
 
+/** The gap between Documentation Analysis polls while a run moves; it doubles while it does not. */
+const DOC_ANALYSIS_POLL_MS = 3000;
+const DOC_ANALYSIS_MAX_POLL_MS = 30_000;
+
+/**
+ * Polling stops after this long without progress. At the default `call-timeout` one ticket takes
+ * about 22 minutes at worst (four calls of 5 minutes and the waits between them), so a run that is
+ * still working moves within it; a run held by another instance, or a leftover lock, may never.
+ */
+export const DOC_ANALYSIS_STALL_MS = 30 * 60 * 1000;
+
+/** The run's progress as last seen for a window, and since when it has not moved. */
+interface DocAnalysisProgressSeen {
+  window: string;
+  progress: string;
+  since: number;
+  dataUpdatedAt: number;
+  unchangedPolls: number;
+}
+
+/** What tells one poll's run from the last: its state and, for an active run, how far it is. */
+function runProgress(data: DocAnalysisData | undefined): string {
+  if (!data) return "";
+  const { state, progress } = data.run;
+  return progress ? `${state}:${progress.from}:${progress.to}:${progress.done}:${progress.total}` : state;
+}
+
 /**
  * Loads the Documentation Analysis for a window. The request itself may start a run over the
  * window, so while a run is active, for this window or another, it keeps polling: results appear
  * as they are saved, and a window held up by another run starts once that run ends.
  *
- * Polling stops after `MAX_SUMMARY_POLL_FAILURES` failed polls in a row, as `useSummary`'s does.
+ * Each poll fetches the whole window, so polls are 3 seconds apart while the run moves, the gap
+ * doubles up to 30 seconds while it does not, and polling stops (`stalled`) after
+ * `DOC_ANALYSIS_STALL_MS` without progress. It also stops after `MAX_SUMMARY_POLL_FAILURES` failed
+ * polls in a row, as `useSummary`'s does.
  */
 export function useDocAnalysis(from: string, to: string, enabled = true) {
   const query = new URLSearchParams({ from, to }).toString();
   const [lastSuccess, setLastSuccess] = useState<LastSummarySuccess>({ window: query, dataUpdatedAt: 0, errorUpdateCount: 0 });
+  const [seen, setSeen] = useState<DocAnalysisProgressSeen>({ window: query, progress: "", since: 0, dataUpdatedAt: 0, unchangedPolls: 0 });
 
   const result = useQuery<DocAnalysisData>({
     queryKey: ["documentation-analysis", from, to],
@@ -748,9 +779,18 @@ export function useDocAnalysis(from: string, to: string, enabled = true) {
     refetchInterval: ({ state }) => {
       const run = state.data?.run.state;
       if (run !== "running" && run !== "busy") return false;
-      return pollFailuresSince(lastSuccess, query, state) < MAX_SUMMARY_POLL_FAILURES ? SUMMARY_POLL_MS : false;
+      if (pollFailuresSince(lastSuccess, query, state) >= MAX_SUMMARY_POLL_FAILURES) return false;
+      if (seen.window !== query || seen.progress !== runProgress(state.data)) return DOC_ANALYSIS_POLL_MS;
+      if (state.dataUpdatedAt - seen.since >= DOC_ANALYSIS_STALL_MS) return false;
+      // This reply may not have been counted yet: the count moves on when the page next renders.
+      const unchangedPolls = seen.unchangedPolls + (state.dataUpdatedAt !== seen.dataUpdatedAt ? 1 : 0);
+      return Math.min(DOC_ANALYSIS_MAX_POLL_MS, DOC_ANALYSIS_POLL_MS * 2 ** unchangedPolls);
     },
     staleTime: 0,
+    // A request may start a paid run, so only opening the page, choosing a window and the polling
+    // above ask: a tab shown again or a network that comes back does not.
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
     placeholderData: keepPreviousData,
     retry: shouldRetryTransientFailure,
   });
@@ -760,7 +800,20 @@ export function useDocAnalysis(from: string, to: string, enabled = true) {
     setLastSuccess({ window: query, dataUpdatedAt: result.dataUpdatedAt, errorUpdateCount: result.errorUpdateCount });
   }
 
-  return { ...result, pollFailures };
+  // Count only from this window's own replies since it was chosen: placeholder data is another
+  // window's (its dataUpdatedAt is 0) and cached data may be old, so either would read as a long stall.
+  const fresh = !result.isPlaceholderData && result.isFetchedAfterMount;
+  const progress = fresh ? runProgress(result.data) : "";
+  if (seen.window !== query || seen.progress !== progress) {
+    setSeen({ window: query, progress, since: result.dataUpdatedAt, dataUpdatedAt: result.dataUpdatedAt, unchangedPolls: 0 });
+  } else if (seen.dataUpdatedAt !== result.dataUpdatedAt) {
+    setSeen({ ...seen, dataUpdatedAt: result.dataUpdatedAt, unchangedPolls: seen.unchangedPolls + 1 });
+  }
+  const runActive = result.data?.run.state === "running" || result.data?.run.state === "busy";
+  const stalled =
+    runActive && fresh && seen.window === query && seen.progress === progress && result.dataUpdatedAt - seen.since >= DOC_ANALYSIS_STALL_MS;
+
+  return { ...result, pollFailures, stalled };
 }
 
 export function useTenantInsightsEnabled() {
