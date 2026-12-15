@@ -99,14 +99,24 @@ final class DocumentationCopy {
 
     /**
      * Fetches when no copy is held or it is older than {@code max-copy-age}, downloading only when
-     * the branch has moved. When that fails, the copy held before is still used, however old, and
-     * no fetch is tried again for the shorter of {@code max-copy-age} and {@link
-     * #MAX_FETCH_RETRY_DELAY}.
+     * the branch has moved or no copy is held. A copy whose directory is gone is no longer held.
+     * When the fetch fails, the copy held before is still used, however old, and no fetch is tried
+     * again for the shorter of {@code max-copy-age} and {@link #MAX_FETCH_RETRY_DELAY}.
      *
-     * @return the copy to read from; empty only when none is held and no fetch has succeeded
+     * @return the copy to read from; empty when none is held and the fetch failed or is waiting
+     *     after a failed one
      */
     synchronized Optional<HeldCopy> refresh() {
         HeldCopy before = held;
+        if (before != null && !Files.isDirectory(before.directory())) {
+            log.atWarn()
+                    .log(
+                            "The documentation copy of commit {} is gone from {}; it is no longer held",
+                            before.commit(),
+                            before.directory());
+            held = null;
+            before = null;
+        }
         Instant now = clock.instant();
         if (before != null && now.isBefore(before.fetchedAt().plus(settings.maxCopyAge()))) {
             return Optional.of(before);

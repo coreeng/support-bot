@@ -4,6 +4,7 @@ configMap:
       enabled: true
       target-input-tokens: 150000
       failure-retry-delay: 24h
+      context-mode: whole
       source:
         type: github
         github:
@@ -11,4 +12,3 @@ configMap:
           path: docs
           file-extensions: [.md, .mdx]
           max-copy-size: 50MB
-          max-areas-per-ticket: 2
