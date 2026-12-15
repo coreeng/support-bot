@@ -6,6 +6,7 @@ import com.coreeng.supportbot.analysis.AnalysisPromptType;
 import com.coreeng.supportbot.analysis.AnalysisService;
 import com.coreeng.supportbot.config.ConditionalOnLlmEnabled;
 import com.coreeng.supportbot.config.ContextModeType;
+import com.coreeng.supportbot.docanalysis.DocAnalysisUsage;
 import com.coreeng.supportbot.docanalysis.DocClassificationModel;
 import com.coreeng.supportbot.docanalysis.DocumentationPage;
 import com.coreeng.supportbot.docanalysis.Fingerprint;
@@ -36,15 +37,21 @@ final class RoutedContextMode implements ContextMode {
 
     private final DocClassificationModel model;
     private final AnalysisService analysisService;
+    private final DocAnalysisUsage usage;
     private final int maxAreas;
 
     /**
      * @param model the client the classification calls use too: no retries of its own, and {@code
      *     documentation-analysis.call-timeout}
      */
-    RoutedContextMode(DocClassificationModel model, AnalysisService analysisService, RoutedContextModeProps props) {
+    RoutedContextMode(
+            DocClassificationModel model,
+            AnalysisService analysisService,
+            DocAnalysisUsage usage,
+            RoutedContextModeProps props) {
         this.model = model;
         this.analysisService = analysisService;
+        this.usage = usage;
         this.maxAreas = props.maxAreasPerTicket();
     }
 
@@ -100,7 +107,14 @@ final class RoutedContextMode implements ContextMode {
             }
         }
         return new OpenResult.Opened(new RoutedDocumentationSession(
-                version, index, model.chatModel(), this::routingPromptAsSent, maxAreas, targetInputTokens));
+                version,
+                index,
+                model.chatModel(),
+                usage,
+                label(),
+                this::routingPromptAsSent,
+                maxAreas,
+                targetInputTokens));
     }
 
     private String routingPromptAsSent() {

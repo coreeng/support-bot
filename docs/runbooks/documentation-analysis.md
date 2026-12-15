@@ -172,7 +172,83 @@ descriptions of the pages that answer those questions.
   classification call failed reuses the ticket's routing answer and makes only the classification
   call again; a routing call that failed is made again.
 - No cost or token figures have been measured for this feature yet. Watch the provider's usage
-  after enabling it.
+  after enabling it, and the bot's own counts (below).
+
+## Comparing cost between modes
+
+The API counts every model call documentation analysis makes, retried and failed calls included,
+and the tokens the provider reports for each, labelled by `mode` (`whole` or `routed`). It
+reports tokens, not money: multiply by the provider's prices yourself. A provider that returns no
+token usage reports calls only. The metrics are listed in
+[`api/service/docs/monitoring.md`](../../api/service/docs/monitoring.md#6-documentation-analysis-metrics).
+Two things to know about what is counted:
+
+- One count is one request to the provider. Documentation analysis calls through a client of its
+  own that makes no retries; the run's own retries after provider errors (see **Daily limit**) are
+  each counted as a call. A call that timed out reports no tokens, though the provider may still
+  bill for it.
+- Tokens come in three directions: `input`, `output` and `thinking`. The Gemini providers report a
+  model's thinking apart from its output, and usually bill it at the output price, so add
+  `thinking` to `output` when you price a mode. A provider that counts thinking inside its output
+  reports no `thinking` tokens.
+
+Results cannot hold a comparison: changing `context-mode` makes every earlier result stale, and
+each ticket's row is overwritten when it is classified again. The counters survive a change of
+mode, so run each mode for a period over a similar window, then compare the periods:
+
+```promql
+# Input tokens per analysed ticket, by mode
+sum by (mode) (increase(supportbot_doc_analysis_tokens_total{direction="input"}[7d]))
+  / sum by (mode) (increase(supportbot_doc_analysis_tickets_total{outcome!~"thread_fetch_failed|provider_error"}[7d]))
+
+# Model calls per analysed ticket, by mode and call
+sum by (mode, call) (increase(supportbot_doc_analysis_model_calls_total[7d]))
+  / ignoring(call) group_left
+    sum by (mode) (increase(supportbot_doc_analysis_tickets_total{outcome!~"thread_fetch_failed|provider_error"}[7d]))
+
+# Share of tickets in each outcome, by mode
+sum by (mode, outcome) (increase(supportbot_doc_analysis_tickets_total[7d]))
+  / ignoring(outcome) group_left sum by (mode) (increase(supportbot_doc_analysis_tickets_total[7d]))
+
+# Share of analysed tickets the routing call narrowed wrongly (undetermined)
+sum (increase(supportbot_doc_analysis_undetermined_tickets_total{mode="routed"}[7d]))
+  / sum (increase(supportbot_doc_analysis_tickets_total{mode="routed", outcome!~"thread_fetch_failed|provider_error"}[7d]))
+```
+
+Choose a range that covers one mode's period only, and `offset` to look back at an earlier one.
+The ticket counts are analyses, not distinct tickets: a failed ticket counts again each time it is
+tried. The per-ticket queries leave out the tickets whose thread Slack did not return, which made no
+call, and those the provider failed on, which are tried again on a later run and would otherwise
+count twice; their calls, and any tokens a routing call reported before the provider failed, stay
+in the totals. A `failed` ticket may have made no call either, such as one with an empty thread.
+
+The daily limit counts tickets, not calls (see **Daily limit**). To see spend it does not bound,
+alert on the calls made in a day against a ceiling, for example:
+
+```promql
+# More calls in a day than the daily limit allows for (here the default max-tickets-per-day, 500)
+sum (increase(supportbot_doc_analysis_model_calls_total{mode="whole"}[1d])) > 2 * 500
+sum (increase(supportbot_doc_analysis_model_calls_total{mode="routed"}[1d])) > 3 * 500
+```
+
+A ticket takes about one call with `whole` and two with `routed`, plus the run's retries; the
+factors of 2 and 3 leave room for those and for tickets analysed again after a prompt or setting
+change. Use your own `max-tickets-per-day`.
+
+Each ticket also logs one line at `INFO` when its analysis ends, with no thread or page text:
+
+```
+Documentation analysis of ticket 42 ended: mode=routed outcome=correct pages_sent=12 estimated_tokens=48210 model_calls=2 input_tokens=51034 output_tokens=412 thinking_tokens=2890
+```
+
+`input_tokens`, `output_tokens` and `thinking_tokens` are the provider's counts summed over all the
+ticket's calls, the routing call and retries included. `pages_sent` and `estimated_tokens` describe the last
+classification call, `0` when none was made; `estimated_tokens` is the bot's estimate of that call's
+input at 3.5 characters a token. For a ticket with `model_calls=1`, comparing it with
+`input_tokens` shows how far the estimate is from the model's tokenizer. With `routed`,
+`input_tokens` also holds the routing call's input, so the two cannot be compared. A ticket whose
+analysis was cut short, by a shutdown or an error that stopped the run, logs `outcome=cut_short` and
+is not counted as a ticket.
 
 ## Run states
 
@@ -230,7 +306,7 @@ GROUP BY failure_reason, retryable;
 | `quote_not_found` | A `correct` or `incorrect` answer quoted a passage that is not in the page it cites. | None; retried. This keeps unsupported verdicts off the page. |
 | `unknown_page` | The answer named a page it was not given. For `missing`, only the first three pages it names are kept and checked. | None; retried. |
 | `no_support_answer` | The answer was `incorrect`, but the thread has no message from a support engineer to conflict with. | None; retried. |
-| `undetermined` | The model said the page that would settle the question may be in an area it was not given. With `routed`, this means the narrowing missed: the areas the routing call picked, if any, do not hold the answer, and another area may. With `context-mode` set to `whole` it is given every page, so this should not appear. | None; retried, and the routing call may pick another area. It is not a fifth classification. The page counts them among the failed tickets. Many of them suggest the index does not describe the areas well: check the pages' frontmatter titles and descriptions. |
+| `undetermined` | The model said the page that would settle the question may be in an area it was not given. With `routed`, this means the narrowing missed: the areas the routing call picked, if any, do not hold the answer, and another area may. With `context-mode` set to `whole` it is given every page, so this should not appear. | None; retried, and the routing call may pick another area. It is not a fifth classification. The page counts them among the failed tickets, and the API counts them in `supportbot_doc_analysis_undetermined_tickets_total` (see [Comparing cost between modes](#comparing-cost-between-modes)). Many of them suggest the index does not describe the areas well: check the pages' frontmatter titles and descriptions. |
 | `context_too_large` | The thread, the prompt and the pages for the ticket are over `target-input-tokens`. A thread that is too long on its own fails this way too, and so, with `routed`, does a ticket whose index, thread and routing prompt are over the target. | When the pages, or with `routed` the index, take it over the target, retried after `failure-retry-delay`, as the documentation may have shrunk by then. When the thread and the prompt alone are over the target, not retried until a setting changes. See [Size, context and timeouts](#size-context-and-timeouts). |
 | `unknown_area` | With `routed`: the routing call picked an area the documentation does not have. | None; retried. |
 | `area_too_large` | With `routed`: the first area picked, with the pages that belong to no area, is over what the ticket may be sent once its thread and the prompt are counted. | Retried after `failure-retry-delay`, as for `context_too_large`, since the area may have been split or shrunk by then. If it keeps failing, split the area into smaller ones, or raise `target-input-tokens` if the model allows it. |
