@@ -4,6 +4,7 @@ configMap:
       enabled: true
       target-input-tokens: 150000
       failure-retry-delay: 24h
+      call-timeout: 5m
       context-mode: whole
       source:
         type: github

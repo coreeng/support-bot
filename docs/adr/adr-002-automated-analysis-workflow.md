@@ -3,6 +3,7 @@
 **Date:** 2026-02-23
 **Status:** Proposed
 **Amended:** 2026-09 — [PR #327](https://github.com/coreeng/support-bot/pull/327) retired the UI that triggered this pipeline (`/knowledge-gaps`, now redirecting to `/summary`); the backfill is triggered server-side while serving `GET /summary`, and `POST /analysis/run` remains as an API-only path. The Support Summary settings are documented in `api/service/docs/configuration.md`.
+**Amended:** 2026-11 — a documentation analysis run ([ADR-012](adr-012-documentation-gap-analysis.md)) can be active alongside one analysis job, each on its own lock and single-thread executor. This is the first time two LLM jobs can call the provider at once. Calls within each stay sequential, but `llm.request-delay` paces each job on its own, so the provider can see up to twice the rate, and either job's calls can cause the other's rate-limit failures. Unlike the analysis job, which deletes its lock row when it ends, at shutdown too, and is resumed only after a crash, the run keeps its row through a shutdown and resumes after every restart. Like the analysis job, the run assumes one API replica: an instance that starts up resumes the run from its lock row without checking that the instance that held it has stopped.
 
 ---
 
@@ -58,6 +59,6 @@ Compare current analysis to current prompt, if the same prompt was used for the 
 
 - **Long-running async task in-process.** Potential infinite timeout on LLM calls
 - **No retry logic in v1.** Individual thread failures will be logged but will not stop the batch;
-- **Vertex API rate limits.** Large exports (many threads) may hit Gemini rate limits. A configurable delay between LLM calls will be added as an initial mitigation; proper backoff/retry is a follow-up.
-- **Thread-level parallelism not in scope.** Threads are summarized sequentially to keep implementation simple and avoid hitting rate limits. Parallelism can be added later with a bounded executor.
+- **Vertex API rate limits.** Large exports (many threads) may hit Gemini rate limits. A configurable delay between LLM calls will be added as an initial mitigation; proper backoff/retry is a follow-up. *(Amended 2026-11: the delay, `llm.request-delay`, paces one job's calls only. With a documentation analysis run active alongside the analysis job, the provider can see up to twice the rate.)*
+- **Thread-level parallelism not in scope.** Threads are summarized sequentially to keep implementation simple and avoid hitting rate limits. Parallelism can be added later with a bounded executor. *(Amended 2026-11, [ADR-012](adr-012-documentation-gap-analysis.md): still true within a run, but a documentation analysis run and an analysis job can each have an LLM call in flight at once.)*
 - **Prompt hash computation.** The hash is computed from the prompt text string. If the prompt is changed (even whitespace), all threads will be re-analyzed. This is intentional but may cause unexpected re-analysis if prompts are edited frequently.
