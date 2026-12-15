@@ -29,6 +29,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -96,10 +97,15 @@ class DocAnalysisRunOverlapTest {
     }
 
     @AfterEach
-    void shutDown() {
+    void shutDown() throws InterruptedException {
         release.countDown();
-        ((ThreadPoolTaskExecutor) analysisExecutor).shutdown();
-        ((ThreadPoolTaskExecutor) docAnalysisExecutor).shutdown();
+        // A worker logs after the test's own thread is done. Wait for it, so that its lines cannot
+        // land in the logs another test class captures from the same logger.
+        for (Executor executor : List.of(analysisExecutor, docAnalysisExecutor)) {
+            ThreadPoolExecutor pool = ((ThreadPoolTaskExecutor) executor).getThreadPoolExecutor();
+            pool.shutdown();
+            assertThat(pool.awaitTermination(TIMEOUT_SECONDS, TimeUnit.SECONDS)).isTrue();
+        }
     }
 
     @Test
