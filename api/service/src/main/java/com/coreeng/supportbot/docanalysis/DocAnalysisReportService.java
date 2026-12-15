@@ -49,9 +49,9 @@ public class DocAnalysisReportService {
                     new RunStatus.NoPrompt(),
                     source.status().orElse(null));
         }
-        RunStatus run = runStatus(from, to, started, runService.state());
-        return new DocAnalysisReport(
-                from, to, tickets(from, to, promptId), run, source.status().orElse(null));
+        List<WindowTicket> tickets = tickets(from, to, promptId);
+        RunStatus run = runStatus(from, to, started, runService.state(), tickets);
+        return new DocAnalysisReport(from, to, tickets, run, source.status().orElse(null));
     }
 
     private List<WindowTicket> tickets(LocalDate from, LocalDate to, @Nullable String promptId) {
@@ -71,7 +71,8 @@ public class DocAnalysisReportService {
      * The run state is one for the whole instance, so a reason a run stopped is shown only when it
      * can still be what holds this window up.
      */
-    private RunStatus runStatus(LocalDate from, LocalDate to, StartResult started, DocAnalysisRunState state) {
+    private RunStatus runStatus(
+            LocalDate from, LocalDate to, StartResult started, DocAnalysisRunState state, List<WindowTicket> tickets) {
         Progress active = state.active();
         if (active != null) {
             return active.from().equals(from) && active.to().equals(to)
@@ -84,7 +85,15 @@ public class DocAnalysisReportService {
         // A run that starts clears the last stop, so one still held is this window's: its run has
         // just stopped, or was refused because of it.
         StopReason stopped = state.stopped();
-        return started == StartResult.NOTHING_DUE || stopped == null
+        if (started == StartResult.NOTHING_DUE || stopped == null) {
+            return new RunStatus.Idle();
+        }
+        // A start held off or refused at the daily limit has not looked for due tickets, so the stop
+        // is shown only when one may be due: a window whose every ticket has a current result has none.
+        // A window whose only unclassified tickets wait out their retry delay, or are out of attempts,
+        // still shows it.
+        boolean dueNotLookedFor = started == StartResult.HELD_OFF || started == StartResult.DAILY_LIMIT_REACHED;
+        return dueNotLookedFor && tickets.stream().allMatch(ticket -> ticket.analysis() instanceof DocAnalysis.Result)
                 ? new RunStatus.Idle()
                 : new RunStatus.Stopped(stopped);
     }

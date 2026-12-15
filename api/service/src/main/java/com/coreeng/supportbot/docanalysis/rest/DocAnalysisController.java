@@ -15,8 +15,9 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * The Documentation Analysis page endpoint. Serving it can start a run over the window, so its
- * window rules and roles are those of {@code /summary}.
+ * The Documentation Analysis page endpoint. Serving it can start a run over the window, so its roles
+ * are those of {@code /summary}. So are its window rules, but for a window that ends after today or
+ * starts before {@link #EARLIEST_DAY}, which is refused.
  */
 @RestController
 @RequestMapping("/documentation-analysis")
@@ -27,6 +28,11 @@ public class DocAnalysisController {
 
     private static final int DEFAULT_WINDOW_DAYS = 14;
     private static final long MAX_WINDOW_DAYS = 92;
+    /**
+     * Earliest day a window may start on. It keeps far-off years out of the date arithmetic and the
+     * database query, which would otherwise fail as a server error, and lies before any ticket.
+     */
+    static final LocalDate EARLIEST_DAY = LocalDate.of(2000, 1, 1);
 
     private final DocAnalysisReportService reportService;
     private final DocAnalysisMapper mapper;
@@ -34,13 +40,22 @@ public class DocAnalysisController {
 
     /**
      * @param from first day of the window; defaults with {@code to} to the last 14 days
-     * @param to last day of the window; defaults to yesterday
+     * @param to last day of the window; defaults to yesterday, and may be today at the latest: a run
+     *     over days still to come would only be started again as their tickets close
      */
     @GetMapping
     public DocAnalysisUI getDocumentationAnalysis(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) @Nullable LocalDate from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) @Nullable LocalDate to) {
-        LocalDate resolvedTo = to != null ? to : LocalDate.now(clock).minusDays(1);
+        LocalDate today = LocalDate.now(clock);
+        LocalDate resolvedTo = to != null ? to : today.minusDays(1);
+        if (resolvedTo.isAfter(today)) {
+            throw new InvalidDocAnalysisWindowException(
+                    "'to' (" + resolvedTo + ") must not be after today (" + today + ")");
+        }
+        if (resolvedTo.isBefore(EARLIEST_DAY) || (from != null && from.isBefore(EARLIEST_DAY))) {
+            throw new InvalidDocAnalysisWindowException("The window must not start before " + EARLIEST_DAY);
+        }
         LocalDate resolvedFrom = from != null ? from : resolvedTo.minusDays(DEFAULT_WINDOW_DAYS - 1L);
 
         if (resolvedTo.isBefore(resolvedFrom)) {

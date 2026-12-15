@@ -3,8 +3,10 @@ package com.coreeng.supportbot.docanalysis;
 import static com.coreeng.supportbot.docanalysis.ContextAnswer.Failed.PROVIDER_ERROR;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -384,16 +386,18 @@ class DocAnalysisRunServiceTest {
     }
 
     @Test
-    void saysNothingIsDueEvenWhileNewRunsAreHeldOff() {
+    void looksForNoDueTicketsWhileNewRunsAreHeldOff() {
         due = tickets(1, 2, 3);
         IntStream.rangeClosed(1, 3).forEach(ticket -> outcomes(ticket, threadFetchFailed(ticket)));
         DocAnalysisRunService service = service();
         service.start(FROM, TO);
-        assertThat(service.start(FROM, TO)).isEqualTo(StartResult.HELD_OFF);
+        clearInvocations(repository);
 
         due = List.of();
 
-        assertThat(service.start(FROM, TO)).isEqualTo(StartResult.NOTHING_DUE);
+        // The page polls while a stop holds runs off, so the hold-off is checked first.
+        assertThat(service.start(FROM, TO)).isEqualTo(StartResult.HELD_OFF);
+        verify(repository, never()).findDue(any(), any(), any(), any(), any(), anyInt());
     }
 
     @Test
@@ -408,9 +412,11 @@ class DocAnalysisRunServiceTest {
         assertThat(service.state().stopped()).isEqualTo(new StopReason.DailyLimitReached());
 
         when(repository.countAttemptedSince(NOW.minus(Duration.ofHours(24)))).thenReturn(MAX_TICKETS_PER_DAY);
+        clearInvocations(repository);
         assertThat(service.start(FROM, TO)).isEqualTo(StartResult.DAILY_LIMIT_REACHED);
         assertThat(classified).containsExactly(id(1));
         assertThat(service.state().stopped()).isEqualTo(new StopReason.DailyLimitReached());
+        verify(repository, never()).findDue(any(), any(), any(), any(), any(), anyInt());
     }
 
     @Test

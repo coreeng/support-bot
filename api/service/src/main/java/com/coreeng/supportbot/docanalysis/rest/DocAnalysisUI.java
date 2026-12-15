@@ -36,6 +36,7 @@ public record DocAnalysisUI(
      * @param unclassified those without a current result, so that the classifications and this sum
      *     to {@code total}
      * @param failed those of {@code unclassified} whose last attempt failed
+     * @param docsChanged the classified tickets whose result has {@code docsChanged}
      */
     public record CountsUI(
             long total,
@@ -44,7 +45,8 @@ public record DocAnalysisUI(
             long incorrect,
             long notApplicable,
             long unclassified,
-            long failed) {}
+            long failed,
+            long docsChanged) {}
 
     /** @param area absent for the tickets that count under no area */
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -76,6 +78,10 @@ public record DocAnalysisUI(
      * @param area the area the ticket counts under; absent for none
      * @param areas the areas the ticket counts under, {@code area} first
      * @param docsVersion the documentation version the result was made against
+     * @param docsChanged true when the source now holds another version than {@code docsVersion}:
+     *     a page may have been added, changed or removed since, so a {@code missing} result may be
+     *     answered now and {@code docPaths} may name pages that changed. A result is not made again
+     *     for a new documentation version; false when the source holds nothing yet
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record ResultUI(
@@ -93,12 +99,15 @@ public record DocAnalysisUI(
             @Nullable String area,
             List<String> areas,
             @Nullable String docsVersion,
+            boolean docsChanged,
             Instant analysedAt) {}
 
     /**
      * @param state {@code running}, {@code busy}, {@code idle}, {@code source_unavailable}, {@code
-     *     provider_outage}, {@code slack_outage}, {@code daily_limit_reached}, {@code failed} or {@code
-     *     no_prompt}
+     *     provider_outage}, {@code provider_rejecting}, {@code slack_outage}, {@code
+     *     daily_limit_reached}, {@code failed} or {@code no_prompt}. {@code provider_rejecting}: the
+     *     provider rejected every request of five tickets in a row, so the model, a gateway in front
+     *     of it or a setting needs fixing; waiting alone will not help
      * @param progress present when running, and when busy with a run this instance holds
      * @param reason present when the source is unavailable; safe to show
      * @param retryAt present when a run stopped for anything but the daily limit: no run starts before

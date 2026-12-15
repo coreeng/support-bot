@@ -736,8 +736,9 @@ feature is being built and has no page yet; these settings exist so that it can 
   left as they are for the other features.
 - **Sanitisation.** The `summary-area.sanitisation` patterns also apply here: to the thread before
   it is sent to the documentation source or the model, and to the question, answer summary,
-  rationale and tags stored from the model's answer. Whatever they do not remove reaches the LLM
-  provider and the database.
+  rationale and tags stored from the model's answer. `GET /documentation-analysis` applies them
+  again to that stored text as it serves it, so a pattern added later covers earlier results too.
+  Whatever they do not remove reaches the LLM provider and the database.
 - **Validation.** While `enabled` is `false` the values are not checked, but a value that cannot
   be read as its type at all (`target-input-tokens: abc`, or `DOCUMENTATION_ANALYSIS_ENABLED` set to
   an empty string) still fails startup. When `enabled` is `true`, startup fails with a message
@@ -751,7 +752,8 @@ feature is being built and has no page yet; these settings exist so that it can 
   only source is `github`.
 - **Window and roles.** `GET /documentation-analysis` takes the window rules of `GET /summary`:
   `from` and `to` default to the 14 days ending yesterday (UTC), and a window that ends before it
-  starts or exceeds 92 days is rejected with `DOCUMENTATION_ANALYSIS_WINDOW_INVALID`. Serving it
+  starts or exceeds 92 days is rejected with `DOCUMENTATION_ANALYSIS_WINDOW_INVALID`. So is a
+  window that ends after today (UTC) or starts before 2000-01-01. Serving it
   starts a run over the window when tickets are due, so it is open to `LEADERSHIP` and
   `SUPPORT_ENGINEER` only. `GET /documentation-analysis/enabled` is open to any authenticated user.
 
@@ -798,6 +800,12 @@ alongside the analysis job ([ADR-002](../../../docs/adr/adr-002-automated-analys
 - **Failures that are not retried**, such as an empty thread or a thread over the target on its
   own, come back only when the ticket's `prompt_id` changes: when the classification prompt,
   `target-input-tokens`, `context-mode` or the documentation source's settings change.
+- **Documentation changes.** A result is not made again when the documentation changes: the
+  documentation's version is not part of `prompt_id`. A ticket classified `missing` stays `missing`
+  after the page is added, and a result keeps citing a page that has since been renamed or removed.
+  `GET /documentation-analysis` marks each result made against another version than the one the
+  source holds now (`docsChanged`) and counts them. To classify a window again against the current
+  documentation, change the classification prompt or one of the settings above.
 - **Restarts.** A shutdown interrupts the run and keeps its lock, and the next startup resumes it.
   This assumes one API replica: an instance that starts up resumes the run without checking that
   the instance that held it has stopped.

@@ -19,18 +19,27 @@ import com.coreeng.supportbot.docanalysis.rest.DocAnalysisUI.PageGroupUI;
 import com.coreeng.supportbot.docanalysis.rest.DocAnalysisUI.ProgressUI;
 import com.coreeng.supportbot.docanalysis.rest.DocAnalysisUI.ResultUI;
 import com.coreeng.supportbot.docanalysis.rest.DocAnalysisUI.RunUI;
+import com.coreeng.supportbot.summarydata.ThreadSanitiser;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
 import java.util.stream.Stream;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
-/** Maps a window's report onto the wire shape, counting and grouping its results. */
+/**
+ * Maps a window's report onto the wire shape, counting and grouping its results.
+ *
+ * <p>The text a model wrote is sanitised again as it is read, so that a sanitisation pattern added
+ * after a result was saved applies to it too.
+ */
 @Component
+@RequiredArgsConstructor
 public class DocAnalysisMapper {
 
     private static final List<DocClassification> LISTING_ORDER = List.of(
@@ -44,7 +53,11 @@ public class DocAnalysisMapper {
             .thenComparing(classified -> classified.ticket().raisedAt(), Comparator.reverseOrder())
             .thenComparing(classified -> classified.ticket().ticketId().id(), Comparator.reverseOrder());
 
+    private final ThreadSanitiser sanitiser;
+
     public DocAnalysisUI mapToUI(DocAnalysisReport report) {
+        @Nullable String currentDocsVersion =
+                report.documentation() == null ? null : report.documentation().version();
         List<Classified> classified = report.tickets().stream()
                 .flatMap(ticket -> ticket.analysis() instanceof DocAnalysis.Result result
                         ? Stream.of(new Classified(ticket, result))
@@ -54,16 +67,19 @@ public class DocAnalysisMapper {
         return new DocAnalysisUI(
                 report.from(),
                 report.to(),
-                counts(report.tickets(), classified),
+                counts(report.tickets(), classified, currentDocsVersion),
                 areaCounts(classified),
                 citedPages(classified),
                 missingByArea(classified),
-                classified.stream().map(DocAnalysisMapper::result).toList(),
+                classified.stream()
+                        .map(each -> result(each, currentDocsVersion))
+                        .toList(),
                 run(report.run()),
                 documentation(report.documentation()));
     }
 
-    private static CountsUI counts(List<WindowTicket> tickets, List<Classified> classified) {
+    private static CountsUI counts(
+            List<WindowTicket> tickets, List<Classified> classified, @Nullable String currentDocsVersion) {
         return new CountsUI(
                 tickets.size(),
                 count(classified, DocClassification.CORRECT),
@@ -73,6 +89,9 @@ public class DocAnalysisMapper {
                 (long) tickets.size() - classified.size(),
                 tickets.stream()
                         .filter(ticket -> ticket.analysis() instanceof DocAnalysis.FailedAttempt)
+                        .count(),
+                classified.stream()
+                        .filter(each -> docsChanged(each.result(), currentDocsVersion))
                         .count());
     }
 
@@ -134,25 +153,36 @@ public class DocAnalysisMapper {
         return classified.stream().map(Classified::ticketId).toList();
     }
 
-    private static ResultUI result(Classified classified) {
+    private ResultUI result(Classified classified, @Nullable String currentDocsVersion) {
         WindowTicket ticket = classified.ticket();
         DocAnalysis.Result result = classified.result();
+        String answerSummary = result.answerSummary() == null ? null : sanitiser.sanitise(result.answerSummary());
         return new ResultUI(
                 classified.ticketId(),
                 ticket.channelId(),
                 ticket.threadTs(),
                 ticket.raisedAt(),
                 result.classification().code(),
-                result.question(),
-                result.answerSummary(),
-                result.tags(),
+                sanitiser.sanitise(result.question()),
+                answerSummary == null || answerSummary.isEmpty() ? null : answerSummary,
+                result.tags().stream()
+                        .map(sanitiser::sanitise)
+                        .filter(tag -> !tag.isEmpty())
+                        .distinct()
+                        .toList(),
                 result.docPaths(),
                 result.evidenceQuote(),
-                result.rationale(),
+                sanitiser.sanitise(result.rationale()),
                 classified.area().orElse(null),
                 result.productAreas(),
                 result.docsVersion(),
+                docsChanged(result, currentDocsVersion),
                 result.analysedAt());
+    }
+
+    /** False when the source holds nothing yet, so there is no version to compare with. */
+    private static boolean docsChanged(DocAnalysis.Result result, @Nullable String currentDocsVersion) {
+        return currentDocsVersion != null && !Objects.equals(result.docsVersion(), currentDocsVersion);
     }
 
     private static RunUI run(RunStatus status) {
@@ -166,6 +196,8 @@ public class DocAnalysisMapper {
                     case StopReason.SourceUnavailable unavailable ->
                         new RunUI("source_unavailable", null, unavailable.reason(), unavailable.retryAt());
                     case StopReason.ProviderOutage outage -> new RunUI("provider_outage", null, null, outage.retryAt());
+                    case StopReason.ProviderRejecting rejecting ->
+                        new RunUI("provider_rejecting", null, null, rejecting.retryAt());
                     case StopReason.SlackOutage outage -> new RunUI("slack_outage", null, null, outage.retryAt());
                     case StopReason.DailyLimitReached _ -> new RunUI("daily_limit_reached", null, null, null);
                     case StopReason.Failed failed -> new RunUI("failed", null, null, failed.retryAt());

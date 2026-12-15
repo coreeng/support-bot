@@ -254,3 +254,16 @@ llm:
     base-url: ${AI_PROXY_BASE_URL:http://localhost:8000/llm-proxy/v1beta}
     auth:
       basic-auth-token: ZnVuY3Rpb25hbDpwcm94eQ== # functional:proxy
+
+# Documentation analysis against the functional-test WireMock: the GitHub source looks up the
+# branch and downloads its archive from the github api-base-url above, and classification calls go
+# through the LLM proxy. DocumentationAnalysisApiTests stubs both for its own run. A copy location
+# of its own keeps a local dev service's copy apart.
+documentation-analysis:
+  enabled: true
+  source:
+    github:
+      repository: test-org/documentation
+      branch: main
+      path: docs
+      copy-location: /tmp/support-bot-functional-documentation

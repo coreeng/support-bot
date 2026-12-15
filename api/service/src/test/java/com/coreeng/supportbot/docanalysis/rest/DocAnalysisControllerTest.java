@@ -13,6 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.coreeng.supportbot.analysis.AnalysisPromptLoadException;
 import com.coreeng.supportbot.config.SlackChannelRegistry;
+import com.coreeng.supportbot.config.SummaryAreaProps;
 import com.coreeng.supportbot.config.UtilsConfig;
 import com.coreeng.supportbot.docanalysis.DocAnalysis;
 import com.coreeng.supportbot.docanalysis.DocAnalysisReportService;
@@ -36,6 +37,7 @@ import com.coreeng.supportbot.security.OAuth2AvailabilityChecker;
 import com.coreeng.supportbot.security.Role;
 import com.coreeng.supportbot.security.SecurityConfig;
 import com.coreeng.supportbot.security.UserPrincipal;
+import com.coreeng.supportbot.summarydata.ThreadSanitiser;
 import com.coreeng.supportbot.teams.SupportTeamService;
 import com.coreeng.supportbot.teams.Team;
 import com.coreeng.supportbot.teams.TeamService;
@@ -43,6 +45,7 @@ import com.coreeng.supportbot.teams.TeamType;
 import com.coreeng.supportbot.ticket.TicketId;
 import com.google.common.collect.ImmutableList;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
@@ -59,6 +62,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
@@ -145,6 +149,15 @@ class DocAnalysisControllerTest {
         @Bean
         StubDocumentationSource documentationSource() {
             return new StubDocumentationSource();
+        }
+
+        /** Removes email addresses, as a deployment's pattern may. */
+        @Bean
+        ThreadSanitiser threadSanitiser() {
+            return new ThreadSanitiser(new SummaryAreaProps(
+                    new SummaryAreaProps.Sanitisation(List.of("[\\w.+-]+@[\\w-]+\\.[\\w.]+"), List.of()),
+                    new SummaryAreaProps.Page(1000, Duration.ofMinutes(15)),
+                    new SummaryAreaProps.OfflineExport("classpath:placeholder-analysis-bundle.zip")));
         }
     }
 
@@ -270,6 +283,7 @@ class DocAnalysisControllerTest {
 
     @Test
     void reportsTheDailyLimitWhileTheWindowStillHasTicketsToClassify() throws Exception {
+        tickets.add(withRow(1, "2026-03-11T10:00:00Z", null));
         givenRun(StartResult.DAILY_LIMIT_REACHED, new DocAnalysisRunState(null, new StopReason.DailyLimitReached()));
 
         mockMvc.perform(get(WINDOW).with(authentication(authTokenWithRoles(Role.USER, Role.LEADERSHIP))))
@@ -279,6 +293,7 @@ class DocAnalysisControllerTest {
 
     @Test
     void reportsTheSourceUnavailableWithItsReasonAndRetryTime() throws Exception {
+        tickets.add(withRow(1, "2026-03-11T10:00:00Z", null));
         givenRun(
                 StartResult.HELD_OFF,
                 new DocAnalysisRunState(
@@ -295,6 +310,7 @@ class DocAnalysisControllerTest {
 
     @Test
     void reportsAProviderOutageWithItsRetryTime() throws Exception {
+        tickets.add(withRow(1, "2026-03-11T10:00:00Z", null));
         givenRun(
                 StartResult.HELD_OFF,
                 new DocAnalysisRunState(null, new StopReason.ProviderOutage(NOW.plusSeconds(600))));
@@ -306,7 +322,99 @@ class DocAnalysisControllerTest {
     }
 
     @Test
+    void reportsAProviderThatRejectsEveryRequestWithItsRetryTime() throws Exception {
+        tickets.add(withRow(1, "2026-03-11T10:00:00Z", null));
+        givenRun(
+                StartResult.HELD_OFF,
+                new DocAnalysisRunState(null, new StopReason.ProviderRejecting(NOW.plusSeconds(600))));
+
+        mockMvc.perform(get(WINDOW).with(authentication(authTokenWithRoles(Role.USER, Role.LEADERSHIP))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.run.state").value("provider_rejecting"))
+                .andExpect(jsonPath("$.run.retryAt").value("2026-03-26T09:25:00Z"))
+                .andExpect(jsonPath("$.run.reason").doesNotExist());
+    }
+
+    @Test
+    void reportsIdleWhileHeldOffWhenEveryTicketOfTheWindowHasACurrentResult() throws Exception {
+        // A held-off start does not look for due tickets, so the window's own rows tell.
+        tickets.add(classified(1, "2026-03-11T10:00:00Z", DocClassification.CORRECT, List.of(KEYS_PAGE), "access"));
+        givenRun(
+                StartResult.HELD_OFF,
+                new DocAnalysisRunState(null, new StopReason.ProviderOutage(NOW.plusSeconds(600))));
+
+        mockMvc.perform(get(WINDOW).with(authentication(authTokenWithRoles(Role.USER, Role.LEADERSHIP))))
+                .andExpect(status().isOk())
+                .andExpect(content().json("{\"run\":{\"state\":\"idle\"}}", JsonCompareMode.LENIENT));
+    }
+
+    @Test
+    void reportsIdleAtTheDailyLimitWhenEveryTicketOfTheWindowHasACurrentResult() throws Exception {
+        tickets.add(classified(1, "2026-03-11T10:00:00Z", DocClassification.MISSING, List.of(), null));
+        givenRun(StartResult.DAILY_LIMIT_REACHED, new DocAnalysisRunState(null, new StopReason.DailyLimitReached()));
+
+        mockMvc.perform(get(WINDOW).with(authentication(authTokenWithRoles(Role.USER, Role.LEADERSHIP))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.run.state").value("idle"));
+    }
+
+    @Test
+    void marksResultsMadeAgainstAnotherDocumentationVersion() throws Exception {
+        givenTheExampleWindow();
+
+        mockMvc.perform(get(WINDOW).with(authentication(authTokenWithRoles(Role.USER, Role.LEADERSHIP))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.counts.docsChanged").value(1))
+                .andExpect(jsonPath("$.results[0].ticketId").value("1"))
+                .andExpect(jsonPath("$.results[0].docsChanged").value(true))
+                .andExpect(jsonPath("$.results[1].docsChanged").value(false));
+    }
+
+    @Test
+    void marksNoResultWhenTheSourceHoldsNothingToCompareWith() throws Exception {
+        givenTheExampleWindow();
+        source.status(null);
+
+        mockMvc.perform(get(WINDOW).with(authentication(authTokenWithRoles(Role.USER, Role.LEADERSHIP))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.counts.docsChanged").value(0))
+                .andExpect(jsonPath("$.results[0].docsChanged").value(false));
+    }
+
+    @Test
+    void sanitisesStoredModelTextAgainWithTheCurrentPatterns() throws Exception {
+        // Saved before the email pattern was configured: the stored text still holds the address.
+        tickets.add(withRow(
+                1,
+                "2026-03-11T10:00:00Z",
+                new DocAnalysis.Result(
+                        new TicketId(1),
+                        PROMPT_ID,
+                        DocClassification.MISSING,
+                        "github",
+                        "commit-b",
+                        "Why can user@example.com not deploy?",
+                        "Support asked user@example.com to retry.",
+                        List.of("user@example.com", "deploys"),
+                        List.of(),
+                        List.of(),
+                        null,
+                        "No page covers what user@example.com asked.",
+                        "test-model",
+                        Instant.parse("2026-03-25T08:00:00Z"))));
+
+        mockMvc.perform(get(WINDOW).with(authentication(authTokenWithRoles(Role.USER, Role.LEADERSHIP))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.results[0].question").value("Why can not deploy?"))
+                .andExpect(jsonPath("$.results[0].answerSummary").value("Support asked to retry."))
+                .andExpect(jsonPath("$.results[0].tags.length()").value(1))
+                .andExpect(jsonPath("$.results[0].tags[0]").value("deploys"))
+                .andExpect(jsonPath("$.results[0].rationale").value("No page covers what asked."));
+    }
+
+    @Test
     void reportsASlackOutageWithItsRetryTime() throws Exception {
+        tickets.add(withRow(1, "2026-03-11T10:00:00Z", null));
         givenRun(StartResult.HELD_OFF, new DocAnalysisRunState(null, new StopReason.SlackOutage(NOW.plusSeconds(600))));
 
         mockMvc.perform(get(WINDOW).with(authentication(authTokenWithRoles(Role.USER, Role.LEADERSHIP))))
@@ -377,6 +485,48 @@ class DocAnalysisControllerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("DOCUMENTATION_ANALYSIS_WINDOW_INVALID"))
                 .andExpect(jsonPath("$.detail").value("The window must not exceed 92 days (about one quarter)"));
+
+        verify(runService, never()).start(any(), any());
+    }
+
+    @Test
+    void acceptsAWindowThatEndsToday() throws Exception {
+        mockMvc.perform(get("/documentation-analysis?from=2026-03-20&to=2026-03-26")
+                        .with(authentication(authTokenWithRoles(Role.USER, Role.LEADERSHIP))))
+                .andExpect(status().isOk());
+
+        verify(runService).start(LocalDate.of(2026, 3, 20), LocalDate.of(2026, 3, 26));
+    }
+
+    @Test
+    void rejectsAWindowThatEndsAfterTodayWithoutStartingARun() throws Exception {
+        mockMvc.perform(get("/documentation-analysis?from=2026-03-20&to=2026-03-27")
+                        .with(authentication(authTokenWithRoles(Role.USER, Role.LEADERSHIP))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("DOCUMENTATION_ANALYSIS_WINDOW_INVALID"))
+                .andExpect(jsonPath("$.detail").value("'to' (2026-03-27) must not be after today (2026-03-26)"));
+
+        verify(runService, never()).start(any(), any());
+    }
+
+    @Test
+    void rejectsFarOffDatesAsAnInvalidWindowRatherThanAServerError() throws Exception {
+        // Each is {from, to}; an empty one is left out.
+        for (List<String> window : List.of(
+                List.of("", "+999999999-12-31"),
+                List.of("-999999999-01-01", "-999999999-01-14"),
+                List.of("", "-999999999-01-01"),
+                List.of("1999-12-31", "2000-01-13"))) {
+            MockHttpServletRequestBuilder request =
+                    get("/documentation-analysis").with(authentication(authTokenWithRoles(Role.USER, Role.LEADERSHIP)));
+            if (!window.get(0).isEmpty()) {
+                request.param("from", window.get(0));
+            }
+            request.param("to", window.get(1));
+            mockMvc.perform(request)
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("DOCUMENTATION_ANALYSIS_WINDOW_INVALID"));
+        }
 
         verify(runService, never()).start(any(), any());
     }
@@ -500,7 +650,8 @@ class DocAnalysisControllerTest {
                 "incorrect": 1,
                 "notApplicable": 1,
                 "unclassified": 3,
-                "failed": 1
+                "failed": 1,
+                "docsChanged": 1
               },
               "areas": [
                 {"area": "access", "total": 2, "correct": 1, "missing": 0, "incorrect": 1, "notApplicable": 0},
@@ -530,6 +681,7 @@ class DocAnalysisControllerTest {
                   "area": "access",
                   "areas": ["access"],
                   "docsVersion": "commit-a",
+                  "docsChanged": true,
                   "analysedAt": "2026-03-24T08:00:00Z"
                 },
                 {
@@ -545,6 +697,7 @@ class DocAnalysisControllerTest {
                   "area": "builds",
                   "areas": ["builds"],
                   "docsVersion": "commit-b",
+                  "docsChanged": false,
                   "analysedAt": "2026-03-25T08:00:00Z"
                 },
                 {
@@ -559,6 +712,7 @@ class DocAnalysisControllerTest {
                   "rationale": "Rationale 2.",
                   "areas": [],
                   "docsVersion": "commit-b",
+                  "docsChanged": false,
                   "analysedAt": "2026-03-25T08:00:00Z"
                 },
                 {
@@ -575,6 +729,7 @@ class DocAnalysisControllerTest {
                   "area": "access",
                   "areas": ["access"],
                   "docsVersion": "commit-b",
+                  "docsChanged": false,
                   "analysedAt": "2026-03-25T08:00:00Z"
                 },
                 {
@@ -589,6 +744,7 @@ class DocAnalysisControllerTest {
                   "rationale": "Rationale 5.",
                   "areas": [],
                   "docsVersion": "commit-b",
+                  "docsChanged": false,
                   "analysedAt": "2026-03-25T08:00:00Z"
                 }
               ],

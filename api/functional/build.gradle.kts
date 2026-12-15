@@ -51,6 +51,9 @@ dependencies {
 
     // JSpecify for null annotations
     testImplementation("org.jspecify:jspecify:1.0.0")
+
+    // Builds the documentation repository archive the GitHub stub serves
+    testImplementation("org.apache.commons:commons-compress:1.28.0")
 }
 
 // Standalone :functional:test expects a running API. Root ./gradlew test must NOT run these by default:

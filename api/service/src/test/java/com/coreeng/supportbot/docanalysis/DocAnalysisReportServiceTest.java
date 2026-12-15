@@ -41,6 +41,10 @@ class DocAnalysisReportServiceTest {
     void setUp() {
         when(classifier.currentPromptId()).thenReturn(PROMPT_ID);
         when(repository.findDue(any(), any(), any(), any(), any(), anyInt())).thenAnswer(invocation -> due);
+        // The due tickets are the window's, none of them classified yet.
+        when(repository.findWindow(any(), any(), any())).thenAnswer(invocation -> due.stream()
+                .map(ticket -> new WindowTicket(ticket.ticketId(), ticket.channelId(), ticket.threadTs(), NOW, null))
+                .toList());
         when(classifier.classify(any(), any())).thenAnswer(invocation -> {
             TicketToClassify ticket = invocation.getArgument(1);
             return new ClassificationOutcome.ThreadFetchFailed(ticket.ticketId(), PROMPT_ID);
