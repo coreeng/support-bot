@@ -16,10 +16,15 @@ import java.util.List;
 import java.util.Optional;
 import java.util.function.Supplier;
 import lombok.extern.slf4j.Slf4j;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Asks the model which areas could answer each thread, and returns their pages with the pages that
  * belong to no area, or those pages alone when no area could.
+ *
+ * <p>A session serves one run, which asks for one ticket at a time on one thread. It keeps the
+ * routing answer of the ticket in hand until {@link #ticketDone()}, so that when the run retries the
+ * ticket after its classification call failed, the routing call is not made again.
  */
 @Slf4j
 final class RoutedDocumentationSession implements DocumentationSession {
@@ -28,8 +33,9 @@ final class RoutedDocumentationSession implements DocumentationSession {
     static final String UNKNOWN_AREA = "unknown_area";
 
     /**
-     * The first area chosen, with the pages that belong to no area, is over the budget. Neither
-     * changes for the ticket.
+     * The first area chosen, with the pages that belong to no area, is over the budget. Retryable,
+     * as {@link ContextAnswer.Failed#CONTEXT_TOO_LARGE} is when the pages take a ticket over: the
+     * area may be split, or shrink, by a later documentation commit.
      */
     static final String AREA_TOO_LARGE = "area_too_large";
 
@@ -39,6 +45,11 @@ final class RoutedDocumentationSession implements DocumentationSession {
     private final Supplier<String> instructions;
     private final int maxAreas;
     private final int targetInputTokens;
+
+    /** The routing answer read for the ticket in hand, with the thread and prompt it answered. */
+    private @Nullable Routed routed;
+
+    private record Routed(String thread, String prompt, RoutingAnswer answer) {}
 
     /** @param instructions the routing prompt as it is sent, read for each thread */
     RoutedDocumentationSession(
@@ -63,30 +74,41 @@ final class RoutedDocumentationSession implements DocumentationSession {
 
     @Override
     public ContextAnswer findContext(String thread, int budget) {
+        String prompt = instructions.get();
         String input = ModelInput.start()
                 .part(InputTag.PAGE_INDEX, index.text())
                 .part(InputTag.THREAD, thread)
-                .instructions(instructions.get());
+                .instructions(prompt);
         // The budget is what the classifying call has left for pages. This call sends the index and
         // its own prompt instead, so it is sized on its own.
         if (TokenEstimator.estimate(input) > targetInputTokens) {
-            return new ContextAnswer.Failed(ContextAnswer.Failed.CONTEXT_TOO_LARGE, false);
+            // As in the classifying call: retryable when the documentation's index takes it over, as
+            // the index changes with each documentation commit; not when the thread and the prompt
+            // are over on their own, as neither changes for the ticket under one prompt ID.
+            boolean retryable = TokenEstimator.estimate(thread) + TokenEstimator.estimate(prompt) <= targetInputTokens;
+            return new ContextAnswer.Failed(ContextAnswer.Failed.CONTEXT_TOO_LARGE, retryable);
         }
 
-        ChatResponse response;
-        try {
-            response = chatModel.chat(request(input));
-        } catch (RuntimeException e) {
-            log.warn("The documentation routing call failed", e);
-            return ContextAnswer.Failed.providerError();
+        RoutingAnswer answer;
+        Routed kept = routed;
+        if (kept != null && kept.thread().equals(thread) && kept.prompt().equals(prompt)) {
+            answer = kept.answer();
+        } else {
+            ChatResponse response;
+            try {
+                response = chatModel.chat(request(input));
+            } catch (RuntimeException e) {
+                log.warn("The documentation routing call failed", e);
+                return ContextAnswer.Failed.providerError();
+            }
+            Optional<RoutingAnswer> parsed =
+                    RoutingAnswer.parse(response.aiMessage().text());
+            if (parsed.isEmpty()) {
+                return ContextAnswer.Failed.invalidResponse();
+            }
+            answer = parsed.get();
+            routed = new Routed(thread, prompt, answer);
         }
-
-        Optional<RoutingAnswer> parsed =
-                RoutingAnswer.parse(response.aiMessage().text());
-        if (parsed.isEmpty()) {
-            return ContextAnswer.Failed.invalidResponse();
-        }
-        RoutingAnswer answer = parsed.get();
         // The pages of no area are sent whatever is chosen, so naming their heading chooses nothing.
         List<String> areas = answer.areas().stream()
                 .filter(area -> !area.equals(PageIndex.NO_AREA))
@@ -115,7 +137,12 @@ final class RoutedDocumentationSession implements DocumentationSession {
         if (first.estimatedTokens() <= budget) {
             return first;
         }
-        return new ContextAnswer.Failed(AREA_TOO_LARGE, false);
+        return new ContextAnswer.Failed(AREA_TOO_LARGE, true);
+    }
+
+    @Override
+    public void ticketDone() {
+        routed = null;
     }
 
     private ChatRequest request(String input) {

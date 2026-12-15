@@ -3,7 +3,7 @@
 import ResultDetails, {
   CLASSIFICATION_LABELS,
   ClassificationBadge,
-  NO_AREA_LABEL,
+  noAreaLabel,
   OlderDocsBadge,
 } from "@/components/documentation-analysis/result-details";
 import { Badge } from "@/components/ui/badge";
@@ -66,15 +66,16 @@ export default function ResultsTable({
   onOpenTicket: (ticketId: string) => void;
 }) {
   const [detailsTicketId, setDetailsTicketId] = useState<string | null>(null);
+  const noArea = noAreaLabel(data.contextMode);
 
   const areaOptions = useMemo(() => {
     const areas = new Set(data.results.map(countedArea));
     const named = [...areas].filter((area) => area !== NO_AREA_VALUE).sort((a, b) => a.localeCompare(b));
     return [
       ...named.map((area) => ({ label: area, value: area })),
-      ...(areas.has(NO_AREA_VALUE) ? [{ label: NO_AREA_LABEL, value: NO_AREA_VALUE }] : []),
+      ...(areas.has(NO_AREA_VALUE) ? [{ label: noArea, value: NO_AREA_VALUE }] : []),
     ];
-  }, [data.results]);
+  }, [data.results, noArea]);
   const tagOptions = useMemo(
     () =>
       [...new Set(data.results.flatMap((result) => result.tags))]
@@ -142,7 +143,7 @@ export default function ResultsTable({
               title="Area"
               value={area}
               onChange={(value) => onChange({ area: value ?? "", page: "0" })}
-              options={withSelected(areaOptions, area, area === NO_AREA_VALUE ? NO_AREA_LABEL : area)}
+              options={withSelected(areaOptions, area, area === NO_AREA_VALUE ? noArea : area)}
             />
             <SingleSelectFilter
               title="Tag"
@@ -210,7 +211,7 @@ export default function ResultsTable({
                       <TableCell className="max-w-md min-w-64 align-top whitespace-normal">
                         <span className="line-clamp-2">{result.question || "—"}</span>
                       </TableCell>
-                      <TableCell className={result.area ? undefined : "text-muted-foreground"}>{result.area ?? NO_AREA_LABEL}</TableCell>
+                      <TableCell className={result.area ? undefined : "text-muted-foreground"}>{result.area ?? noArea}</TableCell>
                       <TableCell>
                         {result.tags.length > 0 ? (
                           <span className="flex max-w-56 flex-wrap gap-1">
@@ -264,6 +265,7 @@ export default function ResultsTable({
 
       <ResultDetails
         result={details}
+        contextMode={data.contextMode}
         onClose={() => setDetailsTicketId(null)}
         onOpenTicket={(ticketId) => {
           setDetailsTicketId(null);

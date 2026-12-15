@@ -36,7 +36,8 @@ const window = { from: "2026-03-10", to: "2026-03-23" };
 
 const example: DocAnalysisData = {
   ...window,
-  counts: { total: 8, correct: 1, missing: 2, incorrect: 1, notApplicable: 1, unclassified: 3, failed: 1, docsChanged: 1 },
+  contextMode: "whole",
+  counts: { total: 8, correct: 1, missing: 2, incorrect: 1, notApplicable: 1, unclassified: 3, failed: 1, undetermined: 0, docsChanged: 1 },
   areas: [
     { area: "access", total: 2, correct: 1, missing: 0, incorrect: 1, notApplicable: 0 },
     { area: "builds", total: 1, correct: 0, missing: 1, incorrect: 0, notApplicable: 0 },
@@ -539,6 +540,48 @@ describe("DocumentationAnalysisPage", () => {
       expect(screen.queryByTestId("doc-analysis-result-details")).not.toBeInTheDocument();
     });
 
+    it("with routed, calls the tickets no area was picked for No area picked and says what that means", async () => {
+      mockApi(ok({ ...example, contextMode: "routed" }));
+      renderPage();
+      await findBody();
+
+      const rows = within(screen.getByTestId("doc-analysis-product-areas")).getAllByRole("row").slice(1);
+      expect(rows.map((row) => row.textContent)).toEqual(["access10102", "builds01001", "No area picked01012"]);
+      const missing = screen.getByTestId("doc-analysis-missing-by-area");
+      expect(within(missing).getByText("No area picked")).toBeInTheDocument();
+      expect(missing).toHaveTextContent("Judged from the page index and the pages outside any area: no area's pages were read");
+      expect(within(results()[2]).getByText("No area picked")).toBeInTheDocument();
+      expect(screen.queryByText("No area")).not.toBeInTheDocument();
+
+      const details = await openDetails(results()[2]);
+      expect(within(details).getByText("No area picked")).toBeInTheDocument();
+    });
+
+    it("says how many failed tickets were left undetermined", async () => {
+      mockApi(ok({ ...example, counts: { ...example.counts, unclassified: 3, failed: 3, undetermined: 2 } }));
+      renderPage();
+      await findBody();
+
+      expect(screen.getByTestId("doc-analysis-count-unclassified")).toHaveTextContent("3 of them failed to classify, 2 undetermined");
+    });
+
+    it("with routed, says that undetermined tickets are those whose areas picked missed the answer", async () => {
+      mockApi(ok({ ...example, contextMode: "routed", counts: { ...example.counts, unclassified: 3, failed: 3, undetermined: 2 } }));
+      renderPage();
+      await findBody();
+
+      expect(screen.getByTestId("doc-analysis-count-unclassified")).toHaveTextContent(
+        "3 of them failed to classify, 2 because the areas picked did not hold the answer"
+      );
+    });
+
+    it("leaves out the undetermined count when there is none", async () => {
+      renderPage();
+      await findBody();
+
+      expect(screen.queryByTestId("doc-analysis-count-undetermined")).not.toBeInTheDocument();
+    });
+
     it("shows a missing ticket's closest page, and No area when it has none", async () => {
       renderPage();
       await findBody();
@@ -780,7 +823,17 @@ describe("DocumentationAnalysisPage", () => {
       mockApi(
         ok({
           ...example,
-          counts: { total: 0, correct: 0, missing: 0, incorrect: 0, notApplicable: 0, unclassified: 0, failed: 0, docsChanged: 0 },
+          counts: {
+            total: 0,
+            correct: 0,
+            missing: 0,
+            incorrect: 0,
+            notApplicable: 0,
+            unclassified: 0,
+            failed: 0,
+            undetermined: 0,
+            docsChanged: 0,
+          },
           areas: [],
           citedPages: [],
           missingByArea: [],
@@ -802,7 +855,17 @@ describe("DocumentationAnalysisPage", () => {
             { state: "running", progress: { ...window, done: 0, total: 0 } },
             {
               ...example,
-              counts: { total: 4, correct: 0, missing: 0, incorrect: 0, notApplicable: 0, unclassified: 4, failed: 0, docsChanged: 0 },
+              counts: {
+                total: 4,
+                correct: 0,
+                missing: 0,
+                incorrect: 0,
+                notApplicable: 0,
+                unclassified: 4,
+                failed: 0,
+                undetermined: 0,
+                docsChanged: 0,
+              },
               areas: [],
               citedPages: [],
               missingByArea: [],
@@ -1005,7 +1068,7 @@ describe("DocumentationAnalysisPage", () => {
       expect(analysisRequests()).toHaveLength(afterProgress + 1);
     });
 
-    it("stops polling after 30 minutes without progress, and says so", async () => {
+    it("stops polling after 40 minutes without progress, and says so", async () => {
       jest.useFakeTimers();
       mockApi(ok(withRun({ state: "busy" })));
 
@@ -1018,10 +1081,10 @@ describe("DocumentationAnalysisPage", () => {
       }
 
       expect(await screen.findByTestId("doc-analysis-stalled")).toHaveTextContent(
-        "The run has shown no progress for 30 minutes, so the page has stopped checking. Reload the page to check again."
+        "The run has shown no progress for 40 minutes, so the page has stopped checking. Reload the page to check again."
       );
       // About one poll every 30 seconds once backed off, far fewer than one every 3 seconds.
-      expect(analysisRequests().length).toBeLessThan(80);
+      expect(analysisRequests().length).toBeLessThan(DOC_ANALYSIS_STALL_MS / 30_000 + 10);
       const stoppedAt = analysisRequests().length;
       for (let elapsed = 0; elapsed < 10 * 60_000; elapsed += 10_000) {
         await act(async () => {

@@ -305,7 +305,12 @@ public class DocAnalysisRunService {
             if (done > 0) {
                 sleeper.sleep(llmProps.requestDelay());
             }
-            ClassificationOutcome outcome = classifyRetrying(session, ticket, retries);
+            ClassificationOutcome outcome;
+            try {
+                outcome = classifyRetrying(session, ticket, retries);
+            } finally {
+                session.ticketDone();
+            }
             if (outcome instanceof ClassificationOutcome.ThreadFetchFailed) {
                 threadFetchFailures++;
                 threadsLeftUnfetched = true;

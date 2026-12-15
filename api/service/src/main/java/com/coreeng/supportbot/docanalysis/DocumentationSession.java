@@ -16,4 +16,11 @@ public interface DocumentationSession {
      *     counts them
      */
     ContextAnswer findContext(String thread, int budget);
+
+    /**
+     * Called once the analysis is done with a ticket, its retries included. A session may keep what
+     * it learnt from the ticket's thread until then, so that a retry does not repeat a model call
+     * that already succeeded, and has to forget it here.
+     */
+    default void ticketDone() {}
 }

@@ -209,6 +209,27 @@ class DocAnalysisRunServiceTest {
     }
 
     @Test
+    void tellsTheSessionEachTicketIsDoneOnlyOnceItsRetriesAreOver() {
+        due = tickets(1, 2);
+        outcomes(1, providerFailed(1), providerFailed(1));
+        List<Integer> doneAtEachCall = new ArrayList<>();
+        doAnswer(invocation -> {
+                    doneAtEachCall.add(source.ticketsDone());
+                    TicketToClassify ticket = invocation.getArgument(1);
+                    List<ClassificationOutcome> queued = outcomes.get(ticket.ticketId());
+                    return queued == null || queued.isEmpty() ? result(ticket.ticketId()) : queued.removeFirst();
+                })
+                .when(classifier)
+                .classify(any(), any());
+
+        service().start(FROM, TO);
+
+        // Ticket 1's first call and its two retries, then ticket 2's call.
+        assertThat(doneAtEachCall).containsExactly(0, 0, 0, 1);
+        assertThat(source.ticketsDone()).isEqualTo(2);
+    }
+
+    @Test
     void recordsAProviderErrorAfterThreeRetriesAndCarriesOn() {
         due = tickets(1, 2);
         outcomes(1, providerFailed(1), providerFailed(1), providerFailed(1), providerFailed(1));

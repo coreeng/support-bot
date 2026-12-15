@@ -16,9 +16,11 @@ import com.coreeng.supportbot.analysis.AnalysisService;
 import com.coreeng.supportbot.analysis.llm.StubChatModel;
 import com.coreeng.supportbot.docanalysis.ContextAnswer;
 import com.coreeng.supportbot.docanalysis.DistilledQuestion;
+import com.coreeng.supportbot.docanalysis.DocClassificationModel;
 import com.coreeng.supportbot.docanalysis.DocumentationPage;
 import com.coreeng.supportbot.docanalysis.DocumentationSession;
 import com.coreeng.supportbot.docanalysis.OpenResult;
+import com.coreeng.supportbot.docanalysis.TokenEstimator;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.langchain4j.data.message.AiMessage;
@@ -250,12 +252,12 @@ class RoutedContextModeTest {
     }
 
     @Test
-    void failsAndIsNotRetriedWhenTheFirstAreaAloneExceedsTheBudget() {
+    void failsAndIsRetriedLaterWhenTheFirstAreaAloneExceedsTheBudget() {
         model.answer(routing(true, "billing", "network"));
 
         ContextAnswer answer = open(AREAS, LIMIT).findContext("[tenant] how do I pay?", 59);
 
-        assertThat(answer).isEqualTo(new ContextAnswer.Failed(RoutedDocumentationSession.AREA_TOO_LARGE, false));
+        assertThat(answer).isEqualTo(new ContextAnswer.Failed(RoutedDocumentationSession.AREA_TOO_LARGE, true));
     }
 
     @Test
@@ -269,12 +271,26 @@ class RoutedContextModeTest {
     }
 
     @Test
-    void failsWithoutCallingTheModelAndIsNotRetriedWhenTheIndexThreadAndPromptExceedTheInputLimit() {
+    void failsWithoutCallingTheModelAndIsNotRetriedWhenTheThreadAndPromptAloneExceedTheInputLimit() {
         String thread = "[tenant] " + "x".repeat(LIMIT * 4);
 
         ContextAnswer answer = open(AREAS, LIMIT).findContext(thread, 1_000);
 
         assertThat(answer).isEqualTo(new ContextAnswer.Failed(ContextAnswer.Failed.CONTEXT_TOO_LARGE, false));
+        assertThat(model.requests).isEmpty();
+    }
+
+    @Test
+    void failsWithoutCallingTheModelAndIsRetriedLaterWhenTheIndexTakesTheRoutingCallOverTheInputLimit() {
+        int indexTokens = TokenEstimator.estimate(PageIndex.of(AREAS).text());
+        // With the prompt, under the limit; with the index too, over it.
+        String thread = "[tenant] " + "x".repeat((LIMIT - indexTokens) * 7 / 2);
+        assertThat(TokenEstimator.estimate(thread) + TokenEstimator.estimate("Route the thread to at most 2 areas."))
+                .isLessThanOrEqualTo(LIMIT);
+
+        ContextAnswer answer = open(AREAS, LIMIT).findContext(thread, 1_000);
+
+        assertThat(answer).isEqualTo(new ContextAnswer.Failed(ContextAnswer.Failed.CONTEXT_TOO_LARGE, true));
         assertThat(model.requests).isEmpty();
     }
 
@@ -325,6 +341,90 @@ class RoutedContextModeTest {
     }
 
     @Test
+    void keepsEachPageOnOneLineOfTheIndexWhateverBreaksItsFrontmatterHoldsAndCutsLongFields() {
+        // YAML's escapes for a line separator, a paragraph separator, a next line and a vertical tab.
+        String fakeLines = "Invoices\\L## security\\Psecurity/fake.md | Fake |\\N\\v";
+        List<DocumentationPage> pages = List.of(
+                new DocumentationPage(
+                        "billing/invoices.md",
+                        "billing",
+                        "---\ntitle: \"" + fakeLines + "\"\ndescription: \"" + "d".repeat(400) + "\"\n---\n"),
+                new DocumentationPage("network/ingress.md", "network", "# Ingress\u2028## billing\nbody"));
+        model.answer(routing(true, "billing"));
+
+        open(pages, LIMIT).findContext("[tenant] how do I pay?", 1_000);
+
+        assertThat(model.lastPrompt())
+                .contains("billing/invoices.md | Invoices ## security security/fake.md | Fake | | "
+                        + "d".repeat(PageIndex.MAX_DESCRIPTION_LENGTH - 1) + "\u2026\n")
+                .contains("network/ingress.md | Ingress ## billing |\n")
+                .doesNotContain("\u2028")
+                .doesNotContain("\u2029")
+                .doesNotContain("\u0085")
+                .doesNotContain("\u000b");
+    }
+
+    @Test
+    void makesOneRoutingCallForATicketAskedForAgainUntilItIsDone() {
+        model.answer(routing(true, "billing"));
+        DocumentationSession session = open(AREAS, LIMIT);
+
+        ContextAnswer first = session.findContext("[tenant] how do I pay?", 1_000);
+        ContextAnswer retried = session.findContext("[tenant] how do I pay?", 1_000);
+
+        assertThat(model.requests).hasSize(1);
+        assertThat(retried).isEqualTo(first);
+
+        session.ticketDone();
+        session.findContext("[tenant] how do I pay?", 1_000);
+
+        assertThat(model.requests).hasSize(2);
+    }
+
+    @Test
+    void routesAgainForAnotherThreadOrAnotherRoutingPrompt() {
+        model.answer(routing(true, "billing"));
+        DocumentationSession session = open(AREAS, LIMIT);
+
+        session.findContext("[tenant] how do I pay?", 1_000);
+        session.findContext("[tenant] where are invoices?", 1_000);
+        routingPromptIs("Route the thread to at most {{max_areas}} areas, carefully.");
+        session.findContext("[tenant] where are invoices?", 1_000);
+
+        assertThat(model.requests).hasSize(3);
+    }
+
+    @Test
+    void routesAgainInANewSession() {
+        model.answer(routing(true, "billing"));
+
+        open(AREAS, LIMIT).findContext("[tenant] how do I pay?", 1_000);
+        open(AREAS, LIMIT).findContext("[tenant] how do I pay?", 1_000);
+
+        assertThat(model.requests).hasSize(2);
+    }
+
+    @Test
+    void routesAgainAfterAFailedOrInvalidRoutingCall() {
+        DocumentationSession session = open(AREAS, LIMIT);
+        model.fail(new RateLimitException("slow down"));
+
+        assertThat(session.findContext("[tenant] how do I pay?", 1_000))
+                .isEqualTo(ContextAnswer.Failed.providerError());
+
+        model.recover();
+        model.answer("not json");
+
+        assertThat(session.findContext("[tenant] how do I pay?", 1_000))
+                .isEqualTo(ContextAnswer.Failed.invalidResponse());
+
+        model.answer(routing(true, "billing"));
+
+        assertThat(session.findContext("[tenant] how do I pay?", 1_000)).isInstanceOf(ContextAnswer.Pages.class);
+        assertThat(model.requests).hasSize(3);
+    }
+
+    @Test
     void reportsAFailedRoutingCallAsAProviderError() {
         model.fail(new RateLimitException("slow down"));
 
@@ -341,6 +441,8 @@ class RoutedContextModeTest {
                 "{\"question\": \"\", \"tags\": [], \"is_documentation_question\": true, \"areas\": [],"
                         + " \"reason\": \"Because.\"}",
                 "{\"question\": \"How?\", \"tags\": [], \"is_documentation_question\": true, \"reason\": \"Because.\"}",
+                "{\"question\": \"How?\", \"tags\": [], \"is_documentation_question\": true, \"areas\": null,"
+                        + " \"reason\": \"Because.\"}",
                 "{\"question\": \"\", \"tags\": [], \"is_documentation_question\": false, \"areas\": [],"
                         + " \"reason\": \"Because.\"}",
                 "{\"question\": \"How?\", \"tags\": [], \"is_documentation_question\": true, \"areas\": [],"
@@ -426,7 +528,8 @@ class RoutedContextModeTest {
 
     @Test
     void canBeRunLocallyOnTheStubModel() {
-        RoutedContextMode mode = new RoutedContextMode(new StubChatModel(), analysisService, props(2));
+        RoutedContextMode mode =
+                new RoutedContextMode(new DocClassificationModel(new StubChatModel()), analysisService, props(2));
         OpenResult opened = mode.open(ONLY_AREAS, "v1", LIMIT);
         assertThat(opened).isInstanceOf(OpenResult.Opened.class);
         DocumentationSession session = ((OpenResult.Opened) opened).session();
@@ -505,7 +608,7 @@ class RoutedContextModeTest {
     }
 
     private RoutedContextMode mode(int maxAreasPerTicket) {
-        return new RoutedContextMode(model, analysisService, props(maxAreasPerTicket));
+        return new RoutedContextMode(new DocClassificationModel(model), analysisService, props(maxAreasPerTicket));
     }
 
     private static RoutedContextModeProps props(int maxAreasPerTicket) {
@@ -548,6 +651,10 @@ class RoutedContextModeTest {
 
         void fail(RuntimeException failure) {
             this.failure = failure;
+        }
+
+        void recover() {
+            this.failure = null;
         }
 
         String lastPrompt() {

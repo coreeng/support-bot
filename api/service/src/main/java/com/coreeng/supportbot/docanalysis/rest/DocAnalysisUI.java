@@ -19,10 +19,14 @@ import org.jspecify.annotations.Nullable;
  * @param results {@code incorrect} first, then {@code missing}, {@code correct} and {@code
  *     not_applicable}; newest ticket first within each
  * @param documentation what the source holds now; absent when it holds nothing yet
+ * @param contextMode how pages were chosen for the results shown: {@code whole} or {@code routed}.
+ *     Under {@code routed}, a ticket with no area is one for which the routing call picked none:
+ *     it was judged without any area's pages being read
  */
 public record DocAnalysisUI(
         LocalDate from,
         LocalDate to,
+        String contextMode,
         CountsUI counts,
         List<AreaCountsUI> areas,
         List<PageGroupUI> citedPages,
@@ -36,6 +40,9 @@ public record DocAnalysisUI(
      * @param unclassified those without a current result, so that the classifications and this sum
      *     to {@code total}
      * @param failed those of {@code unclassified} whose last attempt failed
+     * @param undetermined those of {@code failed} whose last attempt was {@code undetermined}: the
+     *     model could not tell from the areas it was given, so under {@code routed} the areas
+     *     picked missed the answer. A ticket that succeeds on a later attempt is no longer counted
      * @param docsChanged the classified tickets whose result has {@code docsChanged}
      */
     public record CountsUI(
@@ -46,6 +53,7 @@ public record DocAnalysisUI(
             long notApplicable,
             long unclassified,
             long failed,
+            long undetermined,
             long docsChanged) {}
 
     /** @param area absent for the tickets that count under no area */

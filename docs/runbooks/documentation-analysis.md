@@ -44,7 +44,7 @@ custom range applied with its **Apply** button, and each poll it makes while a r
 start a run over the window shown. Editing the dates of a custom range asks for nothing until it is
 applied, and a link with an incomplete custom range asks for nothing at all. Showing an open tab
 again, or the network coming back, does not ask again. While a run is active the page polls every 3
-seconds as long as the run moves; while it does not, the gap doubles up to 30 seconds, and after 30
+seconds as long as the run moves; while it does not, the gap doubles up to 30 seconds, and after 40
 minutes without progress the page stops polling until it is reloaded.
 
 ## GitHub permission
@@ -93,54 +93,84 @@ Three limits follow:
     when the index, or the pages that belong to no area, are alone over the target less the same
     reserve. An area that, with those pages, is over that is logged when a run starts
     (`Area <name> is estimated at <n> tokens with the pages that belong to no area, ...`); its
-    tickets fail with `area_too_large`. When the areas picked for a ticket do not fit beside
-    its thread together, only the first is sent.
+    tickets fail with `area_too_large`. When the areas picked for a ticket do not fit together
+    beside its thread, only the first is sent.
   - When one ticket's thread and the prompt leave too little of the target for the pages, that
     ticket fails with `context_too_large`, and is tried again after `failure-retry-delay`, as the
     documentation may have shrunk by then. A thread that, with the prompt, is over the target on its
     own is not tried again until a setting changes. The lists and tags around the pages are not
     counted, so a call can come out a little over the target.
-    With `routed`, a long thread can fail with `area_too_large` instead: the first area picked no
-    longer fits beside it.
+    With `routed`, a long thread can fail with `area_too_large` instead, when the first area picked
+    no longer fits beside it, and the routing call itself fails with `context_too_large` when the
+    index, the thread and the routing prompt are over the target. Both are tried again in the same
+    way, unless the thread and the prompt alone are over the target.
 - **The model's context window.** `target-input-tokens` has to be below it, with room for the answer
   and for the gap between the estimate and the real token count. A call the model refuses as too long
   is a rejection, so a `target-input-tokens` above what the model accepts shows up as
   `provider_rejected` failures and, when five tickets in a row are rejected, a `provider_rejecting`
   stop.
-- **Provider timeouts.** A call that carries the documentation takes far longer than a Support
-  Summary call. The defaults are likely too short:
-  - `AI_PROXY_TIMEOUT` (proxy provider), default `20s`;
-  - `ANTHROPIC_TIMEOUT` (Anthropic provider), default `60s`.
-
-  Raise the one for your provider before enabling the feature. A timeout counts as a provider
-  failure (see `provider_outage` under [Run states](#run-states)). These settings are shared with the Support
-  Summary and the analysis run.
+- **Call timeout.** A call that carries the documentation takes far longer than a Support Summary
+  call. `call-timeout` (`DOCUMENTATION_ANALYSIS_CALL_TIMEOUT`, default `5m`) bounds each
+  classification call and, with `routed`, each routing call. It replaces the provider's own timeout
+  (`AI_PROXY_TIMEOUT`, `ANTHROPIC_TIMEOUT`) for these calls only; the Support Summary and the
+  analysis run keep theirs. The Vertex AI client takes no timeout, so with `LLM_PROVIDER=vertex` a
+  call is not bounded. A timeout counts as a provider failure (see `provider_outage` under
+  [Run states](#run-states)).
 
 Changing `target-input-tokens`, the classification prompt, `context-mode`, a source setting that
 changes what it returns (`source.type`, `repository`, `branch`, `path`, `file-extensions`), or,
-with `routed`, the routing prompt or `routed.max-areas-per-ticket` makes every earlier result stale: it is hidden and its ticket is classified again on the next visit to its
-window. A change to the documentation itself does not: a result is kept, with the version it was
-made against, until one of those settings changes.
+with `routed`, the routing prompt or `routed.max-areas-per-ticket` makes every earlier result
+stale: it is hidden and its ticket is classified again on the next visit to its window. A change
+to the documentation itself does not: a result is kept, with the version it was made against,
+until one of those settings changes.
+
+### Tickets no area was picked for
+
+With `routed`, when the routing call picks no area for a ticket, the ticket is judged from the
+index and the pages that belong to no area alone: none of an area's pages is read. Its `missing`
+result can be wrong when the page that answers the question has a poor title or description. The
+page lists these tickets under **No area picked**, which with `whole` is called **No area** and
+means something else: the ticket names no page, or only pages that belong to no area.
+
+To find them in the database, take the current results only. Rows made under an earlier prompt,
+setting or context mode stay in the table, and with `whole` a `missing` result with no area looks
+the same. The newest row's `prompt_id` is the current one once a run has saved anything since the
+last change of a prompt or setting:
+
+```sql
+SELECT ticket_id, question, doc_paths, rationale, analysed_at
+FROM doc_analysis
+WHERE classification = 'missing'
+  AND product_areas = '{}'
+  AND prompt_id = (SELECT prompt_id FROM doc_analysis
+                   ORDER BY coalesce(analysed_at, failed_at) DESC LIMIT 1);
+```
+
+Many of them suggest the index does not describe the areas well: check the frontmatter titles and
+descriptions of the pages that answer those questions.
 
 ## Cost and rate limits
 
 - **Daily limit.** `max-tickets-per-day` (`DOCUMENTATION_ANALYSIS_MAX_TICKETS_PER_DAY`, default
-  `500`) caps the distinct tickets attempted in any 24 hours, counted from the saved results and failed
-  attempts, the tickets of a run the provider stopped included. A run stops on reaching it, and no
-  run starts until older attempts fall out of the 24 hours. A large window therefore fills in over
-  several days. The limit counts tickets, not calls, so it bounds spend only together with the
-  retry limits: a ticket makes up to four calls in a run (the first and three retries after
-  provider errors), and a run makes at most 10 retries in all, so a run makes at most one call per
-  ticket plus 10. A ticket attempted again within the 24 hours, after a prompt change or a failure,
-  counts once. The calls made in a day can therefore exceed it.
+  `500`) caps the distinct tickets attempted in any 24 hours, counted from the saved results and
+  failed attempts, the tickets of a run the provider stopped included. A run stops on reaching it,
+  and no run starts until older attempts fall out of the 24 hours. A large window therefore fills in
+  over several days. The limit counts tickets, not calls, so it bounds spend only together with the
+  retry limits: a ticket makes up to four calls in a run (the first and three retries after provider
+  errors), and a run makes at most 10 retries in all, so a run makes at most one call per ticket
+  plus 10. With `routed` the routing call adds one call per ticket, as retries reuse its answer once
+  it has succeeded: up to five calls per ticket, and two per ticket plus 10 per run. A ticket
+  attempted again within the 24 hours, after a prompt change or a failure, counts once. The calls
+  made in a day can therefore exceed it.
 - **Two LLM jobs at once.** A documentation run has its own lock (`async_job` row
   `documentation-analysis`) and its own worker, so it can call the provider while a Support Summary
   refresh or a manual `POST /analysis/run` is also calling it. Within each run calls stay one at a
   time, `LLM_REQUEST_DELAY` apart. Check the provider's limits for two callers at once, and above
   all its **input tokens per minute**: with `whole` each documentation call is as large as the
   documentation. With `routed` a ticket makes up to two calls one after the other, the routing
-  call and the classification, with no `LLM_REQUEST_DELAY` between them. A retry after a provider
-  failure makes both again, so one ticket can make up to four of each.
+  call and the classification, with no `LLM_REQUEST_DELAY` between them. A retry after the
+  classification call failed reuses the ticket's routing answer and makes only the classification
+  call again; a routing call that failed is made again.
 - No cost or token figures have been measured for this feature yet. Watch the provider's usage
   after enabling it.
 
@@ -153,7 +183,7 @@ has one, the page shows `idle`.
 | State | What it means | What to do |
 |---|---|---|
 | `running` | A run is classifying this window. The page shows `done` of `total` (`total` is 0 until the run has counted the due tickets) and polls (see [Enabling it](#enabling-it) for how often). | Nothing. |
-| `busy` | A run is active for another window, or on another instance. Only one runs at a time. The page shows that run's progress when this instance holds it, and polls; this window's run starts on a poll after the other ends. | Nothing. A `busy` state with no progress that never clears means an `async_job` row named `documentation-analysis` held by another instance; the chart runs one API replica. The page stops polling after 30 minutes without progress and says so. |
+| `busy` | A run is active for another window, or on another instance. Only one runs at a time. The page shows that run's progress when this instance holds it, and polls; this window's run starts on a poll after the other ends. | Nothing. A `busy` state with no progress that never clears means an `async_job` row named `documentation-analysis` held by another instance; the chart runs one API replica. The page stops polling after 40 minutes without progress and says so. |
 | `idle` | No ticket of the window is due: each has a current result, failed too recently, is out of attempts, or failed in a way another try cannot help. | Nothing. Check the [failed tickets](#failure-reason-codes) if the "Not yet classified" count stays above zero. |
 | `source_unavailable` | The run could not open the documentation; the page shows the reason. No ticket is classified, and no run starts before the time shown (`run-retry-delay`, default `15m`). | See [A failed fetch](#a-failed-fetch). To try again sooner, restart the API. |
 | `provider_outage` | Five tickets in a row failed at the provider or were rejected by it, not all of them rejected. The run stopped and no run starts before the time shown (`run-retry-delay`, default `15m`). | Check the provider's status, quota and the timeouts above. The five failures are kept, so they count towards `max-tickets-per-day` and wait `failure-retry-delay`, but each ticket gets back the attempt the stop cost it (down to one), so a provider outage never uses up a ticket's `max-attempts`. |
@@ -200,10 +230,10 @@ GROUP BY failure_reason, retryable;
 | `quote_not_found` | A `correct` or `incorrect` answer quoted a passage that is not in the page it cites. | None; retried. This keeps unsupported verdicts off the page. |
 | `unknown_page` | The answer named a page it was not given. For `missing`, only the first three pages it names are kept and checked. | None; retried. |
 | `no_support_answer` | The answer was `incorrect`, but the thread has no message from a support engineer to conflict with. | None; retried. |
-| `undetermined` | The model said the page that would settle the question may be in an area it was not given. With `context-mode` set to `whole` it is given every page, so this should not appear. | None; retried. It is not a fifth classification. |
-| `context_too_large` | The thread, the prompt and the pages for the ticket are over `target-input-tokens`. A thread that is too long on its own fails this way too, and so, with `routed`, does a ticket whose index, thread and routing prompt are over the target. | When the pages take it over the target, retried after `failure-retry-delay`, as the documentation may have shrunk by then. When the thread and the prompt alone are over the target, not retried until a setting changes. See [Size, context and timeouts](#size-context-and-timeouts). |
+| `undetermined` | The model said the page that would settle the question may be in an area it was not given. With `routed`, this means the narrowing missed: the areas the routing call picked, if any, do not hold the answer, and another area may. With `context-mode` set to `whole` it is given every page, so this should not appear. | None; retried, and the routing call may pick another area. It is not a fifth classification. The page counts them among the failed tickets. Many of them suggest the index does not describe the areas well: check the pages' frontmatter titles and descriptions. |
+| `context_too_large` | The thread, the prompt and the pages for the ticket are over `target-input-tokens`. A thread that is too long on its own fails this way too, and so, with `routed`, does a ticket whose index, thread and routing prompt are over the target. | When the pages, or with `routed` the index, take it over the target, retried after `failure-retry-delay`, as the documentation may have shrunk by then. When the thread and the prompt alone are over the target, not retried until a setting changes. See [Size, context and timeouts](#size-context-and-timeouts). |
 | `unknown_area` | With `routed`: the routing call picked an area the documentation does not have. | None; retried. |
-| `area_too_large` | With `routed`: the first area picked, with the pages that belong to no area, is over what the ticket may be sent. | Not retried until a setting changes. Split the area into smaller ones, or raise `target-input-tokens` if the model allows it. Splitting the area does not bring the failed tickets back by itself, because the documentation is not a setting: raise `target-input-tokens`, or delete their failed attempts (`DELETE FROM doc_analysis WHERE failure_reason = 'area_too_large';`), and they are tried on the next visit to their window. |
+| `area_too_large` | With `routed`: the first area picked, with the pages that belong to no area, is over what the ticket may be sent once its thread and the prompt are counted. | Retried after `failure-retry-delay`, as for `context_too_large`, since the area may have been split or shrunk by then. If it keeps failing, split the area into smaller ones, or raise `target-input-tokens` if the model allows it. |
 | `thread_unavailable` | The thread could not be fetched for a reason taken to be about the ticket: Slack answered `thread_not_found`, `channel_not_found`, `not_in_channel` or anything else that is not an outage. The API logs `The thread of ticket <id> could not be read` with the cause. A Slack outage records nothing (see `slack_outage` under [Run states](#run-states)). | Check that the bot is in the channel and the thread still exists. Retried. |
 | `empty_thread` | The thread was fetched and holds no text to classify. | Not retried until the prompt or a setting changes. |
 | `source_error` | The documentation source failed on this ticket. | Check the API log at the time of the failure. |

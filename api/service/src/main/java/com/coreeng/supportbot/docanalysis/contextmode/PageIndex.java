@@ -30,8 +30,14 @@ final class PageIndex {
     private static final ObjectMapper YAML = new ObjectMapper(new YAMLFactory());
     private static final Pattern FRONTMATTER = Pattern.compile(
             "\\A\\uFEFF?---[ \\t]*+\\R(.*?)^(?:---|\\.\\.\\.)[ \\t]*+$\\R?", Pattern.DOTALL | Pattern.MULTILINE);
-    private static final Pattern HEADING = Pattern.compile(" {0,3}#{1,6}[ \\t]++(.*+)");
-    private static final Pattern WHITESPACE = Pattern.compile("\\s+");
+    // DOTALL: a line is already split at \n and \r, and the rest of it, a Unicode line separator
+    // included, is the heading.
+    private static final Pattern HEADING = Pattern.compile(" {0,3}#{1,6}[ \\t]++(.*+)", Pattern.DOTALL);
+    // Any break, separator or control character, not only ASCII whitespace: a title holding a line
+    // separator could otherwise start a line of its own that reads as a heading or a page.
+    private static final Pattern WHITESPACE = Pattern.compile("[\\s\\p{Z}\\p{Cc}\\p{Cf}]+");
+    static final int MAX_TITLE_LENGTH = 200;
+    static final int MAX_DESCRIPTION_LENGTH = 300;
     private static final Comparator<DocumentationPage> BY_PATH = Comparator.comparing(DocumentationPage::id);
 
     private final List<DocumentationPage> pagesWithoutArea;
@@ -153,13 +159,16 @@ final class PageIndex {
             } catch (JacksonException e) {
                 return new Entry(firstHeading(body), "", false);
             }
-            String title = field(fields, "title");
-            return new Entry(title.isEmpty() ? firstHeading(body) : title, field(fields, "description"), true);
+            String title = field(fields, "title", MAX_TITLE_LENGTH);
+            return new Entry(
+                    title.isEmpty() ? firstHeading(body) : title,
+                    field(fields, "description", MAX_DESCRIPTION_LENGTH),
+                    true);
         }
 
-        private static String field(@Nullable JsonNode fields, String name) {
+        private static String field(@Nullable JsonNode fields, String name, int maxLength) {
             JsonNode value = fields == null ? null : fields.get(name);
-            return value != null && value.isValueNode() && !value.isNull() ? oneLine(value.asText()) : "";
+            return value != null && value.isValueNode() && !value.isNull() ? oneLine(value.asText(), maxLength) : "";
         }
 
         private static String firstHeading(String text) {
@@ -174,7 +183,7 @@ final class PageIndex {
                 if (!inCode && heading.matches()) {
                     String title = withoutClosingHashes(heading.group(1).strip());
                     if (!title.isEmpty()) {
-                        return oneLine(title);
+                        return oneLine(title, MAX_TITLE_LENGTH);
                     }
                 }
             }
@@ -191,8 +200,17 @@ final class PageIndex {
                     : heading;
         }
 
-        private static String oneLine(String text) {
-            return WHITESPACE.matcher(text).replaceAll(" ").strip();
+        /** On one line, and cut to {@code maxLength} characters, ending in an ellipsis when cut. */
+        private static String oneLine(String text, int maxLength) {
+            String line = WHITESPACE.matcher(text).replaceAll(" ").strip();
+            if (line.length() <= maxLength) {
+                return line;
+            }
+            int end = maxLength - 1;
+            if (Character.isHighSurrogate(line.charAt(end - 1))) {
+                end--;
+            }
+            return line.substring(0, end).stripTrailing() + "\u2026";
         }
     }
 }

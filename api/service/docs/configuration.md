@@ -397,7 +397,7 @@ documentation-analysis:
   failure-retry-delay: ${DOCUMENTATION_ANALYSIS_FAILURE_RETRY_DELAY:24h} # Wait before a failed ticket is attempted again
   max-attempts: ${DOCUMENTATION_ANALYSIS_MAX_ATTEMPTS:3} # Failed attempts before a ticket waits for a prompt or setting change
   run-retry-delay: ${DOCUMENTATION_ANALYSIS_RUN_RETRY_DELAY:15m} # Wait before a run starts again after one stopped for anything but the daily limit
-  call-timeout: ${DOCUMENTATION_ANALYSIS_CALL_TIMEOUT:5m} # Timeout of one classification call; the client does not retry it, the run does
+  call-timeout: ${DOCUMENTATION_ANALYSIS_CALL_TIMEOUT:5m} # Timeout of one model call, classification or (with context-mode routed) routing; the client does not retry it, the run does
   context-mode: ${DOCUMENTATION_ANALYSIS_CONTEXT_MODE:whole} # How pages are chosen for a ticket; whole: every page with every ticket, when the documentation fits in target-input-tokens; routed: only the pages of the areas a model call picks, when it does not
   routed: # Validated only when context-mode=routed
     max-areas-per-ticket: 2 # Areas the model may pick for one ticket
@@ -737,10 +737,11 @@ permission, timeouts, rate limits, run states and failure codes are in the
   request, for example because it is over the model's real context window, the response format is
   refused or a content filter blocks it, the ticket records a failed attempt, `provider_rejected`,
   and is tried again after `failure-retry-delay`, up to `max-attempts`. Timeouts, rate limits,
-  server errors and refused credentials are provider failures, not rejections. Classification calls
-  go through a client of their own, built from the same provider settings as the shared one but with
-  `call-timeout` as its timeout and no retries of its own; the shared client and its timeout are
-  left as they are for the other features.
+  server errors and refused credentials are provider failures, not rejections. Classification calls,
+  and with `context-mode: routed` the routing calls, go through a client of their own, built from
+  the same provider settings as the shared one but with `call-timeout` as its timeout and no
+  retries of its own; the shared client and its timeout are left as they are for the other
+  features.
 - **Sanitisation.** The `summary-area.sanitisation` patterns also apply here: to the thread before
   it is sent to the documentation source or the model, and to the question, answer summary,
   rationale and tags stored from the model's answer. `GET /documentation-analysis` applies them
@@ -751,9 +752,9 @@ permission, timeouts, rate limits, run states and failure codes are in the
   an empty string) still fails startup. When `enabled` is `true`, startup fails with a message
   naming the setting if a number or duration is not positive, `source.type` names no known source,
   `context-mode` names no known context mode, or the selected source or context mode lacks a
-  setting it needs or has one in the wrong form. A context mode's own settings sit under its name, such as `routed`, and are
-  checked only when it is selected and an LLM provider is set. The rest holds whether or not an LLM
-  provider is set.
+  setting it needs or has one in the wrong form. A context mode's own settings sit under its name,
+  such as `routed`, and are checked only when it is selected and an LLM provider is set. The rest
+  holds whether or not an LLM provider is set.
 - **Units.** Give durations and sizes with a unit (`24h`, `15m`, `50MB`); the Helm chart's schema
   refuses a bare number.
 - **Documentation source.** One source supplies the documentation, chosen by `source.type`. Each
@@ -797,12 +798,15 @@ grouped into areas, as its section below describes. Then:
 - the source is unavailable when no page belongs to an area, or when the index, or the pages that
   belong to no area, are alone over `target-input-tokens` less the same 10,000-token reserve, since
   they are sent with every ticket;
-- an area that, with those pages, is over that is logged as a warning when a run
-  starts, since its tickets will fail with `area_too_large`;
+- an area that, with those pages, is over that is logged as a warning when a run starts, since
+  its tickets will fail with `area_too_large`. Like `context_too_large`, that failure is tried
+  again after `failure-retry-delay`, since the area may have been split by then. So is a routing
+  call whose index, thread and routing prompt are over `target-input-tokens`, unless the thread
+  and the routing prompt alone are;
 - the index lists each page of an area by its path, with the `title` and `description` of its YAML
-  frontmatter. A page without frontmatter, or without a `title` in it, is listed by its first
-  Markdown heading. Frontmatter that is not valid YAML is ignored for that page, and a warning
-  gives the count.
+  frontmatter, each put on one line and cut to 200 and 300 characters. A page without frontmatter,
+  or without a `title` in it, is listed by its first Markdown heading. Frontmatter that is not valid
+  YAML is ignored for that page, and a warning gives the count.
 
 ### Runs
 
@@ -812,12 +816,15 @@ alongside the analysis job ([ADR-002](../../../docs/adr/adr-002-automated-analys
 
 - **Retries.** A call that fails at the provider (a timeout, a rate limit, a server, network or
   authentication error) is tried again after 5, 20 and 60 seconds, so a ticket makes at most four
-  classification calls in a run. A run makes at most 10 retries in all; after those, a failed call
-  is recorded at once. The classification client makes no retries of its own. A ticket whose calls
-  all fail records `provider_error`. Rejections (`provider_rejected`) are not retried within the run.
+  classification calls in a run. With `context-mode: routed`, each attempt makes the routing call
+  first until it succeeds once for the ticket; the run's retries then reuse its answer and make only
+  the classification call again, so a ticket makes at most five calls in a run. A run makes at most
+  10 retries in all; after those, a failed call is recorded at once. The client makes no retries of
+  its own. A ticket whose calls all fail records `provider_error`. Rejections (`provider_rejected`)
+  are not retried within the run.
 - **Calls.** `max-tickets-per-day` limits tickets, not calls: a run makes at most one call per
-  ticket plus its 10 retries. A ticket counts towards the limit once its result or failed attempt
-  is saved, the tickets of a run the provider stopped included.
+  ticket (two with `routed`) plus its 10 retries. A ticket counts towards the limit once its result
+  or failed attempt is saved, the tickets of a run the provider stopped included.
 - **Stops.** A run stops early, and no run starts again until `run-retry-delay` has passed, when:
   - five tickets in a row failed at the provider or were rejected by it. When all five were
     rejected, the run stops as the provider rejecting requests: that does not clear by waiting, so
@@ -900,11 +907,11 @@ Set these on the **API**:
 |----------|-------------|
 | `DOCUMENTATION_ANALYSIS_ENABLED` | `true` turns the feature on, together with an `LLM_PROVIDER` other than `none`. Default `false`. |
 | `DOCUMENTATION_ANALYSIS_TARGET_INPUT_TOKENS` | Estimated size one classification call should stay within, thread and documentation included. A target, not the model's limit. Default `150000`. |
-| `DOCUMENTATION_ANALYSIS_MAX_TICKETS_PER_DAY` | Distinct tickets attempted in any 24 hours. It limits tickets, not model calls: a ticket can take up to four calls in one run, and one attempted again within that time, after a prompt change or a retry, counts once. See [Runs](#runs) for what bounds the calls. Default `500`. |
+| `DOCUMENTATION_ANALYSIS_MAX_TICKETS_PER_DAY` | Distinct tickets attempted in any 24 hours. It limits tickets, not model calls: a ticket can take up to four calls in one run (five with `context-mode: routed`), and one attempted again within that time, after a prompt change or a retry, counts once. See [Runs](#runs) for what bounds the calls. Default `500`. |
 | `DOCUMENTATION_ANALYSIS_FAILURE_RETRY_DELAY` | Wait before a failed ticket is attempted again. Default `24h`. |
 | `DOCUMENTATION_ANALYSIS_MAX_ATTEMPTS` | Failed attempts before a ticket waits for a prompt or setting change. Default `3`. |
 | `DOCUMENTATION_ANALYSIS_RUN_RETRY_DELAY` | Wait before a run starts again after one stopped for anything but the daily limit: an LLM provider or Slack outage, documentation that could not be read, or an unexpected error. Default `15m`. |
-| `DOCUMENTATION_ANALYSIS_CALL_TIMEOUT` | Timeout of one classification call, which carries the thread and documentation up to `target-input-tokens`. It replaces the provider's own timeout (`AI_PROXY_TIMEOUT` or `ANTHROPIC_TIMEOUT`) for these calls only; the Support Summary and the analysis job keep theirs. The Vertex AI client takes no timeout setting, so with `LLM_PROVIDER=vertex` this has no effect. Default `5m`. |
+| `DOCUMENTATION_ANALYSIS_CALL_TIMEOUT` | Timeout of one model call of the analysis: a classification call, which carries the thread and documentation up to `target-input-tokens`, or with `context-mode: routed` a routing call. It replaces the provider's own timeout (`AI_PROXY_TIMEOUT` or `ANTHROPIC_TIMEOUT`) for these calls only; the Support Summary and the analysis job keep theirs. The Vertex AI client takes no timeout setting, so with `LLM_PROVIDER=vertex` this has no effect. Default `5m`. |
 | `DOCUMENTATION_ANALYSIS_CONTEXT_MODE` | How pages are chosen for a ticket. Default `whole`: every page with every ticket, for documentation that fits in `target-input-tokens` less the 10,000 tokens kept for the thread and the prompt. `routed`: only the pages of the areas a routing call picks for each ticket, for documentation that does not. |
 | `DOCUMENTATION_ANALYSIS_SOURCE_TYPE` | The documentation source. Default `github`, the only one. |
 | `DOCUMENTATION_ANALYSIS_SOURCE_GITHUB_REPOSITORY` | The documentation repository, `owner/name`. Required with the GitHub source. |

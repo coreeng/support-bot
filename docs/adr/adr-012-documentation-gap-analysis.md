@@ -31,8 +31,9 @@ when a run starts are left to the implementation and can change without amending
 
 ## Options Considered
 
-Every option ends with one model call that classifies the ticket. The options differ in how the
-pages for that call are chosen. Five were considered. "Extra model calls" are the calls made
+In every option one model call classifies the ticket against the pages chosen for it, and the
+options differ in how those pages are chosen. Narrowing by area can also settle a ticket before that
+call, as the Decision describes. Five were considered. "Extra model calls" are the calls made
 before the classifying one.
 
 | Option | Extra model calls | Cost per ticket | Main risk |
@@ -74,13 +75,16 @@ pages, so it is not tied to GitHub.
   thread, and classifies the ticket. A ticket whose pages and thread do not fit in one prompt fails;
   it is not narrowed instead. When the documentation outgrows one prompt, the operator switches the
   installation to narrowing by area.
-- **Narrowing by area, for documentation too large to send whole.** A first model call reads the
-  thread and an index of the documentation's pages, and chooses the areas of the documentation the
-  question belongs to. The classifying call is then given the pages of those areas only. When the
-  first call finds that the thread is not a documentation question, the ticket is recorded as
-  `not_applicable` without a classifying call. When it finds that no area covers the question, the
-  classifying call is given the pages that belong to no area; documentation with no such pages has
-  nothing left to read, and the ticket is recorded as `missing` without a classifying call.
+- **Narrowing by area, for documentation too large to send whole.** A first model call, the
+  routing call, reads the thread and an index of the documentation's pages, states the question and
+  its tags, and chooses up to a configured number of areas the question belongs to. The classifying
+  call is then given the pages of those areas, with the pages that belong to no area, which are
+  sent with every ticket. When the chosen areas do not fit in one prompt together, only the first
+  is sent. The routing call can also settle a ticket without a classifying call: when it finds that
+  the thread is not a documentation question, the ticket is recorded as `not_applicable`. When it
+  finds that no area covers the question, the classifying call is given the pages that belong to
+  no area alone; documentation with no such pages has nothing left to read, and the ticket is
+  recorded as `missing`.
 - **Whole pages, not fragments.** However the pages are chosen, the classifying call sees each one
   in full. It is also told which areas it was not given. When the question belongs to one of
   those, it answers that it cannot tell, and not `missing`. That answer is not a classification:
@@ -89,9 +93,10 @@ pages, so it is not tied to GitHub.
 - **A local copy.** The bot keeps a copy of the documentation repository on the pod and refreshes
   it periodically. Every option above reads from it.
 - **Finding documentation is kept apart from classifying.** The part that finds documentation
-  answers one question: which documentation is relevant to this thread. The rest of the analysis
-  does not know where documentation comes from, so another source can replace the first without
-  changing it.
+  answers which documentation is relevant to this thread. It may also state the question and its
+  tags, and settle a ticket as `not_applicable` or `missing` without the classifying call, as
+  narrowing by area does; the rest of the analysis records what it says. The rest does not know
+  where documentation comes from, so another source can replace the first without changing it.
 - **The thread is sanitised first.** The thread is passed through the sanitisation an installation
   configures under [ADR-005](adr-005-configurable-thread-sanitisation.md) before a source or a
   model is given it, as for the existing analysis. Whatever those rules do not remove reaches the
@@ -102,10 +107,11 @@ pages, so it is not tied to GitHub.
 ### Positive
 
 - ✅ No new infrastructure: no stored index, no vector database, no queue, no agent loop.
-- ✅ Cost per ticket is predictable: one call, or two when narrowing by area, each bounded in size.
-- ✅ When a classifying call is made, `missing` means the model read every page of the
-  documentation, or of the chosen areas, and none answers the question. It does not mean that a
-  search found nothing.
+- ✅ Cost per ticket is predictable: one call with the whole documentation, one or two when narrowing
+  by area, each bounded in size.
+- ✅ When a classifying call is made, `missing` means the model read every page it was given, the
+  whole documentation or the areas it was given with the pages that belong to no area, and none
+  answers the question. It does not mean that a search found nothing.
 - ✅ Sent whole, the documentation cannot be narrowed to the wrong part.
 - ✅ The way documentation is found can be replaced without changing how tickets are classified.
 
@@ -114,14 +120,18 @@ pages, so it is not tied to GitHub.
 - ⚠️ **Sending the documentation whole has a ceiling.** Documentation that no longer fits in one
   prompt has to be narrowed instead, and its tickets fail until the operator changes the setting.
 - ⚠️ **Narrowing can leave out the page that answers the question.** The first call may choose the
-  wrong area. A `missing` verdict can then be wrong. How often this happens has to be measured on
-  real tickets.
+  wrong area. The classifying call is told which areas it was not given, and answers that it
+  cannot tell (`undetermined`) when the question may belong to one of them, but it can still answer
+  `missing`, which can then be wrong. How often this happens has to be measured on real tickets.
+  The page counts the tickets whose last attempt was `undetermined`; a ticket that succeeds on a
+  later attempt is no longer counted, so a rate over time needs the logs or metrics.
 - ⚠️ **Narrowing by area can answer `missing` without reading an area's pages.** When the first
   call finds no area that covers the question, that is decided from the index alone: each page's
   path, title and description, not its text. Only the pages that belong to no area are then read,
   and the ticket is recorded as `missing` when they do not answer it, or without any page being
   read when there are none. A page that answers the question under a poor title can be missed this
-  way.
+  way. These results are stored like any other `missing`: under narrowing by area they are the
+  current results with no area, which the page lists apart and the runbook shows how to find.
 - ⚠️ **Narrowing by area depends on how the documentation is organised.** A repository that is not
   arranged in areas, or that has one very large area, does not fit.
 - ⚠️ **Two ways to supply documentation** have to be maintained, documented and chosen between.

@@ -735,11 +735,13 @@ const DOC_ANALYSIS_POLL_MS = 3000;
 const DOC_ANALYSIS_MAX_POLL_MS = 30_000;
 
 /**
- * Polling stops after this long without progress. At the default `call-timeout` one ticket takes
- * about 22 minutes at worst (four calls of 5 minutes and the waits between them), so a run that is
- * still working moves within it; a run held by another instance, or a leftover lock, may never.
+ * Polling stops after this long without progress. At the default `call-timeout` of 5 minutes one
+ * ticket takes at worst about 22 minutes with `context-mode: whole` (four calls and the 85 seconds of
+ * waits between them) and about 27 with `routed` (five calls: a routing call succeeds at most once
+ * per ticket, as retries reuse its answer), plus its thread fetches. A run that is still working
+ * moves within this; a run held by another instance, or a leftover lock, may never.
  */
-export const DOC_ANALYSIS_STALL_MS = 30 * 60 * 1000;
+export const DOC_ANALYSIS_STALL_MS = 40 * 60 * 1000;
 
 /** The run's progress as last seen for a window, and since when it has not moved. */
 interface DocAnalysisProgressSeen {

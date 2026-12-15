@@ -56,7 +56,8 @@ record RoutingAnswer(
         String question = JsonAnswer.text(root.get("question"));
         JsonNode documentationQuestion = root.get("is_documentation_question");
         JsonNode areasField = root.get("areas");
-        List<String> areas = areasField == null ? null : JsonAnswer.strings(areasField);
+        // Absent or null is no answer, not "no area": an empty list would save the ticket as missing.
+        List<String> areas = areasField == null || areasField.isNull() ? null : JsonAnswer.strings(areasField);
         String reason = JsonAnswer.text(root.get("reason"));
         if (question.isEmpty()
                 || documentationQuestion == null

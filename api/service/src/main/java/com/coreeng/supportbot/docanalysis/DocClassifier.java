@@ -55,7 +55,7 @@ public class DocClassifier {
      * The model could not tell from the pages it was given, because the page that would settle the
      * question may be in an area it was not given. Not a classification: saved as a failed attempt.
      */
-    static final String UNDETERMINED = "undetermined";
+    public static final String UNDETERMINED = "undetermined";
 
     static final String THREAD_UNAVAILABLE = "thread_unavailable";
     static final String EMPTY_THREAD = "empty_thread";

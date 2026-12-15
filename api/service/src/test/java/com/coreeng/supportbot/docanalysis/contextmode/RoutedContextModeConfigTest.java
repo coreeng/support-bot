@@ -5,6 +5,7 @@ import static org.mockito.Mockito.mock;
 
 import com.coreeng.supportbot.analysis.AnalysisService;
 import com.coreeng.supportbot.config.DocumentationAnalysisProps;
+import com.coreeng.supportbot.docanalysis.DocClassificationModel;
 import dev.langchain4j.model.chat.ChatModel;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -59,8 +60,8 @@ class RoutedContextModeConfigTest {
     static class TestConfig {
 
         @Bean
-        ChatModel chatModel() {
-            return mock(ChatModel.class);
+        DocClassificationModel docClassificationModel() {
+            return new DocClassificationModel(mock(ChatModel.class));
         }
 
         @Bean

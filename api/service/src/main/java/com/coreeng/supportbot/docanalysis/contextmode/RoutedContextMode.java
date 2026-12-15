@@ -6,11 +6,11 @@ import com.coreeng.supportbot.analysis.AnalysisPromptType;
 import com.coreeng.supportbot.analysis.AnalysisService;
 import com.coreeng.supportbot.config.ConditionalOnLlmEnabled;
 import com.coreeng.supportbot.config.ContextModeType;
+import com.coreeng.supportbot.docanalysis.DocClassificationModel;
 import com.coreeng.supportbot.docanalysis.DocumentationPage;
 import com.coreeng.supportbot.docanalysis.Fingerprint;
 import com.coreeng.supportbot.docanalysis.OpenResult;
 import com.coreeng.supportbot.docanalysis.TokenEstimator;
-import dev.langchain4j.model.chat.ChatModel;
 import java.util.List;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -34,12 +34,16 @@ final class RoutedContextMode implements ContextMode {
             + " has to be arranged in areas.";
     private static final String MAX_AREAS_PLACEHOLDER = "{{max_areas}}";
 
-    private final ChatModel chatModel;
+    private final DocClassificationModel model;
     private final AnalysisService analysisService;
     private final int maxAreas;
 
-    RoutedContextMode(ChatModel chatModel, AnalysisService analysisService, RoutedContextModeProps props) {
-        this.chatModel = chatModel;
+    /**
+     * @param model the client the classification calls use too: no retries of its own, and {@code
+     *     documentation-analysis.call-timeout}
+     */
+    RoutedContextMode(DocClassificationModel model, AnalysisService analysisService, RoutedContextModeProps props) {
+        this.model = model;
         this.analysisService = analysisService;
         this.maxAreas = props.maxAreasPerTicket();
     }
@@ -96,7 +100,7 @@ final class RoutedContextMode implements ContextMode {
             }
         }
         return new OpenResult.Opened(new RoutedDocumentationSession(
-                version, index, chatModel, this::routingPromptAsSent, maxAreas, targetInputTokens));
+                version, index, model.chatModel(), this::routingPromptAsSent, maxAreas, targetInputTokens));
     }
 
     private String routingPromptAsSent() {

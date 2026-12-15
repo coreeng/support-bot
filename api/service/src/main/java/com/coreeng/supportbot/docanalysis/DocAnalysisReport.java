@@ -11,13 +11,16 @@ import org.jspecify.annotations.Nullable;
  *
  * @param tickets each with its row only when the row is current; null otherwise
  * @param documentation what the source holds now; null when it holds nothing yet
+ * @param contextMode the source's {@link DocumentationSource#mode()}; the results shown were made
+ *     under it, as a change of mode makes earlier results stale
  */
 public record DocAnalysisReport(
         LocalDate from,
         LocalDate to,
         List<WindowTicket> tickets,
         RunStatus run,
-        @Nullable SourceStatus documentation) {
+        @Nullable SourceStatus documentation,
+        String contextMode) {
 
     public DocAnalysisReport {
         tickets = List.copyOf(tickets);
