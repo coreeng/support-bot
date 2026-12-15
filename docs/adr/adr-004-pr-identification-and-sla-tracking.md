@@ -4,6 +4,7 @@
 **Status:** Accepted
 **Amended:** 2026-06-23 — author-admission gate ([#285](https://github.com/coreeng/support-bot/pull/285)) added ahead of the §5 side effects.
 **Amended:** 2026-06-24 — author admission reworked to a Slack-poster deny-list (`exclude-author-teams`), resolved via the bot's platform teams instead of the VCS provider.
+**Amended:** 2026-11 — the `pr-review-tracking.github` credentials gained a second reader: documentation analysis reads its GitHub source with them, whether or not PR tracking is enabled ([ADR-012](adr-012-documentation-gap-analysis.md)). The token or App installation then also needs Contents: Read and Metadata: Read on the documentation repository, which must be on the same GitHub host as the tracked repositories and, with a GitHub App, within the same installation. Both features spend one rate-limit budget. The startup check of the credentials runs whenever documentation analysis is enabled with the GitHub source, with or without an LLM provider.
 
 ---
 

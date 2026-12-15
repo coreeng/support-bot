@@ -81,7 +81,8 @@ class DocumentationAnalysisPropsTest {
                 "example-org/docs   | main",
                 "Example0/docs.site | release/2026-12",
                 "example-org/.docs  | feature_x.y",
-                "a/_                | v1"
+                "a/_                | v1",
+                "example-org/docs   | v1.2.3/docs.x"
             })
     void acceptsAValidRepositoryAndBranch(String repository, String branch) {
         Map<String, Object> values = enabledGitHub();
@@ -139,6 +140,24 @@ class DocumentationAnalysisPropsTest {
                 "source.github.branch     | -main           | source.github.branch must not start with '-'",
                 "source.github.branch     | --upload-pack=x | source.github.branch must not start with '-'",
                 "source.github.branch     | my branch       | source.github.branch must not start with '-' or contain whitespace",
+                "source.github.branch     | ..              | source.github.branch must not contain '..' or a part starting with '.'",
+                "source.github.branch     | .               | source.github.branch must not contain '..' or a part starting with '.'",
+                "source.github.branch     | ../../x         | source.github.branch must not contain '..' or a part starting with '.'",
+                "source.github.branch     | release/../main | source.github.branch must not contain '..' or a part starting with '.'",
+                "source.github.branch     | release/./main  | source.github.branch must not contain '..' or a part starting with '.'",
+                "source.github.branch     | main/..         | source.github.branch must not contain '..' or a part starting with '.'",
+                "source.github.branch     | v1..v2          | source.github.branch must not contain '..' or a part starting with '.'",
+                "source.github.branch     | release/.hidden | source.github.branch must not contain '..' or a part starting with '.'",
+                "source.github.branch     | my\tbranch      | source.github.branch must not start with '-' or contain whitespace",
+                "source.github.path       | /docs           | source.github.path must be relative to the repository root",
+                "source.github.path       | ../docs         | source.github.path must be relative to the repository root",
+                "source.github.path       | docs/../secrets | source.github.path must be relative to the repository root",
+                "source.github.file-extensions | ''         | source.github.file-extensions must not be empty",
+                "source.github.file-extensions | md         | source.github.file-extensions must each start with '.'",
+                "source.github.file-extensions | .md,.      | source.github.file-extensions must each start with '.'",
+                "source.github.copy-location | tmp/copy    | source.github.copy-location must be an absolute path",
+                "source.github.copy-location | /           | source.github.copy-location must be an absolute path",
+                "source.github.copy-location | /tmp/..     | source.github.copy-location must be an absolute path",
                 "source.github.max-copy-age | 0s            | source.github.max-copy-age must be positive",
                 "source.github.max-copy-size | 0B           | source.github.max-copy-size must be positive",
                 "source.github.max-files  | 0               | source.github.max-files must be positive",
@@ -154,6 +173,17 @@ class DocumentationAnalysisPropsTest {
         values.put("documentation-analysis." + setting, value);
 
         assertThatThrownBy(() -> bind(values)).hasStackTraceContaining("documentation-analysis." + message);
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            value = {"'' | ''", ". | ''", "./ | ''", "docs/ | docs", "./docs//guides | docs/guides"})
+    void writesTheDocumentationPathInOneForm(String path, String normalised) {
+        Map<String, Object> values = enabledGitHub();
+        values.put("documentation-analysis.source.github.path", path);
+
+        assertThat(bind(values).source().github().path()).isEqualTo(normalised);
     }
 
     @Test

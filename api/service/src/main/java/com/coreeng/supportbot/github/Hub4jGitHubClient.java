@@ -20,9 +20,14 @@ import org.kohsuke.github.HttpException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+/**
+ * The pull request calls go through hub4j. The branch and archive calls go through {@link
+ * GitHubArchiveClient}, because hub4j holds a whole archive in memory and has no timeouts.
+ */
 public final class Hub4jGitHubClient implements GitHubClient {
     private static final Logger LOG = LoggerFactory.getLogger(Hub4jGitHubClient.class);
     private final GitHub github;
+    private final GitHubArchiveClient archives;
 
     /**
      * hub4j 1.3xx returns {@link Date} for several timestamps; newer releases return {@link Instant}. Normalize so we
@@ -42,8 +47,9 @@ public final class Hub4jGitHubClient implements GitHubClient {
                 "Unexpected timestamp type from GitHub API: " + value.getClass().getName());
     }
 
-    public Hub4jGitHubClient(GitHub github) {
+    public Hub4jGitHubClient(GitHub github, GitHubArchiveClient archives) {
         this.github = github;
+        this.archives = archives;
     }
 
     @Override
@@ -143,6 +149,16 @@ public final class Hub4jGitHubClient implements GitHubClient {
             throw new GitHubApiException(
                     0, "GitHub API call failed listing team members for %s/%s".formatted(org, teamSlug), e);
         }
+    }
+
+    @Override
+    public String getBranchHeadCommit(String repositoryName, String branch) {
+        return archives.getBranchHeadCommit(repositoryName, branch);
+    }
+
+    @Override
+    public <T> T downloadArchive(String repositoryName, String commit, ArchiveReader<T> reader) {
+        return archives.downloadArchive(repositoryName, commit, reader);
     }
 
     /**

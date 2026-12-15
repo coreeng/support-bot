@@ -32,7 +32,7 @@ val safeDependencyVersions =
         "io.netty:netty-transport-native-epoll" to "4.1.137.Final",
         "io.netty:netty-transport-native-kqueue" to "4.1.137.Final",
         "io.opentelemetry:opentelemetry-api" to "1.67.0",
-        "org.apache.commons:commons-compress" to "1.26.0",
+        "org.apache.commons:commons-compress" to "1.28.0",
         "org.apache.commons:commons-lang3" to "3.18.0",
         "org.apache.httpcomponents.client5:httpclient5" to "5.4.3",
         "org.apache.logging.log4j:log4j-api" to "2.25.5",
