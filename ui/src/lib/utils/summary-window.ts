@@ -50,7 +50,7 @@ export function presetWindow(preset: SummaryWindowPreset, now: Date = new Date()
  */
 export const MAX_SUMMARY_WINDOW_DAYS = 92;
 
-export type SummaryWindowProblem = "inverted" | "tooLong";
+export type SummaryWindowProblem = "inverted" | "tooLong" | "afterLatestDay";
 
 /** Number of inclusive calendar days from `from` to `to` (both `YYYY-MM-DD`), e.g. one day when equal. */
 const inclusiveDays = (from: string, to: string): number =>
@@ -59,8 +59,10 @@ const inclusiveDays = (from: string, to: string): number =>
 /**
  * Why the backend would reject a `from`..`to` window with `SUMMARY_WINDOW_INVALID`, or `null`
  * when it would accept it. Mirrors the server rules so the page can refuse the range up front.
+ * `latestDay` (`YYYY-MM-DD`) is the last day a window may end on, for an endpoint that has one.
  */
-export function summaryWindowProblem(from: string, to: string): SummaryWindowProblem | null {
+export function summaryWindowProblem(from: string, to: string, latestDay?: string): SummaryWindowProblem | null {
+  if (latestDay && to > latestDay) return "afterLatestDay";
   if (to < from) return "inverted";
   if (inclusiveDays(from, to) > MAX_SUMMARY_WINDOW_DAYS) return "tooLong";
   return null;
