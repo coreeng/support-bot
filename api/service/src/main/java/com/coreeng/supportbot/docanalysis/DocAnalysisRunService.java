@@ -312,10 +312,16 @@ public class DocAnalysisRunService {
             }
             usage.startTicket();
             ClassificationOutcome outcome;
+            boolean ended = false;
             try {
                 outcome = classifyRetrying(session, ticket, retries);
+                ended = true;
             } finally {
                 session.ticketDone();
+                if (!ended) {
+                    // Interrupted, or saving the result threw: log the calls already made.
+                    usage.ticketCutShort(ticket.ticketId(), source.mode());
+                }
             }
             usage.finishTicket(ticket.ticketId(), source.mode(), outcome);
             if (outcome instanceof ClassificationOutcome.ThreadFetchFailed) {

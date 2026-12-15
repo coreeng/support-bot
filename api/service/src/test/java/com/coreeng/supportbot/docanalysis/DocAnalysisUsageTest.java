@@ -62,6 +62,7 @@ class DocAnalysisUsageTest {
                         "whole failed",
                         "whole provider_error",
                         "whole thread_fetch_failed");
+        assertThat(series(DocAnalysisUsage.UNDETERMINED_TICKETS)).containsExactly("whole");
         assertThat(series(DocAnalysisUsage.MODEL_CALLS)).containsExactly("whole classification");
         assertThat(series(DocAnalysisUsage.TOKENS))
                 .containsExactlyInAnyOrder(
@@ -75,6 +76,7 @@ class DocAnalysisUsageTest {
         new DocAnalysisUsage(registry, props("ROUTED"));
 
         assertThat(series(DocAnalysisUsage.TICKETS)).hasSize(7).allMatch(labels -> labels.startsWith("routed "));
+        assertThat(series(DocAnalysisUsage.UNDETERMINED_TICKETS)).containsExactly("routed");
         assertThat(series(DocAnalysisUsage.MODEL_CALLS))
                 .containsExactlyInAnyOrder("routed routing", "routed classification");
         assertThat(series(DocAnalysisUsage.TOKENS))
@@ -204,6 +206,33 @@ class DocAnalysisUsageTest {
         assertThat(tickets("whole", "thread_fetch_failed")).isEqualTo(1);
     }
 
+    @Test
+    void countsAnUndeterminedTicketAmongTheFailedOnesAndOnItsOwn() {
+        usage.startTicket();
+        usage.finishTicket(TICKET, "routed", attemptFailed(DocClassifier.UNDETERMINED));
+        usage.startTicket();
+        usage.finishTicket(TICKET, "routed", attemptFailed("quote_not_found"));
+
+        assertThat(tickets("routed", "failed")).isEqualTo(2);
+        assertThat(registry.get(DocAnalysisUsage.UNDETERMINED_TICKETS)
+                        .tag("mode", "routed")
+                        .counter()
+                        .count())
+                .isEqualTo(1);
+    }
+
+    @Test
+    void logsWhatATicketCutShortSpentWithoutCountingTheTicket() {
+        usage.startTicket();
+        usage.recordClassificationCall("whole", 3, 900, response(1_000, 50));
+        usage.ticketCutShort(TICKET, "whole");
+
+        assertThat(messages())
+                .containsExactly("Documentation analysis of ticket 42 ended: mode=whole outcome=cut_short pages_sent=3"
+                        + " estimated_tokens=900 model_calls=1 input_tokens=1000 output_tokens=50 thinking_tokens=0");
+        assertThat(registry.find(DocAnalysisUsage.TICKETS).counters()).isEmpty();
+    }
+
     private List<String> messages() {
         return logged.list.stream().map(ILoggingEvent::getFormattedMessage).toList();
     }
@@ -304,7 +333,11 @@ class DocAnalysisUsageTest {
     }
 
     private static ClassificationOutcome attemptFailed() {
+        return attemptFailed("quote_not_found");
+    }
+
+    private static ClassificationOutcome attemptFailed(String reasonCode) {
         return new ClassificationOutcome.AttemptFailed(new DocAnalysis.FailedAttempt(
-                TICKET, "prompt-1", Instant.parse("2026-11-20T10:00:00Z"), "quote_not_found", 1, true));
+                TICKET, "prompt-1", Instant.parse("2026-11-20T10:00:00Z"), reasonCode, 1, true));
     }
 }

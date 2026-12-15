@@ -21,7 +21,9 @@ import org.springframework.stereotype.Component;
  * and logs what each ticket spent when its analysis ends. Every label is one of a fixed set.
  *
  * <p>A run classifies one ticket at a time, so the calls recorded between {@link #startTicket()} and
- * {@link #finishTicket} are that ticket's, a context mode's own calls and retried calls included.
+ * {@link #finishTicket} are that ticket's, a context mode's own calls and retried calls included. The
+ * client documentation analysis calls through makes no retries of its own, so each call counted is one
+ * request to the provider.
  */
 @Component
 @ConditionalOnLlmEnabled
@@ -30,6 +32,7 @@ import org.springframework.stereotype.Component;
 public class DocAnalysisUsage {
 
     static final String TICKETS = "supportbot_doc_analysis_tickets_total";
+    static final String UNDETERMINED_TICKETS = "supportbot_doc_analysis_undetermined_tickets_total";
     static final String MODEL_CALLS = "supportbot_doc_analysis_model_calls_total";
     static final String TOKENS = "supportbot_doc_analysis_tokens_total";
 
@@ -37,6 +40,8 @@ public class DocAnalysisUsage {
     static final String CLASSIFICATION = "classification";
     static final String FAILED = "failed";
     static final String THREAD_FETCH_FAILED = "thread_fetch_failed";
+    /** Logged for a ticket whose analysis threw: it is not counted as a ticket. */
+    static final String CUT_SHORT = "cut_short";
 
     private final MeterRegistry meterRegistry;
     private TicketSpend ticket = new TicketSpend();
@@ -58,6 +63,7 @@ public class DocAnalysisUsage {
                         Stream.of(DocClassification.values()).map(DocClassification::code),
                         Stream.of(FAILED, ContextAnswer.Failed.PROVIDER_ERROR, THREAD_FETCH_FAILED))
                 .forEach(outcome -> tickets(mode, outcome));
+        undeterminedTickets(mode);
         for (String call :
                 selected == ContextModeType.ROUTED ? List.of(ROUTING, CLASSIFICATION) : List.of(CLASSIFICATION)) {
             calls(mode, call);
@@ -90,6 +96,22 @@ public class DocAnalysisUsage {
     synchronized void finishTicket(TicketId ticketId, String mode, ClassificationOutcome outcome) {
         String label = outcome(outcome);
         tickets(mode, label).increment();
+        if (outcome instanceof ClassificationOutcome.AttemptFailed failed
+                && failed.attempt().reasonCode().equals(DocClassifier.UNDETERMINED)) {
+            undeterminedTickets(mode).increment();
+        }
+        logSpend(ticketId, mode, label);
+    }
+
+    /**
+     * Logs what a ticket whose analysis threw had spent, as {@link #CUT_SHORT}. It is not counted as a
+     * ticket, but its calls were counted as they were made.
+     */
+    synchronized void ticketCutShort(TicketId ticketId, String mode) {
+        logSpend(ticketId, mode, CUT_SHORT);
+    }
+
+    private void logSpend(TicketId ticketId, String mode, String label) {
         log.info(
                 "Documentation analysis of ticket {} ended: mode={} outcome={} pages_sent={} estimated_tokens={}"
                         + " model_calls={} input_tokens={} output_tokens={} thinking_tokens={}",
@@ -138,9 +160,16 @@ public class DocAnalysisUsage {
                 .register(meterRegistry);
     }
 
+    private Counter undeterminedTickets(String mode) {
+        return Counter.builder(UNDETERMINED_TICKETS)
+                .description("Tickets whose documentation analysis ended undetermined, a subset of the failed ones")
+                .tag("mode", mode)
+                .register(meterRegistry);
+    }
+
     private Counter calls(String mode, String call) {
         return Counter.builder(MODEL_CALLS)
-                .description("Model calls made by documentation analysis, retried calls included")
+                .description("Model calls made by documentation analysis, the run's retries and failed calls included")
                 .tag("mode", mode)
                 .tag("call", call)
                 .register(meterRegistry);

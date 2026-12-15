@@ -161,36 +161,40 @@ These metrics count what [documentation analysis](../../../docs/runbooks/documen
 the LLM provider. They exist only when the feature is enabled and an LLM provider is set, and
 every series of the selected context mode is exported at zero from startup.
 
-| Metric                                      | Type    | Description                                                        |
-|---------------------------------------------|---------|--------------------------------------------------------------------|
-| `supportbot_doc_analysis_tickets_total`     | Counter | Tickets whose analysis ended, with a result or a failed attempt    |
-| `supportbot_doc_analysis_model_calls_total` | Counter | Model calls the bot made, each of its retries and each failed call included |
-| `supportbot_doc_analysis_tokens_total`      | Counter | Tokens the provider reported for those calls                       |
+| Metric                                               | Type    | Description                                                                 |
+|------------------------------------------------------|---------|-----------------------------------------------------------------------------|
+| `supportbot_doc_analysis_tickets_total`              | Counter | Tickets whose analysis ended, with a result or a failed attempt             |
+| `supportbot_doc_analysis_undetermined_tickets_total` | Counter | Those of the `failed` tickets whose answer was `undetermined`               |
+| `supportbot_doc_analysis_model_calls_total`          | Counter | Model calls the bot made, each one request to the provider: the run's retries and failed calls included |
+| `supportbot_doc_analysis_tokens_total`               | Counter | Tokens the provider reported for those calls                                |
 
 **Labels:**
 
 | Label       | Values                                                                                      | Description                                              |
 |-------------|---------------------------------------------------------------------------------------------|----------------------------------------------------------|
-| `mode`      | `whole`, `routed`                                                                           | The context mode (`documentation-analysis.context-mode`) |
+| `mode`      | `whole`, `routed`                                                                           | (all) The context mode (`documentation-analysis.context-mode`) |
 | `outcome`   | `correct`, `missing`, `incorrect`, `not_applicable`, `failed`, `provider_error`, `thread_fetch_failed` | (tickets only) How the ticket's analysis ended |
 | `call`      | `routing`, `classification`                                                                 | (calls and tokens) Which model call                      |
 | `direction` | `input`, `output`, `thinking`                                                               | (tokens only) Tokens sent, generated, or spent thinking  |
 
-`failed` is a failed attempt saved with its reason code; `provider_error` is a ticket whose model call
-failed on every retry; `thread_fetch_failed` is a ticket whose thread Slack did not return, for a
+`failed` is a failed attempt saved with its reason code; `undetermined_tickets_total` counts the ones whose
+reason is `undetermined`, where the model could not tell from the areas it was given, so with `routed` its
+share of the tickets is how often the routing call narrowed wrongly. `provider_error` is a ticket whose
+model call failed on every retry; `thread_fetch_failed` is a ticket whose thread Slack did not return, for a
 reason that is not about the ticket, so nothing was saved for it.
 
 > **Note**: The bot reports tokens, not money. A call that fails, or a provider that returns no token
 > usage, counts as a call with no tokens, so with such a provider these metrics report calls only.
-> One count is one call from the bot: the LLM client may try a failed request again inside it, and
-> then only the last request's tokens are counted.
+> One count is one request to the provider: documentation analysis calls through a client of its own
+> that makes no retries, and each retry the run makes after a provider error is counted as a call of its
+> own. A call that timed out reports no tokens, though the provider may still bill for it.
 
 > **Note**: `thinking` is what the provider's total holds beyond its input and output: with the Gemini
 > providers, the model's thinking tokens, which are usually billed at the output price. A provider that
 > counts thinking inside its output reports none.
 
 > **Note**: A ticket whose analysis is cut short, by a shutdown or by an error that stops the run, is
-> not counted as a ticket and logs no line, though the calls it made are counted.
+> not counted as a ticket, though the calls it made are counted. Its line below says `outcome=cut_short`.
 
 Each ticket's analysis also logs one line at `INFO` with its totals, the provider's tokens summed over all
 of the ticket's calls:

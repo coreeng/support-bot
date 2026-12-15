@@ -219,6 +219,7 @@ public class DocClassifier {
             // About this ticket's request, not the provider's health: saved, so that a ticket rejected
             // every time uses up its attempts instead of counting as a provider failure on every run.
             // Retryable, since the pages may change by the next attempt.
+            usage.recordClassificationCall(source.mode(), pagesSent, estimatedTokens, null);
             log.warn("The provider rejected the classification call on ticket {}", ticketId, e);
             return failed(ticketId, promptId, PROVIDER_REJECTED, true);
         } catch (RuntimeException e) {

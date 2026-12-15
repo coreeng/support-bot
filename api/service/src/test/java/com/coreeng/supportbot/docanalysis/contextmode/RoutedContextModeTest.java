@@ -468,6 +468,34 @@ class RoutedContextModeTest {
     }
 
     @Test
+    void countsNoRoutingCallWhenARetryReusesTheKeptAnswer() {
+        model.answer(routing(true, "billing"));
+        model.tokenUsage = new TokenUsage(300, 20);
+        DocumentationSession session = open(AREAS, LIMIT);
+
+        session.findContext("[tenant] how do I pay?", 1_000);
+        session.findContext("[tenant] how do I pay?", 1_000);
+
+        assertThat(counted("supportbot_doc_analysis_model_calls_total", "mode", "routed", "call", "routing"))
+                .isEqualTo(1);
+        assertThat(counted(
+                        "supportbot_doc_analysis_tokens_total",
+                        "mode",
+                        "routed",
+                        "call",
+                        "routing",
+                        "direction",
+                        "input"))
+                .isEqualTo(300);
+
+        session.ticketDone();
+        session.findContext("[tenant] how do I pay?", 1_000);
+
+        assertThat(counted("supportbot_doc_analysis_model_calls_total", "mode", "routed", "call", "routing"))
+                .isEqualTo(2);
+    }
+
+    @Test
     void countsAFailedRoutingCallWithNoTokens() {
         model.fail(new RateLimitException("slow down"));
 

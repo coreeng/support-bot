@@ -689,6 +689,31 @@ class DocClassifierTest {
         assertThat(meterRegistry.find(DocAnalysisUsage.TOKENS).counters()).isEmpty();
     }
 
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("providerRejections")
+    void countsAClassificationCallTheProviderRejectedWithNoTokens(String description, RuntimeException failure) {
+        model.failure = failure;
+
+        classify(THREAD);
+
+        assertThat(counted(DocAnalysisUsage.MODEL_CALLS, "mode", "stub", "call", "classification"))
+                .isEqualTo(1);
+        assertThat(meterRegistry.find(DocAnalysisUsage.TOKENS).counters()).isEmpty();
+    }
+
+    @Test
+    void countsAnUndeterminedTicketAmongTheFailedOnesAndOnItsOwn() {
+        model.answer(json(answer("undetermined")));
+
+        usage.startTicket();
+        usage.finishTicket(TICKET.ticketId(), "routed", classify(THREAD));
+
+        assertThat(counted(DocAnalysisUsage.TICKETS, "mode", "routed", "outcome", "failed"))
+                .isEqualTo(1);
+        assertThat(counted(DocAnalysisUsage.UNDETERMINED_TICKETS, "mode", "routed"))
+                .isEqualTo(1);
+    }
+
     @Test
     void countsNoCallWhenTheSourceAnswersWithoutOne() {
         source.answer(new ContextAnswer.NothingCovers(

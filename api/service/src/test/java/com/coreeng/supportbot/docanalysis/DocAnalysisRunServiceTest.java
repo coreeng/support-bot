@@ -169,6 +169,30 @@ class DocAnalysisRunServiceTest {
     }
 
     @Test
+    void logsWhatATicketSpentWhenItsAnalysisThrowsWithoutCountingTheTicket() {
+        due = tickets(1, 2);
+        doAnswer(invocation -> {
+                    usage.recordClassificationCall("stub", 2, 900, DocAnalysisUsageTest.response(1_000, 50));
+                    throw new IllegalStateException("database down");
+                })
+                .when(classifier)
+                .classify(any(), any());
+        DocAnalysisRunService service = service();
+
+        service.start(FROM, TO);
+
+        assertThat(service.state().stopped()).isInstanceOf(StopReason.Failed.class);
+        assertThat(counted(DocAnalysisUsage.MODEL_CALLS, "mode", "stub", "call", "classification"))
+                .isEqualTo(1);
+        assertThat(meterRegistry.find(DocAnalysisUsage.TICKETS).counters()).isEmpty();
+        assertThat(usageLogged.list)
+                .extracting(ILoggingEvent::getFormattedMessage)
+                .containsExactly(
+                        "Documentation analysis of ticket 1 ended: mode=stub outcome=cut_short"
+                                + " pages_sent=2 estimated_tokens=900 model_calls=1 input_tokens=1000 output_tokens=50 thinking_tokens=0");
+    }
+
+    @Test
     void countsATicketTheProviderFailedOnEveryTryOnceAsAProviderError() {
         due = tickets(1, 2);
         alwaysProviderFailed(1);
