@@ -33,6 +33,20 @@ RUN service postgresql start && sleep 6 && \
 
 ## Final stage
 FROM registry.access.redhat.com/ubi9/openjdk-25-runtime:1.24-6
+USER 0
+RUN microdnf update -y \
+        glib2-2.68.4-29.el9_9.2 \
+        glibc-2.34-290.el9_9.2 \
+        glibc-common-2.34-290.el9_9.2 \
+        glibc-minimal-langpack-2.34-290.el9_9.2 \
+        libzstd-1.5.5-1.el9_9.1 \
+        openssl-libs-3.5.10-1.el9_9 \
+        python3-3.9.25-17.el9_9.1 \
+        python3-libs-3.9.25-17.el9_9.1 \
+        rpm-4.16.1.3-45.el9_9 \
+        rpm-libs-4.16.1.3-45.el9_9 \
+    && microdnf clean all
+USER 185
 ARG P2P_VERSION=dev
 ENV SUPPORT_BOT_VERSION=${P2P_VERSION}
 WORKDIR /app
