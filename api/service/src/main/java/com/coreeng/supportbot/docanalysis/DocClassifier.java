@@ -55,7 +55,7 @@ public class DocClassifier {
      * The model could not tell from the pages it was given, because the page that would settle the
      * question may be in an area it was not given. Not a classification: saved as a failed attempt.
      */
-    static final String UNDETERMINED = "undetermined";
+    public static final String UNDETERMINED = "undetermined";
 
     static final String THREAD_UNAVAILABLE = "thread_unavailable";
     static final String EMPTY_THREAD = "empty_thread";
@@ -105,8 +105,8 @@ public class DocClassifier {
     private final Clock clock;
 
     /**
-     * @throws AnalysisPromptLoadException when no classification prompt is in use, which no ticket
-     *     can get past
+     * @throws AnalysisPromptLoadException when a prompt the analysis sends is not in use, which no
+     *     ticket can get past
      * @throws RuntimeException what the thread fetch, the source or the model call threw while this
      *     thread was interrupted, with the interrupt flag still set and nothing saved; or what the
      *     repository threw when a save failed
@@ -142,6 +142,8 @@ public class DocClassifier {
         ContextAnswer context;
         try {
             context = session.findContext(thread, budget);
+        } catch (AnalysisPromptLoadException e) {
+            throw e;
         } catch (RuntimeException e) {
             rethrowIfInterrupted(e);
             log.error("The documentation source failed on ticket {}", ticketId, e);
@@ -252,8 +254,8 @@ public class DocClassifier {
 
     /**
      * The areas the ticket counts under, the one to count it under first: that of the first page it
-     * names, then, when the source chose among areas, the areas it supplied. Judged against the
-     * whole documentation, a ticket that names no page has no area.
+     * names, then the areas the context mode chose. A ticket that names no page, judged against
+     * pages no mode chose by area, has no area.
      */
     private static List<String> countedAreas(ContextAnswer.Pages pages, List<String> docPaths) {
         List<String> areas = new ArrayList<>();
@@ -265,9 +267,7 @@ public class DocClassifier {
                 }
             }
         }
-        if (!pages.areasNotSupplied().isEmpty()) {
-            pages.areasSupplied().stream().filter(area -> !areas.contains(area)).forEach(areas::add);
-        }
+        pages.areasChosen().stream().filter(area -> !areas.contains(area)).forEach(areas::add);
         return areas;
     }
 

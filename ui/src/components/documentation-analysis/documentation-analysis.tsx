@@ -1,6 +1,12 @@
 "use client";
 
-import { CLASSIFICATION_LABELS, NO_AREA_LABEL, OLDER_DOCS_LABEL, shortVersion } from "@/components/documentation-analysis/result-details";
+import {
+  CLASSIFICATION_LABELS,
+  NO_AREA_PICKED_LABEL,
+  noAreaLabel,
+  OLDER_DOCS_LABEL,
+  shortVersion,
+} from "@/components/documentation-analysis/result-details";
 import ResultsTable, { RESULT_PARAM_DEFAULTS, RESULT_PARAM_VALIDATORS } from "@/components/documentation-analysis/results-table";
 import BreakdownCard from "@/components/summary/breakdown-card";
 import {
@@ -186,8 +192,11 @@ function RunNotice({ run }: { run: DocAnalysisRun }) {
     case "no_prompt":
       return (
         <Notice tone="destructive">
-          <p className="font-medium">No documentation classification prompt is in use, so no ticket can be classified.</p>
-          <p className="text-muted-foreground">An administrator needs to put a prompt version in use.</p>
+          <p className="font-medium">A prompt that documentation analysis needs is not in use, so no ticket can be classified.</p>
+          <p className="text-muted-foreground">
+            An administrator needs to put a version of the classification prompt in use, and of the routing prompt when tickets are routed
+            by area.
+          </p>
         </Notice>
       );
     case "idle":
@@ -311,6 +320,12 @@ function Counts({ data }: { data: DocAnalysisData }) {
           counts.failed > 0 ? (
             <>
               <Metric>{counts.failed.toLocaleString()}</Metric> of them failed to classify
+              {counts.undetermined > 0 && (
+                <span data-testid="doc-analysis-count-undetermined">
+                  , <Metric>{counts.undetermined.toLocaleString()}</Metric>{" "}
+                  {data.contextMode === "routed" ? "because the areas picked did not hold the answer" : "undetermined"}
+                </span>
+              )}
             </>
           ) : (
             "None failed to classify"
@@ -344,7 +359,7 @@ function ProductAreaTable({ data }: { data: DocAnalysisData }) {
           <TableBody>
             {data.areas.map((area) => (
               <TableRow key={area.area ?? ""}>
-                <TableCell className={cn(!area.area && "text-muted-foreground")}>{area.area ?? NO_AREA_LABEL}</TableCell>
+                <TableCell className={cn(!area.area && "text-muted-foreground")}>{area.area ?? noAreaLabel(data.contextMode)}</TableCell>
                 {[area.incorrect, area.missing, area.correct, area.notApplicable, area.total].map((value, index) => (
                   <TableCell key={index} className="text-right font-mono text-sm tabular-nums">
                     {value.toLocaleString()}
@@ -372,8 +387,11 @@ function newestTickets(ticketIds: string[], resultsById: Map<string, DocAnalysis
 
 function Groupings({ data, onOpenTicket }: { data: DocAnalysisData; onOpenTicket: (ticketId: string) => void }) {
   const resultsById = useMemo(() => new Map(data.results.map((result) => [result.ticketId, result])), [data.results]);
+  const noArea = noAreaLabel(data.contextMode);
+  // The row of tickets no area was picked for, told apart from an area that happens to share its label.
+  const noAreaPickedRow = noArea === NO_AREA_PICKED_LABEL && !data.missingByArea.some((group) => group.area === noArea);
   const missing: SummaryCount[] = data.missingByArea.map((group) => ({
-    label: group.area ?? NO_AREA_LABEL,
+    label: group.area ?? noArea,
     count: group.count,
     recent: newestTickets(group.ticketIds, resultsById),
   }));
@@ -409,6 +427,11 @@ function Groupings({ data, onOpenTicket }: { data: DocAnalysisData; onOpenTicket
           title="Missing documentation by area"
           counts={missing}
           accent="warning"
+          subtitle={(row) =>
+            noAreaPickedRow && row.label === noArea
+              ? "Judged from the page index and the pages outside any area: no area's pages were read"
+              : undefined
+          }
           onOpenTicket={onOpenTicket}
           emptyMessage="No ticket in this window is missing documentation."
           testId="doc-analysis-missing-by-area"

@@ -11,14 +11,17 @@ public final class StubDocumentationSource implements DocumentationSource {
 
     public static final String DEFAULT_VERSION = "stub-version-1";
     public static final String DEFAULT_FINGERPRINT = "stub-fingerprint-1";
+    public static final String DEFAULT_MODE = "stub";
 
     private @Nullable String unavailableReason;
     private String version = DEFAULT_VERSION;
     private String fingerprint = DEFAULT_FINGERPRINT;
+    private String mode = DEFAULT_MODE;
     private @Nullable SourceStatus status;
     private ContextAnswer defaultAnswer = new ContextAnswer.Failed("no_canned_answer", true);
     private final Map<String, ContextAnswer> answersByThread = new HashMap<>();
     private final List<Request> requests = new ArrayList<>();
+    private int ticketsDone;
 
     public record Request(String thread, int budget) {}
 
@@ -52,6 +55,11 @@ public final class StubDocumentationSource implements DocumentationSource {
         return this;
     }
 
+    public StubDocumentationSource mode(String mode) {
+        this.mode = mode;
+        return this;
+    }
+
     public StubDocumentationSource status(@Nullable SourceStatus status) {
         this.status = status;
         return this;
@@ -59,6 +67,11 @@ public final class StubDocumentationSource implements DocumentationSource {
 
     public List<Request> requests() {
         return List.copyOf(requests);
+    }
+
+    /** How many times a session it opened was told a ticket is done. */
+    public int ticketsDone() {
+        return ticketsDone;
     }
 
     @Override
@@ -78,6 +91,11 @@ public final class StubDocumentationSource implements DocumentationSource {
                 requests.add(new Request(thread, budget));
                 return answersByThread.getOrDefault(thread, defaultAnswer);
             }
+
+            @Override
+            public void ticketDone() {
+                ticketsDone++;
+            }
         });
     }
 
@@ -91,13 +109,18 @@ public final class StubDocumentationSource implements DocumentationSource {
         return fingerprint;
     }
 
+    @Override
+    public String mode() {
+        return mode;
+    }
+
     public static DocumentationPage page(String id, @Nullable String area, String text) {
         return new DocumentationPage(id, area, text);
     }
 
     /** Pages of a source without areas. */
     public static ContextAnswer.Pages pages(DocumentationPage... pages) {
-        return new ContextAnswer.Pages(List.of(pages), List.of(), List.of(), null);
+        return new ContextAnswer.Pages(List.of(pages), List.of(), List.of(), List.of(), null);
     }
 
     public static DistilledQuestion question(String text, String... tags) {

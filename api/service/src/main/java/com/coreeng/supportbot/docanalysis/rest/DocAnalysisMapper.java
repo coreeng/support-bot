@@ -9,6 +9,7 @@ import com.coreeng.supportbot.docanalysis.DocAnalysisReport.RunStatus;
 import com.coreeng.supportbot.docanalysis.DocAnalysisRunState.Progress;
 import com.coreeng.supportbot.docanalysis.DocAnalysisRunState.StopReason;
 import com.coreeng.supportbot.docanalysis.DocClassification;
+import com.coreeng.supportbot.docanalysis.DocClassifier;
 import com.coreeng.supportbot.docanalysis.SourceStatus;
 import com.coreeng.supportbot.docanalysis.WindowTicket;
 import com.coreeng.supportbot.docanalysis.rest.DocAnalysisUI.AreaCountsUI;
@@ -67,6 +68,7 @@ public class DocAnalysisMapper {
         return new DocAnalysisUI(
                 report.from(),
                 report.to(),
+                report.contextMode(),
                 counts(report.tickets(), classified, currentDocsVersion),
                 areaCounts(classified),
                 citedPages(classified),
@@ -89,6 +91,10 @@ public class DocAnalysisMapper {
                 (long) tickets.size() - classified.size(),
                 tickets.stream()
                         .filter(ticket -> ticket.analysis() instanceof DocAnalysis.FailedAttempt)
+                        .count(),
+                tickets.stream()
+                        .filter(ticket -> ticket.analysis() instanceof DocAnalysis.FailedAttempt failed
+                                && failed.reasonCode().equals(DocClassifier.UNDETERMINED))
                         .count(),
                 classified.stream()
                         .filter(each -> docsChanged(each.result(), currentDocsVersion))

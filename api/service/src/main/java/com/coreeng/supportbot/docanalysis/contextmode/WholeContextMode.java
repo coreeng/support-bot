@@ -17,13 +17,6 @@ import org.springframework.stereotype.Component;
 @ConditionalOnProperty(name = "documentation-analysis.context-mode", havingValue = "whole", matchIfMissing = true)
 final class WholeContextMode implements ContextMode {
 
-    /**
-     * Tokens of {@code target-input-tokens} kept for the thread and the classification prompt. Each
-     * ticket's budget is the limit less those two, so documentation that only just fits the limit
-     * would open and then fail every ticket.
-     */
-    static final int THREAD_AND_PROMPT_RESERVE = 10_000;
-
     @Override
     public String label() {
         return ContextModeType.WHOLE.configValue();
@@ -44,6 +37,7 @@ final class WholeContextMode implements ContextMode {
                         .distinct()
                         .sorted()
                         .toList(),
+                List.of(),
                 List.of(),
                 null);
         int tokens = whole.estimatedTokens();

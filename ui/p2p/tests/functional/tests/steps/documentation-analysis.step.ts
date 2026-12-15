@@ -45,9 +45,30 @@ Given("the documentation analysis page is enabled", async function (this: Custom
       contentType: "application/json",
       body: JSON.stringify({
         ...window,
+        contextMode: "whole",
         counts: firstVisit
-          ? { total: 1, correct: 0, missing: 0, incorrect: 0, notApplicable: 0, unclassified: 1, failed: 0, docsChanged: 0 }
-          : { total: 1, correct: 0, missing: 0, incorrect: 1, notApplicable: 0, unclassified: 0, failed: 0, docsChanged: 0 },
+          ? {
+              total: 1,
+              correct: 0,
+              missing: 0,
+              incorrect: 0,
+              notApplicable: 0,
+              unclassified: 1,
+              failed: 0,
+              undetermined: 0,
+              docsChanged: 0,
+            }
+          : {
+              total: 1,
+              correct: 0,
+              missing: 0,
+              incorrect: 1,
+              notApplicable: 0,
+              unclassified: 0,
+              failed: 0,
+              undetermined: 0,
+              docsChanged: 0,
+            },
         areas: firstVisit ? [] : [{ area: "guides", total: 1, correct: 0, missing: 0, incorrect: 1, notApplicable: 0 }],
         citedPages: firstVisit ? [] : [{ page: "guides/keys.md", count: 1, correct: 0, incorrect: 1, ticketIds: ["101"] }],
         missingByArea: [],

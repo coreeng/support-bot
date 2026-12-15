@@ -165,7 +165,7 @@ class DocAnalysisControllerTest {
 
     @BeforeEach
     void setUp() {
-        source.status(SOURCE_STATUS);
+        source.status(SOURCE_STATUS).mode(StubDocumentationSource.DEFAULT_MODE);
         when(classifier.currentPromptId()).thenReturn(PROMPT_ID);
         when(channelRegistry.monitoredChannelIds()).thenReturn(ImmutableList.of(CHANNEL));
         when(repository.findWindow(any(), any(), any())).thenReturn(tickets);
@@ -211,8 +211,33 @@ class DocAnalysisControllerTest {
                 .andExpect(jsonPath("$.counts.correct").value(1))
                 .andExpect(jsonPath("$.counts.unclassified").value(2))
                 .andExpect(jsonPath("$.counts.failed").value(0))
+                .andExpect(jsonPath("$.counts.undetermined").value(0))
                 .andExpect(jsonPath("$.results.length()").value(1))
                 .andExpect(jsonPath("$.results[0].ticketId").value("1"));
+    }
+
+    @Test
+    void countsTheFailedTicketsLeftUndeterminedAndSaysWhichContextModeChosePages() throws Exception {
+        source.mode("routed");
+        tickets.add(withRow(
+                1,
+                "2026-03-11T10:00:00Z",
+                new DocAnalysis.FailedAttempt(new TicketId(1), PROMPT_ID, NOW, "undetermined", 1, true)));
+        tickets.add(withRow(
+                2,
+                "2026-03-12T10:00:00Z",
+                new DocAnalysis.FailedAttempt(new TicketId(2), PROMPT_ID, NOW, "undetermined", 2, true)));
+        tickets.add(withRow(
+                3,
+                "2026-03-13T10:00:00Z",
+                new DocAnalysis.FailedAttempt(new TicketId(3), PROMPT_ID, NOW, "quote_not_found", 1, true)));
+
+        mockMvc.perform(get(WINDOW).with(authentication(authTokenWithRoles(Role.USER, Role.SUPPORT_ENGINEER))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.contextMode").value("routed"))
+                .andExpect(jsonPath("$.counts.unclassified").value(3))
+                .andExpect(jsonPath("$.counts.failed").value(3))
+                .andExpect(jsonPath("$.counts.undetermined").value(2));
     }
 
     @Test
@@ -643,6 +668,7 @@ class DocAnalysisControllerTest {
             {
               "from": "2026-03-10",
               "to": "2026-03-23",
+              "contextMode": "stub",
               "counts": {
                 "total": 8,
                 "correct": 1,
@@ -651,6 +677,7 @@ class DocAnalysisControllerTest {
                 "notApplicable": 1,
                 "unclassified": 3,
                 "failed": 1,
+                "undetermined": 0,
                 "docsChanged": 1
               },
               "areas": [

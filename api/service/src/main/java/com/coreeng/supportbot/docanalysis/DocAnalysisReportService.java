@@ -47,11 +47,12 @@ public class DocAnalysisReportService {
                     to,
                     tickets(from, to, null),
                     new RunStatus.NoPrompt(),
-                    source.status().orElse(null));
+                    source.status().orElse(null),
+                    source.mode());
         }
         List<WindowTicket> tickets = tickets(from, to, promptId);
         RunStatus run = runStatus(from, to, started, runService.state(), tickets);
-        return new DocAnalysisReport(from, to, tickets, run, source.status().orElse(null));
+        return new DocAnalysisReport(from, to, tickets, run, source.status().orElse(null), source.mode());
     }
 
     private List<WindowTicket> tickets(LocalDate from, LocalDate to, @Nullable String promptId) {

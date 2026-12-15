@@ -17,6 +17,11 @@ export interface DocAnalysisCounts {
   unclassified: number;
   /** Those of `unclassified` whose last attempt failed. */
   failed: number;
+  /**
+   * Those of `failed` whose last attempt was `undetermined`: the model could not tell from the areas
+   * it was given, so with `routed` the areas picked missed the answer.
+   */
+  undetermined: number;
   /** The classified tickets whose result has `docsChanged`. */
   docsChanged: number;
 }
@@ -115,9 +120,17 @@ export interface DocAnalysisDocumentation {
   refreshedAt: string;
 }
 
+/** How pages were chosen for the results shown. Any other value is shown as `whole` is. */
+export type DocAnalysisContextMode = "whole" | "routed" | (string & {});
+
 export interface DocAnalysisData {
   from: string;
   to: string;
+  /**
+   * With `routed`, a ticket with no area is one for which the routing call picked none, so it was
+   * judged without any area's pages being read.
+   */
+  contextMode: DocAnalysisContextMode;
   counts: DocAnalysisCounts;
   areas: DocAnalysisAreaCounts[];
   citedPages: DocAnalysisPageGroup[];

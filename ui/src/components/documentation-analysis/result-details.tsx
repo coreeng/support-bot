@@ -24,6 +24,13 @@ const CLASSIFICATION_STYLES: Record<DocClassification, string> = {
 
 export const NO_AREA_LABEL = "No area";
 
+/** With `routed`, a ticket has no area only when the routing call picked none for it. */
+export const NO_AREA_PICKED_LABEL = "No area picked";
+
+export function noAreaLabel(contextMode: string | undefined): string {
+  return contextMode === "routed" ? NO_AREA_PICKED_LABEL : NO_AREA_LABEL;
+}
+
 /** Marks a result made against an earlier version of the documentation than the source holds now. */
 export const OLDER_DOCS_LABEL = "Older docs";
 
@@ -72,11 +79,13 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
  */
 export default function ResultDetails({
   result,
+  contextMode,
   onClose,
   onOpenTicket,
 }: {
   /** The ticket to show; null closes the dialog. */
   result: DocAnalysisResult | null;
+  contextMode?: string;
   onClose: () => void;
   onOpenTicket: (ticketId: string) => void;
 }) {
@@ -88,13 +97,22 @@ export default function ResultDetails({
       }}
     >
       <DialogContent data-testid="doc-analysis-result-details" className="max-h-[90vh] max-w-3xl overflow-y-auto sm:min-w-2xl">
-        {result && <Details result={result} onOpenTicket={onOpenTicket} />}
+        {result && <Details result={result} noArea={noAreaLabel(contextMode)} onOpenTicket={onOpenTicket} />}
       </DialogContent>
     </Dialog>
   );
 }
 
-function Details({ result, onOpenTicket }: { result: DocAnalysisResult; onOpenTicket: (ticketId: string) => void }) {
+function Details({
+  result,
+  noArea,
+  onOpenTicket,
+}: {
+  result: DocAnalysisResult;
+  /** What a ticket with no area is called, which depends on the context mode. */
+  noArea: string;
+  onOpenTicket: (ticketId: string) => void;
+}) {
   const cites = result.classification === "correct" || result.classification === "incorrect";
   const pagesLabel = cites ? "Cited page" : result.docPaths.length === 1 ? "Closest page" : "Closest pages";
 
@@ -119,7 +137,7 @@ function Details({ result, onOpenTicket }: { result: DocAnalysisResult; onOpenTi
 
         <div className="text-muted-foreground flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
           <span>
-            Area: <span className="text-foreground">{result.areas.length ? result.areas.join(", ") : NO_AREA_LABEL}</span>
+            Area: <span className="text-foreground">{result.areas.length ? result.areas.join(", ") : noArea}</span>
           </span>
           {result.tags.length > 0 && (
             <span className="flex flex-wrap items-center gap-1">

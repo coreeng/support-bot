@@ -1,5 +1,6 @@
 package com.coreeng.supportbot.docanalysis;
 
+import com.coreeng.supportbot.analysis.AnalysisPromptLoadException;
 import java.util.Optional;
 
 public interface DocumentationSource {
@@ -16,6 +17,16 @@ public interface DocumentationSource {
     /**
      * Changes whenever the source would answer the same thread differently: its type, its prompts
      * and the settings that change its answers. Results made under another fingerprint are stale.
+     *
+     * @throws AnalysisPromptLoadException when a prompt the source or its context mode sends is not in
+     *     use or cannot be read
      */
     String fingerprint();
+
+    /**
+     * How the source supplies documentation, as a short fixed label: for a source of pages, the value
+     * of {@code documentation-analysis.context-mode} that selected its context mode. One of a small
+     * set and never free text, so it can be shown and labelled with as it is.
+     */
+    String mode();
 }
