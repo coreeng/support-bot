@@ -19,6 +19,8 @@ public sealed interface DocAnalysis {
 
     /**
      * @param docsVersion the {@link DocumentationSession#version()} the result was made against
+     * @param productAreas the areas the ticket counts under, the one it is counted under first; empty
+     *     when it counts under none
      * @param docPaths the page identifiers as the documentation source gave them: for {@code correct}
      *     and {@code incorrect} the one page cited; for {@code missing} the closest pages, if any
      */

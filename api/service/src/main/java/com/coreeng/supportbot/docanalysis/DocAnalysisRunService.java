@@ -143,6 +143,10 @@ public class DocAnalysisRunService {
      * Starts a run over the window when none is active, one is allowed and a ticket is due, and
      * returns without waiting for it.
      *
+     * <p>The hold-off and the daily limit are checked before the due tickets are looked for, so a
+     * page polled while either holds runs no window query here. {@link StartResult#HELD_OFF} and
+     * {@link StartResult#DAILY_LIMIT_REACHED} therefore say nothing of whether a ticket is due.
+     *
      * @param from first day of the window, inclusive, in UTC
      * @param to last day of the window, inclusive, in UTC
      * @throws AnalysisPromptLoadException when no documentation classification prompt is in use
@@ -150,9 +154,6 @@ public class DocAnalysisRunService {
     public StartResult start(LocalDate from, LocalDate to) {
         if (asyncJobRepository.findJob(JOB_ID) != null) {
             return StartResult.ALREADY_ACTIVE;
-        }
-        if (due(from, to, classifier.currentPromptId()).isEmpty()) {
-            return StartResult.NOTHING_DUE;
         }
         StopReason stopped = state.get().stopped();
         Instant retryAt = stopped == null ? null : stopped.retryAt();
@@ -162,6 +163,9 @@ public class DocAnalysisRunService {
         if (attemptsLeftToday() <= 0) {
             state.set(new DocAnalysisRunState(null, new StopReason.DailyLimitReached()));
             return StartResult.DAILY_LIMIT_REACHED;
+        }
+        if (due(from, to, classifier.currentPromptId()).isEmpty()) {
+            return StartResult.NOTHING_DUE;
         }
         if (!asyncJobRepository.tryStartJob(JOB_ID, encode(new Window(from, to)))) {
             return StartResult.ALREADY_ACTIVE;

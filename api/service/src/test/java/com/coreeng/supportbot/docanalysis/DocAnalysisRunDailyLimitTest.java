@@ -149,6 +149,15 @@ class DocAnalysisRunDailyLimitTest {
                     .toList();
         }
 
+        /** Every ticket is raised at {@link #NOW}: the window is the caller's to choose. */
+        @Override
+        public List<WindowTicket> findWindow(LocalDate from, LocalDate to, Collection<String> channelIds) {
+            return tickets.stream()
+                    .map(ticket -> new WindowTicket(
+                            ticket.ticketId(), ticket.channelId(), ticket.threadTs(), NOW, rows.get(ticket.ticketId())))
+                    .toList();
+        }
+
         @Override
         public int countAttemptedSince(Instant since) {
             return (int) rows.values().stream()
