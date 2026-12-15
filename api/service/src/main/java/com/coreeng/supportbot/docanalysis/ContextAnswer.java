@@ -61,9 +61,7 @@ public sealed interface ContextAnswer {
         }
 
         public int estimatedTokens() {
-            return pages.stream()
-                    .mapToInt(page -> TokenEstimator.estimate(page.text()))
-                    .sum();
+            return pages.stream().mapToInt(DocumentationPage::estimatedTokens).sum();
         }
     }
 

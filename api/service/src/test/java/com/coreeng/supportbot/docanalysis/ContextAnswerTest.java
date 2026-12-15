@@ -74,11 +74,12 @@ class ContextAnswerTest {
     }
 
     @Test
-    void estimatesThePageTextAtThreeAndAHalfCharactersATokenRoundingUp() {
+    void estimatesEachPageWithItsTagAtThreeAndAHalfCharactersATokenRoundingUp() {
         ContextAnswer.Pages answer = StubDocumentationSource.pages(
                 page("a.md", null, "x".repeat(350)), page("b.md", null, "y".repeat(8)), page("c.md", null, ""));
 
-        assertThat(answer.estimatedTokens()).isEqualTo(100 + 3);
+        // Around the text: <page path="a.md">, a line break after each, and </page>.
+        assertThat(answer.estimatedTokens()).isEqualTo(108 + 11 + 8);
     }
 
     @Test

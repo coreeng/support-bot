@@ -373,7 +373,7 @@ llm:
 # Support Summary area: the /summary page and the /summary-data thread export.
 # Full operator reference is in the "Support Summary" section under Integrations below.
 summary-area:
-  sanitisation: # Scrubbed from thread text before it reaches the page's classifier or the export (ADR-005)
+  sanitisation: # Scrubbed from thread text before it reaches the page's classifier, the export or documentation analysis, and from the text documentation analysis stores (ADR-005)
     patterns: [] # Regexes; every match is removed
     exceptions: [] # Matches to keep, compared case-insensitively
   page: # On whenever llm.provider is not `none`; no switch of its own
@@ -724,6 +724,16 @@ feature is being built and has no page yet; these settings exist so that it can 
   sends documentation to the LLM provider and costs more per ticket. Leave it off until the feature
   is released: turning it on today only validates the settings and the GitHub credentials, and
   later releases will start work that calls the LLM provider.
+- **Model.** Each classification call asks for structured (JSON schema) output, so the configured
+  model, and any gateway in front of it, must accept it. When the provider rejects a ticket's
+  request, for example because it is over the model's real context window, the response format is
+  refused or a content filter blocks it, the ticket records a failed attempt, `provider_rejected`,
+  and is tried again after `failure-retry-delay`, up to `max-attempts`. Timeouts, rate limits,
+  server errors and refused credentials are provider failures, not rejections.
+- **Sanitisation.** The `summary-area.sanitisation` patterns also apply here: to the thread before
+  it is sent to the documentation source or the model, and to the question, answer summary,
+  rationale and tags stored from the model's answer. Whatever they do not remove reaches the LLM
+  provider and the database.
 - **Validation.** While `enabled` is `false` the values are not checked, but a value that cannot
   be read as its type at all (`target-input-tokens: abc`, or `DOCUMENTATION_ANALYSIS_ENABLED` set to
   an empty string) still fails startup. When `enabled` is `true`, startup fails with a message
@@ -743,9 +753,10 @@ default, is `whole`: every page is sent with every ticket, in the order the sour
 the documentation as a whole has to fit in `target-input-tokens` less 10,000 tokens, a fixed reserve
 kept for the thread and the prompt. When its estimated size is more than that, the analysis reports
 the source as unavailable and classifies no ticket. A ticket whose thread takes the total over the
-limit fails with `context_too_large`. Like other failures, it is tried again after
-`failure-retry-delay`, up to `max-attempts`, since the documentation may have shrunk by then. Any
-other value fails startup when the feature is enabled.
+target fails with `context_too_large`. Like other failures, it is tried again after
+`failure-retry-delay`, up to `max-attempts`, since the documentation may have shrunk by then. A
+thread that is over the target on its own, with the prompt, is not tried again until the prompt or a
+setting changes. Any other value fails startup when the feature is enabled.
 Changing `context-mode` makes earlier results stale, so their tickets are classified again.
 
 ### GitHub source
