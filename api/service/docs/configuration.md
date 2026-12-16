@@ -590,7 +590,7 @@ Set these on the **API**:
 | `LLM_MODEL_NAME` | Model id used by the Vertex, proxy and Anthropic providers. Defaults to `gemini-2.5-flash` for Vertex and proxy. **Required** for Anthropic (a Claude model id such as `claude-opus-5-5`). The stub ignores it and stamps summaries as `stub`. |
 | `LLM_REQUEST_DELAY` | Pause between one job's LLM calls, to ease the load on the provider's rate limits. Each job paces only its own calls: while a [documentation analysis](#documentation-analysis) run is active alongside the analysis job, the provider can see up to twice the rate, and either job can cause the other's rate-limit failures. Default `500ms`. |
 | `VERTEX_PROJECT_ID` | GCP project hosting Vertex AI. Required when `LLM_PROVIDER=vertex`. |
-| `VERTEX_LOCATION` | Vertex AI region, e.g. `europe-west2`. Required when `LLM_PROVIDER=vertex`. |
+| `VERTEX_LOCATION` | Vertex AI region, e.g. `europe-west2`, or `global` for models served only there. Required when `LLM_PROVIDER=vertex`. |
 | `AI_PROXY_BASE_URL` | Proxy base URL **including the `/v1beta` suffix**, e.g. `https://<proxy-host>/platform/google-vertex/proxy/v1beta`; the client appends `/models/<model>:generateContent`. Must be an absolute HTTP(S) URL without query or fragment; trailing slashes are stripped. Plain `http` is accepted for in-cluster proxies — note the Basic credential then travels unencrypted. Required when `LLM_PROVIDER=proxy`. |
 | `AI_PROXY_BASIC_AUTH_TOKEN` | Base64-encoded `user:password` proxy credential, sent as `Authorization: Basic <token>`. |
 | `AI_PROXY_TIMEOUT` | Connect and read timeout applied to each proxy HTTP call. |

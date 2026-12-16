@@ -64,6 +64,7 @@ public class DocClassificationModelConfig {
         return VertexAiGeminiChatModel.builder()
                 .project(llm.vertex().projectId())
                 .location(llm.vertex().location())
+                .apiEndpoint(llm.vertex().apiEndpoint())
                 .modelName(llm.modelName())
                 .maxRetries(MAX_RETRIES)
                 .supportedCapabilities(RESPONSE_FORMAT_JSON_SCHEMA)
