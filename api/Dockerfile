@@ -36,9 +36,9 @@ FROM registry.access.redhat.com/ubi9/openjdk-25-runtime:1.24-6
 USER 0
 RUN microdnf update -y \
         glib2-2.68.4-29.el9_9.2 \
-        glibc-2.34-290.el9_9.2 \
-        glibc-common-2.34-290.el9_9.2 \
-        glibc-minimal-langpack-2.34-290.el9_9.2 \
+        glibc-2.34-290.el9_9.3 \
+        glibc-common-2.34-290.el9_9.3 \
+        glibc-minimal-langpack-2.34-290.el9_9.3 \
         libzstd-1.5.5-1.el9_9.1 \
         openssl-libs-3.5.10-1.el9_9 \
         python3-3.9.25-17.el9_9.1 \
