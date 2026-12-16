@@ -77,6 +77,14 @@ public record LlmProps(
                 throw new IllegalArgumentException("llm.vertex.location is required when llm.provider=vertex");
             }
         }
+
+        /**
+         * The Vertex AI client otherwise derives {@code <location>-aiplatform.googleapis.com}, and that
+         * host does not serve the {@code global} location: calls there fail with a 404.
+         */
+        public String apiEndpoint() {
+            return "global".equals(location) ? "aiplatform.googleapis.com" : location + "-aiplatform.googleapis.com";
+        }
     }
 
     public record Proxy(

@@ -99,6 +99,21 @@ class LlmPropsTest {
     }
 
     @Test
+    void vertexUsesTheRegionalHostForARegion() {
+        LlmProps props = bind(vertexValues());
+
+        assertThat(props.vertex().apiEndpoint()).isEqualTo("europe-west2-aiplatform.googleapis.com");
+    }
+
+    @Test
+    void vertexUsesThePlainHostForTheGlobalLocation() {
+        Map<String, Object> values = vertexValues();
+        values.put("llm.vertex.location", "global");
+
+        assertThat(bind(values).vertex().apiEndpoint()).isEqualTo("aiplatform.googleapis.com");
+    }
+
+    @Test
     void geminiProvidersDefaultTheModelName() {
         // application.yaml leaves llm.model-name empty; the Gemini providers keep their old default.
         for (Map<String, Object> values : List.of(vertexValues(), proxyValues(), stubValues())) {
