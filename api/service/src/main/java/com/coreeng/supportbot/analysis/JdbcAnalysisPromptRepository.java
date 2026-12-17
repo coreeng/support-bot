@@ -2,8 +2,10 @@ package com.coreeng.supportbot.analysis;
 
 import static com.coreeng.supportbot.dbschema.Tables.ANALYSIS_PROMPT;
 
+import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import org.jooq.DSLContext;
+import org.jooq.impl.DSL;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,5 +23,45 @@ public class JdbcAnalysisPromptRepository implements AnalysisPromptRepository {
                 .where(ANALYSIS_PROMPT.IS_IN_USE.isTrue())
                 .and(ANALYSIS_PROMPT.TYPE.eq(type.dbValue()))
                 .fetchOne(r -> new AnalysisPrompt(r.get(ANALYSIS_PROMPT.VERSION), r.get(ANALYSIS_PROMPT.CONTENT)));
+    }
+
+    @Override
+    @Transactional
+    public AnalysisPrompt replaceInUse(AnalysisPromptType type, @Nullable Integer expectedVersion, String content) {
+        // Two saves at once would both read the same version in use. Locking the type's rows makes the
+        // second wait, and the reads below then see what the first committed.
+        dsl.select(ANALYSIS_PROMPT.ID)
+                .from(ANALYSIS_PROMPT)
+                .where(ANALYSIS_PROMPT.TYPE.eq(type.dbValue()))
+                .forUpdate()
+                .fetch();
+        AnalysisPrompt inUse = findInUse(type);
+        Integer inUseVersion = inUse == null ? null : inUse.version();
+        if (!Objects.equals(inUseVersion, expectedVersion)) {
+            throw new AnalysisPromptConflictException("The " + type.dbValue() + " prompt in use is version "
+                    + inUseVersion + ", not version " + expectedVersion);
+        }
+        if (inUse != null && inUse.content().equals(content)) {
+            return inUse;
+        }
+        int version = dsl.select(DSL.coalesce(DSL.max(ANALYSIS_PROMPT.VERSION), 0))
+                        .from(ANALYSIS_PROMPT)
+                        .where(ANALYSIS_PROMPT.TYPE.eq(type.dbValue()))
+                        .fetchSingle()
+                        .value1()
+                + 1;
+        // Unflag first: the index allows one version in use per type.
+        dsl.update(ANALYSIS_PROMPT)
+                .set(ANALYSIS_PROMPT.IS_IN_USE, false)
+                .where(ANALYSIS_PROMPT.TYPE.eq(type.dbValue()))
+                .and(ANALYSIS_PROMPT.IS_IN_USE.isTrue())
+                .execute();
+        dsl.insertInto(ANALYSIS_PROMPT)
+                .set(ANALYSIS_PROMPT.TYPE, type.dbValue())
+                .set(ANALYSIS_PROMPT.VERSION, version)
+                .set(ANALYSIS_PROMPT.CONTENT, content)
+                .set(ANALYSIS_PROMPT.IS_IN_USE, true)
+                .execute();
+        return new AnalysisPrompt(version, content);
     }
 }

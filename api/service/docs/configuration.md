@@ -766,6 +766,13 @@ permission, timeouts, rate limits, run states and failure codes are in the
   window that ends after today (UTC) or starts before 2000-01-01. Serving it
   starts a run over the window when tickets are due, so it is open to `LEADERSHIP` and
   `SUPPORT_ENGINEER` only. `GET /documentation-analysis/enabled` is open to any authenticated user.
+- **Prompts.** `GET /documentation-analysis/prompts` lists the prompts the analysis sends as
+  configured, each with the version in use, and `PUT /documentation-analysis/prompts/{key}` saves
+  new text as that prompt's next version. Both are open to the page's roles. A save must name the
+  version it was written against (`DOCUMENTATION_ANALYSIS_PROMPT_CONFLICT`, 409, when another has
+  been put in use since), and the text must not be empty or longer than 20,000 characters
+  (`DOCUMENTATION_ANALYSIS_PROMPT_INVALID`, 400). A saved prompt makes every earlier result stale;
+  see the [runbook](../../../docs/runbooks/documentation-analysis.md#prompts).
 
 ### Context mode
 

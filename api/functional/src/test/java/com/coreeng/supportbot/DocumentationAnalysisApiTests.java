@@ -42,6 +42,9 @@ import org.junit.jupiter.api.extension.ExtendWith;
  * window validation, and a run started by the request that fetches the documentation from the GitHub
  * source, classifies the window's closed tickets through the LLM proxy and saves them, read back
  * through the window query and the mapper. GitHub, Slack and the LLM are WireMock stubs.
+ *
+ * <p>The prompt tests save nothing: the classification stub matches the seeded prompt, and every
+ * other test here shares it.
  */
 @ExtendWith(TestKitExtension.class)
 public class DocumentationAnalysisApiTests {
@@ -79,6 +82,57 @@ public class DocumentationAnalysisApiTests {
     void documentationAnalysis_returns403_forARoleWithoutThePage() {
         assertThat(supportBotClient.getStatusCodeAsRole("/documentation-analysis", NON_PAGE_ROLE))
                 .isEqualTo(403);
+    }
+
+    @Test
+    void prompts_listsTheClassificationPromptInUse_forEitherPageRole() {
+        for (String role : List.of(SUPPORT_ENGINEER_ROLE, LEADERSHIP_ROLE)) {
+            var response = getAs(role, "/documentation-analysis/prompts");
+
+            assertThat(response.statusCode()).isEqualTo(200);
+            // The default context mode, whole, sends no routing prompt.
+            assertThat(response.jsonPath().getList("prompts.key")).containsExactly("documentation_classification");
+            assertThat(response.jsonPath().getString("prompts[0].content")).startsWith(CLASSIFICATION_PROMPT_TITLE);
+            assertThat(response.jsonPath().getInt("prompts[0].version")).isPositive();
+            assertThat(response.jsonPath().getInt("maxCharacters")).isEqualTo(20_000);
+        }
+    }
+
+    @Test
+    void prompts_return403_forARoleWithoutThePage() {
+        assertThat(supportBotClient.getStatusCodeAsRole("/documentation-analysis/prompts", NON_PAGE_ROLE))
+                .isEqualTo(403);
+        assertThat(savePromptAs(NON_PAGE_ROLE, "documentation_classification", 1, "Another prompt.")
+                        .statusCode())
+                .isEqualTo(403);
+    }
+
+    @Test
+    void savingAPrompt_returns409_whenWrittenAgainstAVersionNotInUse() {
+        int inUse = getAs(SUPPORT_ENGINEER_ROLE, "/documentation-analysis/prompts")
+                .jsonPath()
+                .getInt("prompts[0].version");
+
+        var response =
+                savePromptAs(SUPPORT_ENGINEER_ROLE, "documentation_classification", inUse + 1, "Another prompt.");
+
+        assertThat(response.statusCode()).isEqualTo(409);
+        assertThat(response.jsonPath().getString("code")).isEqualTo("DOCUMENTATION_ANALYSIS_PROMPT_CONFLICT");
+        assertThat(getAs(SUPPORT_ENGINEER_ROLE, "/documentation-analysis/prompts")
+                        .jsonPath()
+                        .getInt("prompts[0].version"))
+                .isEqualTo(inUse);
+    }
+
+    @Test
+    void savingAPrompt_returns400_forAnEmptyOne_and404_forOneTheAnalysisDoesNotSend() {
+        var empty = savePromptAs(SUPPORT_ENGINEER_ROLE, "documentation_classification", 1, "  ");
+        var notSent = savePromptAs(SUPPORT_ENGINEER_ROLE, "documentation_routing", 1, "Another prompt.");
+
+        assertThat(empty.statusCode()).isEqualTo(400);
+        assertThat(empty.jsonPath().getString("code")).isEqualTo("DOCUMENTATION_ANALYSIS_PROMPT_INVALID");
+        assertThat(notSent.statusCode()).isEqualTo(404);
+        assertThat(notSent.jsonPath().getString("code")).isEqualTo("DOCUMENTATION_ANALYSIS_PROMPT_UNKNOWN");
     }
 
     @Test
@@ -237,6 +291,20 @@ public class DocumentationAnalysisApiTests {
     }
 
     // Built the way SummaryApiTests builds them (TestAuthBypassFilter headers).
+    private Response savePromptAs(String role, String key, int version, String content) {
+        return given().header("X-Test-User", TEST_BYPASS_USER)
+                .header("X-Test-Role", role)
+                .contentType("application/json")
+                .body(Map.of("version", version, "content", content))
+                .when()
+                .put(config.supportBot().baseUrl() + "/documentation-analysis/prompts/" + key)
+                .then()
+                .log()
+                .ifValidationFails(LogDetail.ALL, true)
+                .extract()
+                .response();
+    }
+
     private Response getAs(String role, String path) {
         return given().header("X-Test-User", TEST_BYPASS_USER)
                 .header("X-Test-Role", role)

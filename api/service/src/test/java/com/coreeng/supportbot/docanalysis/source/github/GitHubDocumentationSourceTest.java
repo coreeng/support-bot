@@ -19,6 +19,7 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import com.coreeng.supportbot.analysis.AnalysisPromptLoadException;
+import com.coreeng.supportbot.analysis.AnalysisPromptType;
 import com.coreeng.supportbot.config.DocumentationAnalysisProps;
 import com.coreeng.supportbot.docanalysis.DocumentationPage;
 import com.coreeng.supportbot.docanalysis.OpenResult;
@@ -398,6 +399,16 @@ class GitHubDocumentationSourceTest {
     }
 
     @Test
+    void sendsThePromptsOfItsMode() {
+        GitHubDocumentationSource source = source();
+        assertThat(source.prompts()).isEmpty();
+
+        mode.prompts(AnalysisPromptType.DOCUMENTATION_ROUTING);
+
+        assertThat(source.prompts()).containsExactly(AnalysisPromptType.DOCUMENTATION_ROUTING);
+    }
+
+    @Test
     void asksItsModeForItsFingerprintEachTimeAndPassesOnItsFailure() {
         GitHubDocumentationSource source = source();
         String before = source.fingerprint();
@@ -479,6 +490,7 @@ class GitHubDocumentationSourceTest {
         private final String label;
         private String fingerprint;
         private @Nullable RuntimeException fingerprintFailure;
+        private List<AnalysisPromptType> prompts = List.of();
         private final List<Opening> openings = new CopyOnWriteArrayList<>();
         private OpenResult answer = new OpenResult.Unavailable("no canned answer");
 
@@ -497,6 +509,15 @@ class GitHubDocumentationSourceTest {
 
         void fingerprint(RuntimeException failure) {
             this.fingerprintFailure = failure;
+        }
+
+        void prompts(AnalysisPromptType... prompts) {
+            this.prompts = List.of(prompts);
+        }
+
+        @Override
+        public List<AnalysisPromptType> prompts() {
+            return prompts;
         }
 
         List<Opening> openings() {

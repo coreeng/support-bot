@@ -3,7 +3,14 @@ package com.coreeng.supportbot.analysis;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
 import org.jooq.DSLContext;
 import org.jooq.SQLDialect;
@@ -299,6 +306,124 @@ class AnalysisPromptRepositoryPostgresTest {
                 .isNull();
         assertThat(repository.findInUse(AnalysisPromptType.DOCUMENTATION_ROUTING))
                 .isNull();
+    }
+
+    @Test
+    void replaceInUse_putsTheTextInUseAsTheNextVersionAndKeepsTheEarlierOnes() {
+        AnalysisPrompt saved = repository.replaceInUse(
+                AnalysisPromptType.DOCUMENTATION_CLASSIFICATION, SEEDED_DOCUMENTATION_VERSION, "an edited prompt");
+
+        assertThat(saved).isEqualTo(new AnalysisPrompt(SEEDED_DOCUMENTATION_VERSION + 1, "an edited prompt"));
+        assertThat(repository.findInUse(AnalysisPromptType.DOCUMENTATION_CLASSIFICATION))
+                .isEqualTo(saved);
+        assertThat(jdbcTemplate.queryForList(
+                        "SELECT version || ':' || is_in_use FROM analysis_prompt"
+                                + " WHERE type = 'documentation_classification' ORDER BY version",
+                        String.class))
+                .containsExactly(SEEDED_DOCUMENTATION_VERSION + ":false", (SEEDED_DOCUMENTATION_VERSION + 1) + ":true");
+    }
+
+    @Test
+    void replaceInUse_leavesTheOtherTypesAlone() {
+        repository.replaceInUse(
+                AnalysisPromptType.DOCUMENTATION_CLASSIFICATION, SEEDED_DOCUMENTATION_VERSION, "an edited prompt");
+
+        assertThat(jdbcTemplate.queryForList(
+                        "SELECT type || ' v' || version FROM analysis_prompt"
+                                + " WHERE is_in_use AND type <> 'documentation_classification' ORDER BY type",
+                        String.class))
+                .containsExactly(
+                        "classification v" + SEEDED_VERSION,
+                        "documentation_routing v" + SEEDED_ROUTING_VERSION,
+                        "summary v" + SEEDED_SUMMARY_VERSION);
+    }
+
+    @Test
+    void replaceInUse_numbersOnFromTheHighestVersionNotTheOneInUse() {
+        insertPrompt(AnalysisPromptType.DOCUMENTATION_ROUTING, SEEDED_ROUTING_VERSION + 4, "an abandoned draft", false);
+
+        AnalysisPrompt saved =
+                repository.replaceInUse(AnalysisPromptType.DOCUMENTATION_ROUTING, SEEDED_ROUTING_VERSION, "edited");
+
+        assertThat(saved.version()).isEqualTo(SEEDED_ROUTING_VERSION + 5);
+    }
+
+    @Test
+    void replaceInUse_refusesTextWrittenAgainstAVersionNoLongerInUse() {
+        repository.replaceInUse(AnalysisPromptType.DOCUMENTATION_ROUTING, SEEDED_ROUTING_VERSION, "the first edit");
+
+        assertThatThrownBy(() -> repository.replaceInUse(
+                        AnalysisPromptType.DOCUMENTATION_ROUTING, SEEDED_ROUTING_VERSION, "a second edit of the seed"))
+                .isInstanceOf(AnalysisPromptConflictException.class)
+                .hasMessageContaining("documentation_routing");
+        AnalysisPrompt inUse = repository.findInUse(AnalysisPromptType.DOCUMENTATION_ROUTING);
+        assertThat(inUse).isEqualTo(new AnalysisPrompt(SEEDED_ROUTING_VERSION + 1, "the first edit"));
+    }
+
+    @Test
+    void replaceInUse_refusesTextWrittenAgainstNoVersionWhenOneIsInUse() {
+        assertThatThrownBy(() -> repository.replaceInUse(AnalysisPromptType.DOCUMENTATION_ROUTING, null, "edited"))
+                .isInstanceOf(AnalysisPromptConflictException.class);
+    }
+
+    @Test
+    void replaceInUse_addsNoVersionForTheTextAlreadyInUse() {
+        AnalysisPrompt seeded = repository.findInUse(AnalysisPromptType.DOCUMENTATION_ROUTING);
+        assertThat(seeded).isNotNull();
+
+        AnalysisPrompt saved = repository.replaceInUse(
+                AnalysisPromptType.DOCUMENTATION_ROUTING, SEEDED_ROUTING_VERSION, seeded.content());
+
+        assertThat(saved).isEqualTo(seeded);
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT count(*) FROM analysis_prompt WHERE type = 'documentation_routing'", Integer.class))
+                .isEqualTo(1);
+    }
+
+    @Test
+    void replaceInUse_putsTextInUseWhenNoVersionIs() {
+        jdbcTemplate.update("UPDATE analysis_prompt SET is_in_use = FALSE WHERE type = 'documentation_routing'");
+
+        AnalysisPrompt saved = repository.replaceInUse(AnalysisPromptType.DOCUMENTATION_ROUTING, null, "restored");
+
+        assertThat(saved).isEqualTo(new AnalysisPrompt(SEEDED_ROUTING_VERSION + 1, "restored"));
+        assertThat(repository.findInUse(AnalysisPromptType.DOCUMENTATION_ROUTING))
+                .isEqualTo(saved);
+    }
+
+    @Test
+    void replaceInUse_letsOnlyOneOfTwoSavesAtOnceWin() throws Exception {
+        int savers = 2;
+        CyclicBarrier together = new CyclicBarrier(savers);
+        ExecutorService executor = Executors.newFixedThreadPool(savers);
+        try {
+            List<Future<AnalysisPrompt>> saves = new ArrayList<>();
+            for (int saver = 0; saver < savers; saver++) {
+                String content = "edit " + saver;
+                saves.add(executor.submit(() -> {
+                    together.await(10, TimeUnit.SECONDS);
+                    return repository.replaceInUse(
+                            AnalysisPromptType.DOCUMENTATION_ROUTING, SEEDED_ROUTING_VERSION, content);
+                }));
+            }
+
+            List<AnalysisPrompt> saved = new ArrayList<>();
+            List<Throwable> refused = new ArrayList<>();
+            for (Future<AnalysisPrompt> save : saves) {
+                try {
+                    saved.add(save.get(30, TimeUnit.SECONDS));
+                } catch (ExecutionException e) {
+                    refused.add(e.getCause());
+                }
+            }
+
+            assertThat(saved).hasSize(1);
+            assertThat(refused).singleElement().isInstanceOf(AnalysisPromptConflictException.class);
+            assertThat(repository.findInUse(AnalysisPromptType.DOCUMENTATION_ROUTING))
+                    .isEqualTo(saved.getFirst());
+        } finally {
+            executor.shutdownNow();
+        }
     }
 
     private void insertPrompt(AnalysisPromptType type, int version, String content, boolean inUse) {
