@@ -177,6 +177,17 @@ describe("DocAnalysisPromptDialog", () => {
       expect(screen.queryByText("Loading prompts...")).not.toBeInTheDocument();
     });
 
+    it("offers another try when the prompts cannot be loaded", async () => {
+      mockApi([{ status: 500, body: {} }, routed]);
+      renderDialog();
+
+      expect(await screen.findByText("Failed to load the prompts. Please try again.")).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+      expect(await textBox()).toHaveValue("Classify the thread.");
+    });
+
     it("loads the prompts again each time it is opened", async () => {
       mockApi([routed, { ...routed, prompts: [{ key: "documentation_classification", version: 5, content: "Classify it again." }] }]);
       renderDialog();
@@ -389,6 +400,34 @@ describe("DocAnalysisPromptDialog", () => {
       expect(screen.queryByTestId("doc-prompt-dialog-notice")).not.toBeInTheDocument();
     });
 
+    it("still saves an edit of the other prompt against the version it was written against once the latest is loaded", async () => {
+      const theirs: DocAnalysisPrompts = {
+        ...routed,
+        prompts: [
+          { key: "documentation_classification", version: 5, content: "Classify it their way." },
+          { key: "documentation_routing", version: 3, content: "Route it their way." },
+        ],
+      };
+      mockApi([routed, theirs], () => ({ status: 409, body: { code: "DOCUMENTATION_ANALYSIS_PROMPT_CONFLICT" } }));
+      renderDialog();
+      await edit("Classify the thread my way.");
+      pick("Area routing");
+      await edit("Route it my way.");
+      pick(/Documentation classification/);
+      fireEvent.click(saveButton());
+      fireEvent.click(await screen.findByRole("button", { name: "Load latest version" }));
+      await waitFor(async () => expect(await textBox()).toHaveValue("Classify it their way."));
+
+      pick(/Area routing/);
+      expect(await textBox()).toHaveValue("Route it my way.");
+      fireEvent.click(saveButton());
+
+      await waitFor(() => expect(saveRequests()).toHaveLength(2));
+      expect(saveRequests()[1].url).toBe(`${PROMPTS_URL}/documentation_routing`);
+      expect(saveRequests()[1].body).toEqual({ version: 2, content: "Route it my way." });
+      expect(await screen.findByTestId("doc-prompt-dialog-notice")).toHaveTextContent("Someone else saved this prompt");
+    });
+
     it.each([
       [
         { status: 400, body: { code: "DOCUMENTATION_ANALYSIS_PROMPT_INVALID", detail: "The prompt must not be empty." } },
@@ -431,6 +470,47 @@ describe("DocAnalysisPromptDialog", () => {
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();
       expect(await textBox()).toHaveValue("Classify the thread well.");
       expect(saveButton()).toBeEnabled();
+    });
+
+    it("keeps asking, and stays open, when it is dismissed again", async () => {
+      const { onOpenChange } = renderDialog();
+      await edit("Classify the thread well.");
+      closeDialog();
+
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+      closeDialog();
+
+      expect(screen.getByRole("alert")).toHaveTextContent("You have unsaved changes.");
+      expect(onOpenChange).not.toHaveBeenCalled();
+      expect(await textBox()).toHaveValue("Classify the thread well.");
+    });
+
+    it("stops asking once the text is back to what is in use", async () => {
+      renderDialog();
+      await edit("Classify the thread well.");
+      closeDialog();
+
+      await edit("Classify the thread.");
+
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(saveButton()).toBeDisabled();
+    });
+
+    it("asks even while the prompts cannot be shown", async () => {
+      mockApi([routed, { status: 500, body: {} }], () => ({ status: 409, body: { code: "DOCUMENTATION_ANALYSIS_PROMPT_CONFLICT" } }));
+      const { onOpenChange } = renderDialog();
+      await edit("Classify the thread my way.");
+      pick("Area routing");
+      await edit("Route it my way.");
+      pick(/Documentation classification/);
+      fireEvent.click(saveButton());
+      fireEvent.click(await screen.findByRole("button", { name: "Load latest version" }));
+      expect(await screen.findByText("Failed to load the prompts. Please try again.")).toBeInTheDocument();
+
+      closeDialog();
+
+      expect(screen.getByRole("alert")).toHaveTextContent("You have unsaved changes.");
+      expect(onOpenChange).not.toHaveBeenCalled();
     });
 
     it("asks when the unsaved changes are to a prompt other than the one shown", async () => {

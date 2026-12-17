@@ -35,6 +35,9 @@ function promptKind(key: string): { label: string; description: string } {
 
 type Notice = { tone: "success" | "warning" | "destructive"; text: string; conflict?: boolean };
 
+/** An unsaved edit, with the version that was in use when it was started: a save is sent against that one. */
+type Draft = { text: string; baseVersion?: number };
+
 function loadErrorMessage(error: unknown): string {
   if (isApiError(error, 403)) {
     return "You do not have permission to view the documentation analysis prompts.";
@@ -87,7 +90,7 @@ export default function DocAnalysisPromptDialog({ open, onOpenChange }: PromptDi
   const { data, isFetching, error, refetch } = useDocAnalysisPrompts(open);
   const { mutate: save, isPending: isSaving } = useSaveDocAnalysisPrompt();
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [notice, setNotice] = useState<Notice | null>(null);
   const [savedSinceOpened, setSavedSinceOpened] = useState(false);
   const [confirmingClose, setConfirmingClose] = useState(false);
@@ -95,10 +98,15 @@ export default function DocAnalysisPromptDialog({ open, onOpenChange }: PromptDi
   const prompts = data?.prompts ?? [];
   const prompt: DocAnalysisPrompt | undefined = prompts.find((candidate) => candidate.key === selectedKey) ?? prompts[0];
   const kind = prompt ? promptKind(prompt.key) : undefined;
-  const text = prompt ? (drafts[prompt.key] ?? prompt.content) : "";
-  const isEdited = (candidate: DocAnalysisPrompt) => drafts[candidate.key] !== undefined && drafts[candidate.key] !== candidate.content;
+  const draft = prompt ? drafts[prompt.key] : undefined;
+  const text = draft?.text ?? prompt?.content ?? "";
+  const isEdited = (candidate: DocAnalysisPrompt) => {
+    const candidateDraft = drafts[candidate.key];
+    return candidateDraft !== undefined && candidateDraft.text !== candidate.content;
+  };
   const edited = prompt !== undefined && isEdited(prompt);
   const anyEdited = prompts.some(isEdited);
+  const showCloseConfirmation = confirmingClose && anyEdited;
   const maxCharacters = data?.maxCharacters ?? Infinity;
   const tooLong = text.length > maxCharacters;
   const showEditor = prompt !== undefined && !isFetching && !error;
@@ -126,7 +134,8 @@ export default function DocAnalysisPromptDialog({ open, onOpenChange }: PromptDi
       onOpenChange(true);
     } else if (isSaving) {
       // The reply decides whether the page has to load its window again, so wait for it.
-    } else if (anyEdited && !confirmingClose) {
+    } else if (anyEdited) {
+      // Escape or a click outside while this is showing must not count as the answer to it.
       setConfirmingClose(true);
     } else {
       close();
@@ -137,7 +146,7 @@ export default function DocAnalysisPromptDialog({ open, onOpenChange }: PromptDi
     if (!prompt) return;
     setNotice(null);
     save(
-      { key: prompt.key, version: prompt.version, content: text },
+      { key: prompt.key, version: draft ? draft.baseVersion : prompt.version, content: text },
       {
         onSuccess: (saved) => {
           discard(saved.key);
@@ -166,7 +175,14 @@ export default function DocAnalysisPromptDialog({ open, onOpenChange }: PromptDi
           <DialogDescription>{kind?.description ?? "The prompts the documentation analysis sends."}</DialogDescription>
         </DialogHeader>
         {isFetching && <p className="text-muted-foreground text-sm">Loading prompts...</p>}
-        {error && !isFetching && <p className="text-destructive text-sm">{loadErrorMessage(error)}</p>}
+        {error && !isFetching && (
+          <div className="flex items-center justify-between gap-4">
+            <p className="text-destructive text-sm">{loadErrorMessage(error)}</p>
+            <Button type="button" variant="outline" onClick={() => void refetch()}>
+              Try again
+            </Button>
+          </div>
+        )}
         {showEditor && kind && (
           <>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -207,7 +223,11 @@ export default function DocAnalysisPromptDialog({ open, onOpenChange }: PromptDi
             <Textarea
               value={text}
               onChange={(event) => {
-                setDrafts((current) => ({ ...current, [prompt.key]: event.target.value }));
+                const value = event.target.value;
+                setDrafts((current) => {
+                  const started = current[prompt.key];
+                  return { ...current, [prompt.key]: { text: value, baseVersion: started ? started.baseVersion : prompt.version } };
+                });
                 if (!notice?.conflict) setNotice(null);
               }}
               disabled={isSaving}
@@ -236,19 +256,7 @@ export default function DocAnalysisPromptDialog({ open, onOpenChange }: PromptDi
                 {notice.text}
               </p>
             )}
-            {confirmingClose ? (
-              <DialogFooter className="sm:items-center">
-                <p className="text-foreground text-sm sm:mr-auto" role="alert">
-                  You have unsaved changes.
-                </p>
-                <Button type="button" variant="outline" onClick={() => setConfirmingClose(false)}>
-                  Keep editing
-                </Button>
-                <Button type="button" variant="destructive" onClick={close}>
-                  Discard and close
-                </Button>
-              </DialogFooter>
-            ) : (
+            {!showCloseConfirmation && (
               <DialogFooter>
                 {notice?.conflict ? (
                   <Button type="button" variant="outline" onClick={loadLatest}>
@@ -272,6 +280,19 @@ export default function DocAnalysisPromptDialog({ open, onOpenChange }: PromptDi
               </DialogFooter>
             )}
           </>
+        )}
+        {showCloseConfirmation && (
+          <DialogFooter className="sm:items-center">
+            <p className="text-foreground text-sm sm:mr-auto" role="alert">
+              You have unsaved changes.
+            </p>
+            <Button type="button" variant="outline" onClick={() => setConfirmingClose(false)}>
+              Keep editing
+            </Button>
+            <Button type="button" variant="destructive" onClick={close}>
+              Discard and close
+            </Button>
+          </DialogFooter>
         )}
       </DialogContent>
     </Dialog>
