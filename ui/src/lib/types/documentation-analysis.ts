@@ -145,3 +145,19 @@ export interface DocAnalysisData {
 export interface DocAnalysisStatus {
   enabled: boolean;
 }
+
+/** A prompt the analysis sends. Its `key` names it to the backend. */
+export interface DocAnalysisPrompt {
+  key: string;
+  /** The version in use, sent back with a save. Absent when no version is in use. */
+  version?: number;
+  /** The text in use; empty when no version is. */
+  content: string;
+}
+
+export interface DocAnalysisPrompts {
+  /** The prompts the analysis sends as it is configured. */
+  prompts: DocAnalysisPrompt[];
+  /** The longest text a save accepts. */
+  maxCharacters: number;
+}

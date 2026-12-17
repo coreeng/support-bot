@@ -148,12 +148,21 @@ const flag =
   (enabled: boolean): RouteHandler =>
   () => ({ status: 200, body: { enabled } });
 
+const PROMPTS_URL = "/api/documentation-analysis/prompts";
+
 function mockApi(analysisReply: RouteHandler, enabledReply: RouteHandler = flag(true)) {
-  global.fetch = jest.fn(async (input: RequestInfo | URL) => {
+  global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     let reply: MockReply;
     if (url === "/api/documentation-analysis/enabled") reply = enabledReply(url);
     else if (url.startsWith("/api/documentation-analysis?")) reply = analysisReply(url);
+    else if (url === PROMPTS_URL)
+      reply = {
+        status: 200,
+        body: { prompts: [{ key: "documentation_classification", version: 4, content: "Classify the thread." }], maxCharacters: 20000 },
+      };
+    else if (url === `${PROMPTS_URL}/documentation_classification` && init?.method === "PUT")
+      reply = { status: 200, body: { key: "documentation_classification", version: 5, content: JSON.parse(String(init.body)).content } };
     else throw new Error(`Unexpected fetch: ${url}`);
     const { status, body } = await reply;
     return { ok: status >= 200 && status < 300, status, json: async () => body } as Response;
@@ -242,6 +251,7 @@ describe("DocumentationAnalysisPage", () => {
       const block = await screen.findByTestId("doc-analysis-not-enabled");
       expect(within(block).getByText(DOC_ANALYSIS_NOT_ENABLED.title)).toBeInTheDocument();
       expect(screen.queryByTestId("doc-analysis-date-filter")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("doc-analysis-prompts")).not.toBeInTheDocument();
       expect(analysisRequests()).toHaveLength(0);
     });
 
@@ -885,6 +895,45 @@ describe("DocumentationAnalysisPage", () => {
       ).toBeInTheDocument();
       expect(screen.getByText("No ticket in this window is missing documentation.")).toBeInTheDocument();
       expect(screen.getByText("No result cites a page yet.")).toBeInTheDocument();
+    });
+  });
+
+  describe("prompts", () => {
+    it("opens the prompts dialog from the page header", async () => {
+      renderPage();
+      await findBody();
+      expect(screen.queryByTestId("doc-prompt-dialog")).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: "Prompts" }));
+
+      expect(await screen.findByTestId("doc-prompt-dialog-text")).toHaveValue("Classify the thread.");
+    });
+
+    it("loads the window again once the dialog closes after a prompt is saved", async () => {
+      renderPage();
+      await findBody();
+      fireEvent.click(screen.getByRole("button", { name: "Prompts" }));
+      fireEvent.change(await screen.findByTestId("doc-prompt-dialog-text"), { target: { value: "Classify the thread well." } });
+
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await screen.findByText(/Saved as version 5/);
+      expect(analysisRequests()).toHaveLength(1);
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+
+      await waitFor(() => expect(analysisRequests()).toHaveLength(2));
+      expect(analysisRequests()[1]).toBe(analysisRequests()[0]);
+    });
+
+    it("asks for the window once only when the dialog closes with nothing saved", async () => {
+      renderPage();
+      await findBody();
+      fireEvent.click(screen.getByRole("button", { name: "Prompts" }));
+      await screen.findByTestId("doc-prompt-dialog-text");
+
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+
+      await waitFor(() => expect(screen.queryByTestId("doc-prompt-dialog")).not.toBeInTheDocument());
+      expect(analysisRequests()).toHaveLength(1);
     });
   });
 
