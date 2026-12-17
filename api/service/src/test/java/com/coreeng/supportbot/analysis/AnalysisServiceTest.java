@@ -459,6 +459,16 @@ class AnalysisServiceTest {
     }
 
     @Test
+    void replaceInUsePrompt_putsTheTextInUseAgainstTheExpectedVersion() {
+        AnalysisPrompt saved = new AnalysisPrompt(3, "new text");
+        when(analysisPromptRepository.replaceInUse(AnalysisPromptType.DOCUMENTATION_ROUTING, 2, "new text"))
+                .thenReturn(saved);
+
+        assertThat(service.replaceInUsePrompt(AnalysisPromptType.DOCUMENTATION_ROUTING, 2, "new text"))
+                .isEqualTo(saved);
+    }
+
+    @Test
     void inUsePrompt_wrapsDatabaseFailure() {
         when(analysisPromptRepository.findInUse(AnalysisPromptType.SUMMARY))
                 .thenThrow(new DataAccessResourceFailureException("db down"));

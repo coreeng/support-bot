@@ -1,6 +1,7 @@
 package com.coreeng.supportbot.docanalysis.contextmode;
 
 import com.coreeng.supportbot.analysis.AnalysisPromptLoadException;
+import com.coreeng.supportbot.analysis.AnalysisPromptType;
 import com.coreeng.supportbot.docanalysis.DocumentationPage;
 import com.coreeng.supportbot.docanalysis.DocumentationSession;
 import com.coreeng.supportbot.docanalysis.OpenResult;
@@ -31,6 +32,9 @@ public interface ContextMode {
      * @throws AnalysisPromptLoadException when a prompt the mode sends is not in use or cannot be read
      */
     String fingerprint();
+
+    /** The prompts the mode sends, which {@link #fingerprint()} counts. Empty when it sends none. */
+    List<AnalysisPromptType> prompts();
 
     /**
      * Called each time the source opens, once it has read its pages.

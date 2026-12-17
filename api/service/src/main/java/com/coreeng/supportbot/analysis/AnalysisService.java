@@ -302,6 +302,19 @@ public class AnalysisService {
     }
 
     /**
+     * Puts new text in use for the given type, as its next version. Like {@link #inUsePrompt}, the one
+     * door to the prompt store for the features that let their prompts be edited.
+     *
+     * @param expectedVersion the version in use when the text was written, or null when none was
+     * @return the version now in use
+     * @throws AnalysisPromptConflictException when another version has been put in use since
+     */
+    public AnalysisPrompt replaceInUsePrompt(
+            AnalysisPromptType type, @Nullable Integer expectedVersion, String content) {
+        return analysisPromptRepository.replaceInUse(type, expectedVersion, content);
+    }
+
+    /**
      * Computes a prompt ID by hashing the prompt content with SHA-256.
      *
      * <p>This ensures the prompt ID automatically changes whenever the prompt content changes,

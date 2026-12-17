@@ -1,8 +1,9 @@
-import { Given, Then } from "@cucumber/cucumber";
+import { Given, Then, When } from "@cucumber/cucumber";
 import { expect, Route } from "@playwright/test";
 import { CustomWorld } from "./custom-world";
 
 type AnalysisWindow = { from: string; to: string };
+type PromptSave = { key: string; version?: number; content: string };
 
 const conflict = {
   ticketId: "101",
@@ -104,4 +105,73 @@ Then("no documentation analysis run should be shown", async function (this: Cust
 
 Then("the documentation analysis should not have been requested", async function (this: CustomWorld) {
   expect((this.testContext?.docAnalysisRequests as AnalysisWindow[] | undefined) ?? []).toHaveLength(0);
+});
+
+// Like the backend, a save answers with the next version of the text sent.
+Given(
+  "the documentation analysis sends classification prompt {string} and routing prompt {string}",
+  async function (this: CustomWorld, classificationPrompt: string, routingPrompt: string) {
+    this.testContext = this.testContext || {};
+    this.testContext.docAnalysisPromptSaves = [] as PromptSave[];
+
+    await this.page.route("**/api/documentation-analysis/prompts", async (route: Route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          prompts: [
+            { key: "documentation_classification", version: 4, content: classificationPrompt },
+            { key: "documentation_routing", version: 2, content: routingPrompt },
+          ],
+          maxCharacters: 20000,
+        }),
+      });
+    });
+
+    await this.page.route("**/api/documentation-analysis/prompts/*", async (route: Route) => {
+      const key = new URL(route.request().url()).pathname.split("/").pop() ?? "";
+      const { version, content } = route.request().postDataJSON() as { version?: number; content: string };
+      (this.testContext.docAnalysisPromptSaves as PromptSave[]).push({ key, version, content });
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ key, version: (version ?? 0) + 1, content }),
+      });
+    });
+  }
+);
+
+When("user selects the documentation analysis prompt {string}", async function (this: CustomWorld, promptLabel: string) {
+  await this.page.locator('[data-testid="doc-prompt-dialog-kind"]').click();
+  await this.page.getByRole("option", { name: promptLabel }).click();
+});
+
+When("user changes the documentation analysis prompt to {string}", async function (this: CustomWorld, promptText: string) {
+  await this.page.locator('[data-testid="doc-prompt-dialog-text"]').fill(promptText);
+});
+
+When("user closes the documentation analysis prompt dialog", async function (this: CustomWorld) {
+  this.testContext.docAnalysisRequestsBeforeClose = (this.testContext.docAnalysisRequests as AnalysisWindow[]).length;
+  await this.page.locator('[data-testid="doc-prompt-dialog"]').getByRole("button", { name: "Close" }).click();
+  await expect(this.page.locator('[data-testid="doc-prompt-dialog"]')).toHaveCount(0, { timeout: 5000 });
+});
+
+Then("the documentation analysis prompt should read {string}", async function (this: CustomWorld, promptText: string) {
+  await expect(this.page.locator('[data-testid="doc-prompt-dialog-text"]')).toHaveValue(promptText, { timeout: 5000 });
+});
+
+Then("the documentation analysis prompt dialog should say {string}", async function (this: CustomWorld, message: string) {
+  await expect(this.page.locator('[data-testid="doc-prompt-dialog-notice"]')).toContainText(message, { timeout: 5000 });
+});
+
+Then(
+  "the {string} prompt should have been saved from version {int} as {string}",
+  async function (this: CustomWorld, key: string, version: number, content: string) {
+    expect(this.testContext.docAnalysisPromptSaves as PromptSave[]).toEqual([{ key, version, content }]);
+  }
+);
+
+Then("the documentation analysis should be requested again", async function (this: CustomWorld) {
+  const before = this.testContext.docAnalysisRequestsBeforeClose as number;
+  await expect.poll(() => (this.testContext.docAnalysisRequests as AnalysisWindow[]).length, { timeout: 10_000 }).toBeGreaterThan(before);
 });

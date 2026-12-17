@@ -71,8 +71,11 @@ public class SecurityConfig {
                         .requestMatchers("/elevate/enabled", "/summary/enabled", "/documentation-analysis/enabled")
                         .authenticated()
                         // Dashboards, the Support Summary and Documentation Analysis pages, the
-                        // read-only prompt texts the View Prompts dialog shows and the team groups its
-                        // selector lists are open to leadership or support engineers.
+                        // read-only prompt texts the View Prompts dialog shows, the documentation
+                        // analysis prompts and the team groups its selector lists are open to
+                        // leadership or support engineers. Saving a documentation analysis prompt has
+                        // the page's roles; each save has a window's tickets classified again, which
+                        // max-tickets-per-day does not limit.
                         // /summary is deliberately not support-engineer-only: serving it triggers the
                         // backfill server-side, so leadership must reach it without the /analysis/run
                         // permission; /documentation-analysis starts its run the same way. Neither is
@@ -86,6 +89,7 @@ public class SecurityConfig {
                                 "/summary/prompt",
                                 "/summary/team-groups",
                                 "/documentation-analysis",
+                                "/documentation-analysis/prompts/**",
                                 "/analysis/prompt")
                         .hasAnyRole("LEADERSHIP", "SUPPORT_ENGINEER")
                         // Free-text rating feedback can name people and, when the submitter opted in, link to
@@ -129,6 +133,8 @@ public class SecurityConfig {
         };
         handlers.put(PathPatternRequestMatcher.withDefaults().matcher("/analysis/prompt"), jsonForbidden);
         handlers.put(PathPatternRequestMatcher.withDefaults().matcher("/summary/prompt"), jsonForbidden);
+        handlers.put(
+                PathPatternRequestMatcher.withDefaults().matcher("/documentation-analysis/prompts/**"), jsonForbidden);
         return new RequestMatcherDelegatingAccessDeniedHandler(handlers, new AccessDeniedHandlerImpl());
     }
 
