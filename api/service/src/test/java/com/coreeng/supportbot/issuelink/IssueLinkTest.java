@@ -12,7 +12,7 @@ class IssueLinkTest {
     @CsvSource({
         "https://github.com/org/repo/issues/123, org/repo#123",
         "https://github.com/org/repo.name/issues/7#issuecomment-1, org/repo.name#7",
-        "https://example.atlassian.net/browse/KEY-45, KEY-45",
+        "https://tracker.example.com/browse/KEY-45, KEY-45",
         "https://jira.example.com/jira/browse/AB_C-9?focusedId=1, AB_C-9",
         "https://github.com/org/repo/pull/12, github.com/org/repo/pull/12",
         "https://Example.com/docs/page/, example.com/docs/page",
