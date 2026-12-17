@@ -52,7 +52,8 @@ public class DocAnalysisPromptService {
      * @param key the {@link DocAnalysisPrompt#key()} of one of {@link #prompts()}
      * @param expectedVersion the version in use when the text was written, or null when none was
      * @throws UnknownDocAnalysisPromptException when the analysis sends no prompt with that key
-     * @throws InvalidDocAnalysisPromptException when the text is blank or longer than {@link #MAX_CHARACTERS}
+     * @throws InvalidDocAnalysisPromptException when the text is blank, holds a null character or is longer than
+     *     {@link #MAX_CHARACTERS}
      * @throws AnalysisPromptConflictException when another version has been put in use since
      */
     public DocAnalysisPrompt save(String key, @Nullable Integer expectedVersion, String content) {
@@ -62,6 +63,10 @@ public class DocAnalysisPromptService {
                 .orElseThrow(() -> new UnknownDocAnalysisPromptException(key));
         if (content.isBlank()) {
             throw new InvalidDocAnalysisPromptException("The prompt must not be empty.");
+        }
+        if (content.indexOf('\u0000') >= 0) {
+            // PostgreSQL text cannot hold it, so the save would fail in the database.
+            throw new InvalidDocAnalysisPromptException("The prompt must not contain a null character.");
         }
         if (content.length() > MAX_CHARACTERS) {
             throw new InvalidDocAnalysisPromptException("The prompt is " + content.length()

@@ -154,14 +154,17 @@ descriptions of the pages that answer those questions.
 
 The page's **Prompts** button opens a dialog that shows the prompts the analysis sends as it is
 configured, and saves an edit of one as its next version: the classification prompt, and with
-`context-mode: routed` the routing prompt too. Leadership and support engineers can both save,
-as either can already start a run by opening the page.
+`context-mode: routed` the routing prompt too. Leadership and support engineers can both save:
+the dialog has the page's roles.
 
 - **A save takes effect at once and makes every earlier result stale**, as any change to a prompt
   does (see [Size, context and timeouts](#size-context-and-timeouts)). The page loads its window
   again when the dialog closes, which starts the run that classifies it under the new text.
-  `max-tickets-per-day` still caps what that costs in any 24 hours. A run that is active during a
-  save classifies its remaining tickets with the new text.
+  A run that is active during a save classifies its remaining tickets with the new text.
+- **`max-tickets-per-day` does not limit what saves cost.** It counts tickets, and a ticket
+  classified again within the 24 hours counts once (see [Cost and rate limits](#cost-and-rate-limits)),
+  so every save has the window's tickets classified again in full, however many saves there are in
+  a day. Nothing else limits saves, and a save does not record who made it.
 - **Earlier versions are kept.** Each save adds a row to `analysis_prompt` with the next version
   number for its type and moves `is_in_use` to it. To go back, paste the earlier text into the
   dialog and save it, or move the flag by hand:
@@ -176,10 +179,10 @@ as either can already start a run by opening the page.
 
 - **Two people editing at once.** A save names the version it was written against. If someone
   else saved first, it is refused, and the dialog keeps the text and offers the latest version.
-- **Limits.** A prompt must not be empty or longer than 20,000 characters, since it counts
-  against `target-input-tokens` for every ticket. Nothing else is checked: the classification
-  prompt must still ask for the JSON answer the bot reads, or every ticket fails with
-  `invalid_response`. In the routing prompt, `{{max_areas}}` is replaced with
+- **Limits.** A prompt must not be empty, hold a null character or be longer than 20,000
+  characters, since it counts against `target-input-tokens` for every ticket. What it says is not
+  checked: the classification prompt must still ask for the JSON answer the bot reads, or every
+  ticket fails with `invalid_response`. In the routing prompt, `{{max_areas}}` is replaced with
   `routed.max-areas-per-ticket`.
 - **A migration that seeds a new version** of either prompt must number it after the highest
   version already there (`SELECT max(version) + 1 ...`), not with a fixed number: saves from the

@@ -28,13 +28,10 @@ public class JdbcAnalysisPromptRepository implements AnalysisPromptRepository {
     @Override
     @Transactional
     public AnalysisPrompt replaceInUse(AnalysisPromptType type, @Nullable Integer expectedVersion, String content) {
-        // Two saves at once would both read the same version in use. Locking the type's rows makes the
-        // second wait, and the reads below then see what the first committed.
-        dsl.select(ANALYSIS_PROMPT.ID)
-                .from(ANALYSIS_PROMPT)
-                .where(ANALYSIS_PROMPT.TYPE.eq(type.dbValue()))
-                .forUpdate()
-                .fetch();
+        // Two saves at once would both read the same version in use. A lock on the type, held until
+        // the transaction ends, makes the second wait, and the reads below then see what the first
+        // committed. Locking the type's rows would not do: a type can have none.
+        dsl.fetch("select pg_advisory_xact_lock(hashtext(?))", "analysis_prompt:" + type.dbValue());
         AnalysisPrompt inUse = findInUse(type);
         Integer inUseVersion = inUse == null ? null : inUse.version();
         if (!Objects.equals(inUseVersion, expectedVersion)) {

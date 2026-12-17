@@ -1,5 +1,6 @@
 package com.coreeng.supportbot.analysis;
 
+import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -15,6 +16,7 @@ import javax.sql.DataSource;
 import org.jooq.DSLContext;
 import org.jooq.SQLDialect;
 import org.jooq.impl.DSL;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -393,6 +395,27 @@ class AnalysisPromptRepositoryPostgresTest {
 
     @Test
     void replaceInUse_letsOnlyOneOfTwoSavesAtOnceWin() throws Exception {
+        assertOnlyOneOfTwoSavesAtOnceWins(SEEDED_ROUTING_VERSION);
+    }
+
+    @Test
+    void replaceInUse_letsOnlyOneOfTwoFirstSavesAtOnceWin() throws Exception {
+        String seeded = jdbcTemplate.queryForObject(
+                "SELECT content FROM analysis_prompt WHERE type = 'documentation_routing' AND version = ?",
+                String.class,
+                SEEDED_ROUTING_VERSION);
+        jdbcTemplate.update("DELETE FROM analysis_prompt WHERE type = 'documentation_routing'");
+        try {
+            assertOnlyOneOfTwoSavesAtOnceWins(null);
+        } finally {
+            // Flyway will not seed the row again, and the baseline the other tests restore needs it.
+            jdbcTemplate.update("DELETE FROM analysis_prompt WHERE type = 'documentation_routing'");
+            insertPrompt(
+                    AnalysisPromptType.DOCUMENTATION_ROUTING, SEEDED_ROUTING_VERSION, requireNonNull(seeded), true);
+        }
+    }
+
+    private void assertOnlyOneOfTwoSavesAtOnceWins(@Nullable Integer expectedVersion) throws Exception {
         int savers = 2;
         CyclicBarrier together = new CyclicBarrier(savers);
         ExecutorService executor = Executors.newFixedThreadPool(savers);
@@ -402,8 +425,7 @@ class AnalysisPromptRepositoryPostgresTest {
                 String content = "edit " + saver;
                 saves.add(executor.submit(() -> {
                     together.await(10, TimeUnit.SECONDS);
-                    return repository.replaceInUse(
-                            AnalysisPromptType.DOCUMENTATION_ROUTING, SEEDED_ROUTING_VERSION, content);
+                    return repository.replaceInUse(AnalysisPromptType.DOCUMENTATION_ROUTING, expectedVersion, content);
                 }));
             }
 

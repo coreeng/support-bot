@@ -17,9 +17,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * The Documentation Analysis page's prompts. A save makes every result stale, so the next request
- * for a window starts a run over it: its roles are therefore those of the page, which can start one
- * too.
+ * The Documentation Analysis page's prompts, open to the page's roles. A save makes every result
+ * stale, so the next request for a window classifies its tickets again. {@code max-tickets-per-day}
+ * does not limit that: it counts tickets, and one classified again within the day counts once.
  */
 @RestController
 @RequestMapping("/documentation-analysis/prompts")

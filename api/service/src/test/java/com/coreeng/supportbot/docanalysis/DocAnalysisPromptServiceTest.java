@@ -113,6 +113,14 @@ class DocAnalysisPromptServiceTest {
     }
 
     @Test
+    void refusesAPromptHoldingANullCharacter() {
+        assertThatThrownBy(() -> service.save(CLASSIFICATION, 1, "Classify.\u0000"))
+                .isInstanceOf(InvalidDocAnalysisPromptException.class)
+                .hasMessage("The prompt must not contain a null character.");
+        verify(analysisService, never()).replaceInUsePrompt(any(), any(), any());
+    }
+
+    @Test
     void refusesAPromptOverTheGreatestLength() {
         String content = "x".repeat(DocAnalysisPromptService.MAX_CHARACTERS + 1);
 

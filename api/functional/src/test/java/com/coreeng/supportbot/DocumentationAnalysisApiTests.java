@@ -55,6 +55,9 @@ public class DocumentationAnalysisApiTests {
     // Neither LEADERSHIP nor SUPPORT_ENGINEER (see SummaryApiTests).
     private static final String NON_PAGE_ROLE = "escalation";
 
+    /** No prompt has this version, so a save sent with it stores nothing even if a refusal under test fails. */
+    private static final int NEVER_IN_USE = 0;
+
     // Configured in application-functionaltests.yaml.
     private static final String REPOSITORY = "test-org/documentation";
     private static final String COMMIT = "0123456789abcdef0123456789abcdef01234567";
@@ -102,7 +105,7 @@ public class DocumentationAnalysisApiTests {
     void prompts_return403_forARoleWithoutThePage() {
         assertThat(supportBotClient.getStatusCodeAsRole("/documentation-analysis/prompts", NON_PAGE_ROLE))
                 .isEqualTo(403);
-        assertThat(savePromptAs(NON_PAGE_ROLE, "documentation_classification", 1, "Another prompt.")
+        assertThat(savePromptAs(NON_PAGE_ROLE, "documentation_classification", NEVER_IN_USE, "Another prompt.")
                         .statusCode())
                 .isEqualTo(403);
     }
@@ -126,8 +129,8 @@ public class DocumentationAnalysisApiTests {
 
     @Test
     void savingAPrompt_returns400_forAnEmptyOne_and404_forOneTheAnalysisDoesNotSend() {
-        var empty = savePromptAs(SUPPORT_ENGINEER_ROLE, "documentation_classification", 1, "  ");
-        var notSent = savePromptAs(SUPPORT_ENGINEER_ROLE, "documentation_routing", 1, "Another prompt.");
+        var empty = savePromptAs(SUPPORT_ENGINEER_ROLE, "documentation_classification", NEVER_IN_USE, "  ");
+        var notSent = savePromptAs(SUPPORT_ENGINEER_ROLE, "documentation_routing", NEVER_IN_USE, "Another prompt.");
 
         assertThat(empty.statusCode()).isEqualTo(400);
         assertThat(empty.jsonPath().getString("code")).isEqualTo("DOCUMENTATION_ANALYSIS_PROMPT_INVALID");
