@@ -9,6 +9,7 @@ import static com.slack.api.model.block.composition.BlockCompositions.plainText;
 import static com.slack.api.model.block.element.BlockElements.button;
 import static java.lang.String.format;
 
+import com.coreeng.supportbot.issuelink.IssueLink;
 import com.coreeng.supportbot.slack.client.SimpleSlackMessage;
 import com.coreeng.supportbot.slack.client.SlackMessage;
 import com.google.common.collect.ImmutableList;
@@ -27,6 +28,8 @@ public class TicketCreatedMessageMapper {
     private static final String RED_HEX = "#ff000d";
     private static final String PURPLE_HEX = "#b200ed";
     private static final String GREEN_HEX = "#00ff00";
+    // Below Slack's 3000-character limit for a text object, leaving room for "· N more".
+    private static final int MAX_ISSUE_LINKS_TEXT_LENGTH = 2950;
 
     private final TicketSummaryViewMapper summaryViewMapper;
     private final EscalateViewMapper escalateViewMapper;
@@ -52,6 +55,9 @@ public class TicketCreatedMessageMapper {
         String title = message.status().label() + ": " + formatSlackDate(message.statusChangedDate());
         ImmutableList.Builder<LayoutBlock> blocks = ImmutableList.builder();
         blocks.add(divider(), section(s -> s.text(markdownText(title))));
+        if (!message.issueLinks().isEmpty()) {
+            blocks.add(context(List.of(markdownText(renderIssueLinks(message.issueLinks())))));
+        }
         ImmutableList.Builder<BlockElement> secondaryButtons = ImmutableList.builder();
         secondaryButtons.add(button(b -> b.actionId(TicketOperation.summaryView.actionId())
                 .value(summaryViewMapper.createTriggerInput(new TicketSummaryViewInput(message.ticketId())))
@@ -61,6 +67,9 @@ public class TicketCreatedMessageMapper {
                     .value(escalateViewMapper.createTriggerInput(new TicketEscalateInput(message.ticketId())))
                     .text(plainText("Escalate"))));
         }
+        secondaryButtons.add(button(b -> b.actionId(TicketOperation.linkIssues.actionId())
+                .value(String.valueOf(message.ticketId().id()))
+                .text(plainText("Link Issues"))));
         blocks.add(actions(secondaryButtons.build()), context(List.of(plainText(t -> t.text(
                         ":pushpin: Options above supplied for Support engineers. Please ignore...")
                 .emoji(true)))));
@@ -74,6 +83,23 @@ public class TicketCreatedMessageMapper {
                             case closed -> RED_HEX;
                         })
                 .build());
+    }
+
+    /** The "Tracked in" line, ending in "· N more" where the next link would pass Slack's 3000-character limit. */
+    private static String renderIssueLinks(ImmutableList<IssueLink> issueLinks) {
+        StringBuilder text = new StringBuilder(":link: Tracked in ")
+                .append(issueLinks.getFirst().slackLink());
+        for (int i = 1; i < issueLinks.size(); i++) {
+            String link = " · " + issueLinks.get(i).slackLink();
+            if (text.length() + link.length() > MAX_ISSUE_LINKS_TEXT_LENGTH) {
+                return text.append(" · ")
+                        .append(issueLinks.size() - i)
+                        .append(" more")
+                        .toString();
+            }
+            text.append(link);
+        }
+        return text.toString();
     }
 
     private String formatSlackDate(Instant instant) {

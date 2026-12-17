@@ -1,6 +1,7 @@
 package com.coreeng.supportbot.ticket.rest;
 
 import com.coreeng.supportbot.escalation.rest.EscalationUI;
+import com.coreeng.supportbot.issuelink.IssueLink;
 import com.coreeng.supportbot.slack.MessageTs;
 import com.coreeng.supportbot.teams.rest.TeamUI;
 import com.coreeng.supportbot.ticket.TicketId;
@@ -37,6 +38,9 @@ public class TicketUI {
     private boolean ratingSubmitted;
 
     @Nullable private String assignedTo;
+
+    @Builder.Default
+    private ImmutableList<IssueLink> issueLinks = ImmutableList.of();
 
     public record Query(
             @Nullable String link,

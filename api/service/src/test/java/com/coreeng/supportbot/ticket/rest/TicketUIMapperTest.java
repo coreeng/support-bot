@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -14,6 +15,8 @@ import static org.mockito.Mockito.when;
 import com.coreeng.supportbot.analysis.AnalysisRepository;
 import com.coreeng.supportbot.config.TicketAssignmentProps;
 import com.coreeng.supportbot.escalation.rest.EscalationUIMapper;
+import com.coreeng.supportbot.issuelink.IssueLink;
+import com.coreeng.supportbot.issuelink.IssueLinkRepository;
 import com.coreeng.supportbot.slack.MessageTs;
 import com.coreeng.supportbot.slack.SlackException;
 import com.coreeng.supportbot.slack.SlackId;
@@ -63,6 +66,9 @@ public class TicketUIMapperTest {
     @Mock
     private TicketAssignmentProps assignmentProps;
 
+    @Mock
+    private IssueLinkRepository issueLinkRepository;
+
     private TicketUIMapper ticketUIMapper;
 
     @BeforeEach
@@ -74,7 +80,37 @@ public class TicketUIMapperTest {
                 teamService,
                 teamUIMapper,
                 supportTeamService,
-                assignmentProps);
+                assignmentProps,
+                issueLinkRepository);
+        lenient().when(issueLinkRepository.findByTicketId(any())).thenReturn(ImmutableList.of());
+        lenient().when(issueLinkRepository.findByTicketIds(any())).thenReturn(ImmutableMap.of());
+    }
+
+    @Test
+    void mapsIssueLinksWithLabels() {
+        Ticket ticket = Ticket.builder()
+                .id(new TicketId(1))
+                .channelId("C123")
+                .queryTs(MessageTs.of("123.456"))
+                .status(TicketStatus.closed)
+                .tags(ImmutableList.of())
+                .lastInteractedAt(Instant.now())
+                .statusLog(ImmutableList.of(new Ticket.StatusLog(TicketStatus.opened, Instant.now())))
+                .build();
+        when(analysisRepository.findSummariesByTicketIds(any())).thenReturn(ImmutableMap.of());
+        when(issueLinkRepository.findByTicketIds(any()))
+                .thenReturn(ImmutableMap.of(
+                        new TicketId(1),
+                        ImmutableList.of("https://github.com/org/repo/issues/12", "https://example.com/browse/KEY-3")));
+
+        ImmutableList<TicketUI> result =
+                ticketUIMapper.mapToUIList(ImmutableList.of(new DetailedTicket(ticket, ImmutableList.of())));
+
+        assertEquals(
+                ImmutableList.of(
+                        new IssueLink("https://github.com/org/repo/issues/12", "org/repo#12"),
+                        new IssueLink("https://example.com/browse/KEY-3", "KEY-3")),
+                result.getFirst().issueLinks());
     }
 
     @Test

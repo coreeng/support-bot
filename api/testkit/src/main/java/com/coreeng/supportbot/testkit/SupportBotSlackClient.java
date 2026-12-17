@@ -8,7 +8,6 @@ import io.restassured.response.ValidatableResponse;
 import java.util.Map;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
-import org.apache.commons.lang3.RandomStringUtils;
 import org.apache.commons.text.StringEscapeUtils;
 import org.apache.commons.text.StringSubstitutor;
 
@@ -292,12 +291,11 @@ public class SupportBotSlackClient {
 
     private String createViewSubmittedPayload(RawViewSubmission rawViewSubmission) {
         String valuesJson = rawViewSubmission.values().stream()
-                .map(value -> String.format(
-                        """
+                .map(value -> String.format("""
                 "%s": {
                     "%s": %s
                 }
-                """, RandomStringUtils.secure().nextAlphabetic(5), value.name(), value.renderJson()))
+                """, value.blockId(), value.name(), value.renderJson()))
                 .collect(Collectors.joining(","));
         return StringSubstitutor.replace(
                 """

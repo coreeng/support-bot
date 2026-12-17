@@ -12,10 +12,16 @@ The home page shows all support tickets across the teams you have access to (the
 
 You can:
 - Browse and filter tickets by date, status, team, impact, and tag
-- Click a ticket to open its detail view, which shows the original Slack message, an AI summary, status history, and any escalations on that ticket
+- Click a ticket to open its detail view, which shows the original Slack message, an AI summary, status history, any escalations, and any issues the ticket is linked to
 - Follow the "Open in Slack" link in the detail view to jump directly to the original thread
 
 You cannot edit ticket fields. The detail modal is read-only — fields like status, tags, and impact are displayed but not editable. Only support engineers can make changes.
+
+### Linked issues
+
+When support links a ticket to an issue tracking the work, the issue shows on the bot's message in your Slack thread, marked `🔗 Tracked in`, and in the ticket's detail view. Opening an issue requires access to the tracker it lives in.
+
+The **Issues from Tickets** tab on the home page, next to **Tickets**, lists every issue that tickets were linked to in the selected period, with the tickets and teams behind each one. It starts on the team you view as in the sidebar, showing the issues your team's tickets are linked to, including ones other teams raised too. Choose **All Teams** under **Team**, or clear the filter, to see every team's issues. The filters are kept in the page's link, so you can share what you're looking at.
 
 ### Escalations
 

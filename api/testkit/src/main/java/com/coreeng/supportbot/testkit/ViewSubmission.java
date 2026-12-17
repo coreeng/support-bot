@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.collect.ImmutableList;
 import java.util.stream.Collectors;
+import org.apache.commons.lang3.RandomStringUtils;
 
 public interface ViewSubmission {
     String triggerId();
@@ -20,6 +21,24 @@ public interface ViewSubmission {
         String name();
 
         String renderJson();
+
+        /** The input block holding the value; random unless the view reads values by block id. */
+        default String blockId() {
+            return RandomStringUtils.secure().nextAlphabetic(5);
+        }
+    }
+
+    /** A value submitted from a block with a known id. */
+    record BlockValue(String blockId, Value value) implements Value {
+        @Override
+        public String name() {
+            return value.name();
+        }
+
+        @Override
+        public String renderJson() {
+            return value.renderJson();
+        }
     }
 
     record StaticSelectValue(String name, String value) implements Value {

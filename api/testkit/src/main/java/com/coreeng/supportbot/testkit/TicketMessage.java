@@ -11,6 +11,7 @@ import com.github.tomakehurst.wiremock.client.MappingBuilder;
 import com.github.tomakehurst.wiremock.http.FormParameter;
 import com.github.tomakehurst.wiremock.matching.AnythingPattern;
 import com.github.tomakehurst.wiremock.stubbing.ServeEvent;
+import com.google.common.collect.ImmutableList;
 import com.jayway.jsonpath.JsonPath;
 import java.io.IOException;
 import java.time.Instant;
@@ -18,6 +19,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import lombok.Builder;
 import lombok.Getter;
 import org.apache.commons.text.StringSubstitutor;
@@ -27,6 +29,7 @@ import org.apache.commons.text.StringSubstitutor;
 public class TicketMessage {
     public static final String FULL_SUMMARY_BUTTON_ACTION_ID = "ticket-summary-view";
     public static final String ESCALATE_BUTTON_ACTION_ID = "ticket-escalate";
+    public static final String LINK_ISSUES_BUTTON_ACTION_ID = "ticket-link-issues";
 
     private final long ticketId;
     private final String channelId;
@@ -49,6 +52,17 @@ public class TicketMessage {
         private static final Pattern HEADER_REGEX = Pattern.compile("^Ticket Created: ID-(?<id>\\d+)$");
         private static final Pattern STATUS_REGEX = Pattern.compile(
                 "^(?<status>Opened|Closed): <!date\\^(?<ts>[^\\^]+)\\^\\{date_short_pretty} at \\{time}\\|(?<tsString>[^>]+)>$");
+
+        private final ImmutableList<SupportBotClient.IssueLink> expectedIssueLinks;
+
+        public Receiver() {
+            this(ImmutableList.of());
+        }
+
+        /** Expects the card's "Tracked in" line to list exactly these links, in order. */
+        public Receiver(ImmutableList<SupportBotClient.IssueLink> expectedIssueLinks) {
+            this.expectedIssueLinks = expectedIssueLinks;
+        }
 
         @Override
         public MappingBuilder configureStub(MappingBuilder stubBuilder) {
@@ -110,6 +124,7 @@ public class TicketMessage {
 
             // Build button elements dynamically based on ticket status
             String buttonElements = buildButtonElements(ticketId, expectedStatus);
+            String issueLinksBlock = buildIssueLinksBlock();
 
             String expectedJson = StringSubstitutor.replace(
                     """
@@ -127,7 +142,7 @@ public class TicketMessage {
                            "type": "mrkdwn",
                            "text": "#{json-unit.ignore}"
                          }
-                       },
+                       },${issueLinksBlock}
                        {
                          "type": "actions",
                          "elements": ${buttonElements}
@@ -144,7 +159,14 @@ public class TicketMessage {
                        }
                      ]
                    }
-                ]""", Map.of("expectedColor", expectedStatus.colorHex(), "buttonElements", buttonElements));
+                ]""",
+                    Map.of(
+                            "expectedColor",
+                            expectedStatus.colorHex(),
+                            "buttonElements",
+                            buttonElements,
+                            "issueLinksBlock",
+                            issueLinksBlock));
 
             assertThatJson(attachmentsJson).isEqualTo(expectedJson);
 
@@ -198,10 +220,11 @@ public class TicketMessage {
                         },
                         "action_id": "ticket-escalate",
                         "value": "{\\"ticketId\\":%d}"
-                      }
-                    ]""", ticketId, ticketId);
+                      },
+                      %s
+                    ]""", ticketId, ticketId, linkIssuesButton(ticketId));
             } else {
-                // Closed ticket: only "Full Summary" button
+                // Closed ticket: "Full Summary" and "Link Issues" buttons
                 return String.format("""
                     [
                       {
@@ -212,9 +235,45 @@ public class TicketMessage {
                         },
                         "action_id": "ticket-summary-view",
                         "value": "{\\"ticketId\\":%d}"
-                      }
-                    ]""", ticketId);
+                      },
+                      %s
+                    ]""", ticketId, linkIssuesButton(ticketId));
             }
+        }
+
+        private static String linkIssuesButton(long ticketId) {
+            return String.format("""
+                {
+                  "type": "button",
+                  "text": {
+                    "type": "plain_text",
+                    "text": "Link Issues"
+                  },
+                  "action_id": "ticket-link-issues",
+                  "value": "%d"
+                }""", ticketId);
+        }
+
+        /** The optional "Tracked in" context block, with a trailing comma, or nothing when no links are expected. */
+        private String buildIssueLinksBlock() throws JsonProcessingException {
+            if (expectedIssueLinks.isEmpty()) {
+                return "";
+            }
+            String text = ":link: Tracked in "
+                    + expectedIssueLinks.stream()
+                            .map(link -> "<" + link.url() + "|" + link.label() + ">")
+                            .collect(Collectors.joining(" · "));
+            return String.format("""
+
+                       {
+                         "type": "context",
+                         "elements": [
+                           {
+                             "type": "mrkdwn",
+                             "text": %s
+                           }
+                         ]
+                       },""", OBJECT_MAPPER.writeValueAsString(text));
         }
 
         public record AttachmentView(Instant statusChangedAt, Ticket.Status status) {}

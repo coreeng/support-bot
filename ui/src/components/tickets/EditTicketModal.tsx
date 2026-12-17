@@ -19,7 +19,7 @@ import SlackMessageRenderer from "@/components/ui/SlackMessageRenderer";
 import { useAuth } from "@/hooks/useAuth";
 import { useAssignmentEnabled, useRegistry, useSupportMembers, useTeamSuggestions, useTenantTeams, useTicket } from "@/lib/hooks";
 import { Escalation, SupportMember, TicketImpact, TicketTag, TicketWithLogs } from "@/lib/types";
-import { AlertCircle, Slack, Ticket } from "lucide-react";
+import { AlertCircle, ExternalLink, Slack, Ticket } from "lucide-react";
 import { useEffect, useState } from "react";
 
 interface EditTicketModalProps {
@@ -270,6 +270,32 @@ export default function EditTicketModal({ ticketId, open, onOpenChange, onSucces
                   </ul>
                 ) : (
                   <div className="text-muted-foreground flex h-9 items-center px-3">No escalations</div>
+                )}
+              </div>
+            </div>
+
+            {/* Linked Issues */}
+            <div className="space-y-1.5">
+              <Label className="text-foreground text-sm font-medium">Linked Issues</Label>
+              <div className="bg-muted/40 rounded-md border text-sm">
+                {displayTicket.issueLinks?.length ? (
+                  <ul className="divide-y">
+                    {displayTicket.issueLinks.map((link) => (
+                      <li key={link.url} className="flex h-9 items-center px-3">
+                        <a
+                          href={link.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-primary inline-flex items-center gap-1.5 font-medium hover:underline"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5" />
+                          {link.label}
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <div className="text-muted-foreground flex h-9 items-center px-3">No linked issues</div>
                 )}
               </div>
             </div>

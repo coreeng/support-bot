@@ -72,7 +72,21 @@ export type TicketWithLogs = {
   logs?: TicketLog[];
   ratingSubmitted?: boolean;
   assignedTo?: string | null;
+  issueLinks?: IssueLink[];
 };
+
+/** An issue, in any tracker, that a ticket is linked to. */
+export type IssueLink = {
+  url: string;
+  label: string;
+};
+
+/** One issue with every ticket linked to it. */
+export interface LinkedIssue extends IssueLink {
+  lastLinkedAt: string;
+  /** Each linked ticket, with the teams it was escalated to (empty when it wasn't escalated). */
+  tickets: { id: string; status: string; team: string | null; linkedAt: string; escalatedTo?: string[] }[];
+}
 
 export type TicketTeam = {
   name: string;

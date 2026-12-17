@@ -7,7 +7,8 @@ import org.jspecify.annotations.Nullable;
 @Getter
 public enum TicketOperation {
     summaryView("ticket-summary-view"),
-    escalate("ticket-escalate");
+    escalate("ticket-escalate"),
+    linkIssues("ticket-link-issues");
 
     public static final Pattern NAME_PATTERN = Pattern.compile("^ticket-.*$");
 

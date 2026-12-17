@@ -31,6 +31,12 @@ Escalations can be resolved in the UI by updating the parent ticket's status to 
 
 > This is a known limitation: `ROLE_ESCALATION` does not currently grant the ability to mark individual escalations resolved without also holding the support engineer role. See the ADR at `docs/adr/adr-003-rework-view-permissions.md` for background.
 
+## Linking issues
+
+If your team creates an issue for an escalated ticket, in whatever tracker you use, click **Link Issues** on the bot's message in the ticket's thread and paste the issue URL. You can do this for any ticket escalated to your team, even without `ROLE_SUPPORT_ENGINEER`. The link shows on the bot's message in the thread and in the ticket's detail view. See the support engineer guide for details.
+
+To see every issue linked to tickets escalated to your team, open the **Issues from Tickets** tab on the home page while viewing as your team in the sidebar: it starts on **Escalated To** set to your team. Choose **All Teams** under **Escalated To** to see every issue.
+
 ## Getting access
 
 `ROLE_ESCALATION` membership is resolved differently from other roles — it goes through platform identity sources (Azure, GCP, or Kubernetes) rather than a direct Slack group lookup. Contact whoever manages your deployment to confirm which identity source is used and how to add members.

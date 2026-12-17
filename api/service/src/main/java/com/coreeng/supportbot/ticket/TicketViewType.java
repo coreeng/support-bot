@@ -10,7 +10,8 @@ import org.jspecify.annotations.Nullable;
 public enum TicketViewType {
     summary("ticket-summary"),
     summaryConfirm("ticket-summary-confirm"),
-    escalate("ticket-escalate");
+    escalate("ticket-escalate"),
+    linkIssues("ticket-link-issues");
 
     public static final Pattern NAME_PATTERN = Pattern.compile("^ticket-.*$");
 
