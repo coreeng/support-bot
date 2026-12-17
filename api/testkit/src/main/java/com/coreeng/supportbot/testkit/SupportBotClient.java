@@ -19,7 +19,9 @@ import io.restassured.specification.RequestSpecification;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
@@ -149,6 +151,29 @@ public class SupportBotClient {
             LocalDate weekStart,
             String feedback,
             @Nullable Long ticketId) {}
+
+    /** Issues linked to tickets within the dates, with the tickets linked to them. */
+    public ImmutableList<LinkedIssueResponse> issueLinks(LocalDate dateFrom, LocalDate dateTo) {
+        return ImmutableList.copyOf(request()
+                .queryParam("dateFrom", dateFrom.toString())
+                .queryParam("dateTo", dateTo.toString())
+                .when()
+                .get(baseUrl + "/issue-links")
+                .then()
+                .log()
+                .ifValidationFails(LogDetail.ALL, true)
+                .statusCode(200)
+                .extract()
+                .as(LinkedIssueResponse[].class));
+    }
+
+    public record IssueLink(String url, String label) {}
+
+    public record LinkedIssueResponse(
+            String url, String label, Instant lastLinkedAt, ImmutableList<LinkedTicketResponse> tickets) {}
+
+    public record LinkedTicketResponse(
+            long id, String status, @Nullable String team, Instant linkedAt) {}
 
     public TicketResponse updateTicket(long ticketId, UpdateTicketRequest request) {
         return request()
@@ -465,6 +490,19 @@ public class SupportBotClient {
                     .statusCode(200);
         }
 
+        /** Deletes the issues with these URLs, and every ticket's links to them. */
+        public void cleanupIssues(Collection<String> urls) {
+            request()
+                    .when()
+                    .contentType(JSON)
+                    .body(Map.of("urls", List.copyOf(urls)))
+                    .post(baseUrl + "/test/issue-links/cleanup")
+                    .then()
+                    .log()
+                    .ifValidationFails(LogDetail.ALL, true)
+                    .statusCode(200);
+        }
+
         public PrTrackingRecordResponse createPrTrackingRecord(PrTrackingToCreate request) {
             return request()
                     .when()
@@ -530,6 +568,7 @@ public class SupportBotClient {
         private boolean escalated;
         private ImmutableList<@NonNull Escalation> escalations;
         private String assignedTo;
+        private ImmutableList<@NonNull IssueLink> issueLinks;
     }
 
     public record QueryResponse(String link, Instant date, MessageTs ts, String text) {}

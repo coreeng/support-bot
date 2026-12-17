@@ -5,6 +5,8 @@ import static com.google.common.collect.ImmutableList.toImmutableList;
 import com.coreeng.supportbot.analysis.AnalysisRepository;
 import com.coreeng.supportbot.config.TicketAssignmentProps;
 import com.coreeng.supportbot.escalation.rest.EscalationUIMapper;
+import com.coreeng.supportbot.issuelink.IssueLink;
+import com.coreeng.supportbot.issuelink.IssueLinkRepository;
 import com.coreeng.supportbot.slack.SlackException;
 import com.coreeng.supportbot.slack.SlackId;
 import com.coreeng.supportbot.slack.client.SlackClient;
@@ -36,29 +38,38 @@ public class TicketUIMapper {
     private final TeamUIMapper teamUIMapper;
     private final SupportTeamService supportTeamService;
     private final TicketAssignmentProps assignmentProps;
+    private final IssueLinkRepository issueLinkRepository;
 
     public TicketUI mapToUI(DetailedTicket ticket) {
         return mapToUI(ticket, null);
     }
 
     public TicketUI mapToUI(DetailedTicket ticket, @Nullable String queryText) {
-        String summary = analysisRepository.findSummaryByTicketId(
-                Objects.requireNonNull(ticket.ticket().id()));
-        return mapToUIInternal(ticket, queryText, summary);
+        TicketId ticketId = Objects.requireNonNull(ticket.ticket().id());
+        String summary = analysisRepository.findSummaryByTicketId(ticketId);
+        return mapToUIInternal(ticket, queryText, summary, issueLinkRepository.findByTicketId(ticketId));
     }
 
-    /** Maps a batch of tickets, pre-fetching summaries to avoid N+1 queries. */
+    /** Maps a batch of tickets, pre-fetching summaries and issue links to avoid N+1 queries. */
     public ImmutableList<TicketUI> mapToUIList(ImmutableList<DetailedTicket> tickets) {
         ImmutableList<TicketId> ticketIds =
                 tickets.stream().map(dt -> dt.ticket().id()).collect(toImmutableList());
         ImmutableMap<TicketId, String> summaries = analysisRepository.findSummariesByTicketIds(ticketIds);
+        ImmutableMap<TicketId, ImmutableList<String>> issueLinks = issueLinkRepository.findByTicketIds(ticketIds);
         return tickets.stream()
                 .map(ticket -> mapToUIInternal(
-                        ticket, null, summaries.get(ticket.ticket().id())))
+                        ticket,
+                        null,
+                        summaries.get(ticket.ticket().id()),
+                        issueLinks.getOrDefault(ticket.ticket().id(), ImmutableList.of())))
                 .collect(toImmutableList());
     }
 
-    private TicketUI mapToUIInternal(DetailedTicket ticket, @Nullable String queryText, @Nullable String summary) {
+    private TicketUI mapToUIInternal(
+            DetailedTicket ticket,
+            @Nullable String queryText,
+            @Nullable String summary,
+            ImmutableList<String> issueLinkUrls) {
         String permalink = queryText != null ? resolveQueryPermalink(ticket) : null;
         return TicketUI.builder()
                 .id(Objects.requireNonNull(ticket.ticket().id()))
@@ -99,6 +110,7 @@ public class TicketUIMapper {
                                         .collect(toImmutableList()))
                 .ratingSubmitted(ticket.ticket().ratingSubmitted())
                 .assignedTo(getAssigneeEmail(ticket.ticket().assignedTo()))
+                .issueLinks(issueLinkUrls.stream().map(IssueLink::of).collect(toImmutableList()))
                 .build();
     }
 

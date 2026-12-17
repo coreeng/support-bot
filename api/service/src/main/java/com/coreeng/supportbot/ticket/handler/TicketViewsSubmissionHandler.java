@@ -3,6 +3,8 @@ package com.coreeng.supportbot.ticket.handler;
 import static com.slack.api.model.view.Views.view;
 import static java.util.Objects.requireNonNull;
 
+import com.coreeng.supportbot.issuelink.IssueLinkService;
+import com.coreeng.supportbot.issuelink.IssueLinksViewMapper;
 import com.coreeng.supportbot.rbac.RbacService;
 import com.coreeng.supportbot.slack.SlackId;
 import com.coreeng.supportbot.slack.SlackViewSubmitHandler;
@@ -35,6 +37,8 @@ public class TicketViewsSubmissionHandler implements SlackViewSubmitHandler {
     private final TicketConfirmSubmissionMapper confirmSubmissionMapper;
     private final ExecutorService executor;
     private final RbacService rbacService;
+    private final IssueLinkService issueLinkService;
+    private final IssueLinksViewMapper issueLinksViewMapper;
 
     @Override
     public Pattern getPattern() {
@@ -44,7 +48,11 @@ public class TicketViewsSubmissionHandler implements SlackViewSubmitHandler {
     @Override
     @SuppressWarnings("FutureReturnValueIgnored")
     public ViewSubmissionResponse apply(ViewSubmissionRequest request, ViewSubmissionContext context) {
-        if (!rbacService.isSupportBySlackId(SlackId.user(context.getRequestUserId()))) {
+        String callbackId = request.getPayload().getView().getCallbackId();
+        TicketViewType viewType = TicketViewType.fromCallbackIdOrNull(callbackId);
+        // Link Issues is also open to the escalated teams, so it checks its own permission.
+        if (viewType != TicketViewType.linkIssues
+                && !rbacService.isSupportBySlackId(SlackId.user(context.getRequestUserId()))) {
             log.atInfo()
                     .addArgument(context.getRequestUserId())
                     .log("Edit operation is not permitted for user({}), since it's not part of the support team");
@@ -54,8 +62,6 @@ public class TicketViewsSubmissionHandler implements SlackViewSubmitHandler {
             return new ViewSubmissionResponse();
         }
 
-        String callbackId = request.getPayload().getView().getCallbackId();
-        TicketViewType viewType = TicketViewType.fromCallbackIdOrNull(callbackId);
         switch (viewType) {
             case summary -> {
                 TicketSubmission ticketSubmission = ticketSummaryViewMapper.extractSubmittedValues(
@@ -100,12 +106,42 @@ public class TicketViewsSubmissionHandler implements SlackViewSubmitHandler {
                 executor.submit(() -> ticketProcessingService.escalate(escalateRequest));
                 return new ViewSubmissionResponse();
             }
+            case linkIssues -> {
+                var submission = issueLinksViewMapper.extractSubmittedValues(
+                        request.getPayload().getView());
+                String userId = context.getRequestUserId();
+                // Close the modal at once and do the work after, as Slack expects an answer within 3 seconds.
+                executor.submit(() -> linkIssues(submission, userId));
+                return new ViewSubmissionResponse();
+            }
             case null -> {
                 log.warn("Unexpected callbackId({})", callbackId);
                 return ViewSubmissionResponse.builder()
                         .errors(Map.of("Unexpected error occurred", ""))
                         .build();
             }
+        }
+    }
+
+    private void linkIssues(IssueLinksViewMapper.Submission submission, String userId) {
+        try {
+            if (!issueLinkService.canLink(userId, submission.ticketId())) {
+                // Rare: the modal only opens for users who can link, but membership can change while it's open.
+                log.atInfo()
+                        .addKeyValue("ticketId", submission.ticketId().id())
+                        .log("Link Issues submission is not permitted for this user");
+                issueLinkService.reportNotPermitted(submission.ticketId(), userId);
+                return;
+            }
+            // Lines that aren't links are skipped and reported to the user, not rejected in the modal.
+            issueLinkService.replace(submission.ticketId(), submission.urls(), submission.notifyThread(), userId);
+        } catch (RuntimeException e) {
+            log.atError()
+                    .setCause(e)
+                    .addKeyValue("ticketId", submission.ticketId().id())
+                    .log("Could not save the ticket's issue links");
+            // The modal has already closed, so tell the user here rather than leave them thinking it worked.
+            issueLinkService.reportNotSaved(submission.ticketId(), userId);
         }
     }
 }

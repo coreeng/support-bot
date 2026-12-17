@@ -24,6 +24,9 @@ import org.springframework.stereotype.Service;
  * <p>The response is a thread reply, or a reaction on the thread root or the escalation notice, from a member of the
  * escalated team: someone in the platform team with the same code as the escalation team, or in the Slack group the
  * escalation mentions. Only the first one is kept. See ADR-014.
+ *
+ * <p>The same membership check, {@link #isEscalatedTeamMember}, also decides who outside support may link a ticket to
+ * issues.
  */
 @Service
 @Slf4j
@@ -65,7 +68,7 @@ public class EscalationAckService {
             if (!at.isAfter(candidate.openedAt())) {
                 continue;
             }
-            if (!teamCodes.contains(candidate.team()) && !isInSlackGroup(candidate.team(), userId)) {
+            if (!isEscalatedTeamMember(candidate.team(), teamCodes, userId)) {
                 continue;
             }
             if (repository.markAcknowledged(candidate.id(), at)) {
@@ -75,6 +78,19 @@ public class EscalationAckService {
                         .log("Escalation acknowledged");
             }
         }
+    }
+
+    /**
+     * Whether the Slack user is a member of the escalation team: in the platform team with the same code, or in the
+     * Slack group mentioned on escalations to the team. Shared by acknowledgements and the Link Issues permission. The
+     * group's members are cached, so a change in the group can take a while to apply.
+     */
+    public boolean isEscalatedTeamMember(String teamCode, String userId) {
+        return isEscalatedTeamMember(teamCode, teamCodesOf(userId), userId);
+    }
+
+    private boolean isEscalatedTeamMember(String teamCode, ImmutableSet<String> userTeamCodes, String userId) {
+        return userTeamCodes.contains(teamCode) || isInSlackGroup(teamCode, userId);
     }
 
     /** The codes of the platform teams the Slack user belongs to; empty when they can't be resolved. */
@@ -95,7 +111,7 @@ public class EscalationAckService {
             log.atWarn()
                     .setCause(e)
                     .addKeyValue("userId", userId)
-                    .log("Could not resolve team membership for escalation acknowledgement");
+                    .log("Could not resolve the Slack user's team membership for an escalation team check");
             return ImmutableSet.of();
         }
     }
@@ -118,7 +134,7 @@ public class EscalationAckService {
             log.atWarn()
                     .setCause(e)
                     .addKeyValue("team", teamCode)
-                    .log("Could not fetch the escalation team's Slack group for escalation acknowledgement");
+                    .log("Could not fetch the escalation team's Slack group for an escalation team check");
             return false;
         }
     }

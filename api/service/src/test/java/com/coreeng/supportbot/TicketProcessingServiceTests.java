@@ -12,6 +12,8 @@ import com.coreeng.supportbot.config.SupportTeamProps;
 import com.coreeng.supportbot.config.TicketAssignmentProps;
 import com.coreeng.supportbot.escalation.EscalationInMemoryRepository;
 import com.coreeng.supportbot.escalation.EscalationQueryService;
+import com.coreeng.supportbot.issuelink.IssueLink;
+import com.coreeng.supportbot.issuelink.IssueLinkRepository;
 import com.coreeng.supportbot.prtracking.PrDetectionOutcome;
 import com.coreeng.supportbot.prtracking.PrDetectionService;
 import com.coreeng.supportbot.rbac.RbacService;
@@ -67,6 +69,9 @@ public class TicketProcessingServiceTests {
     @Mock
     private RbacService rbacService;
 
+    @Mock
+    private IssueLinkRepository issueLinkRepository;
+
     private SlackTicketsProps slackTicketsProps;
     private TicketAssignmentProps assignmentProps;
     private SupportTeamProps supportTeamProps;
@@ -82,6 +87,7 @@ public class TicketProcessingServiceTests {
 
     @BeforeEach
     public void setUp() {
+        lenient().when(issueLinkRepository.findByTicketId(any())).thenReturn(ImmutableList.of());
         ZoneId timezone = ZoneId.of("UTC");
         escalationQueryService = new EscalationQueryService(new EscalationInMemoryRepository(timezone));
         ticketRepository = new TicketInMemoryRepository(escalationQueryService, timezone);
@@ -117,7 +123,8 @@ public class TicketProcessingServiceTests {
                 publisher,
                 prDetection,
                 rbacService,
-                supportTeamProps);
+                supportTeamProps,
+                issueLinkRepository);
     }
 
     @Test
@@ -555,6 +562,24 @@ public class TicketProcessingServiceTests {
     }
 
     @Test
+    public void statusChangeKeepsTheLinkedIssuesOnTheTicketCard() {
+        // given
+        Ticket ticket = createTrackedTicket();
+        TicketId ticketId = requireNonNull(ticket.id());
+        when(issueLinkRepository.findByTicketId(ticketId))
+                .thenReturn(ImmutableList.of("https://github.com/org/repo/issues/9"));
+
+        // when
+        ticketProcessingService.closeForPrResolution(ticketId, ImmutableList.of("pr-review"), "medium");
+
+        // then
+        verify(slackService).editTicketForm(any(), createdMessageCaptor.capture());
+        assertEquals(
+                ImmutableList.of(new IssueLink("https://github.com/org/repo/issues/9", "org/repo#9")),
+                createdMessageCaptor.getValue().issueLinks());
+    }
+
+    @Test
     public void shouldSkipCloseForPrResolutionGracefullyWhenTicketNotFound() {
         // when / then
         assertDoesNotThrow(
@@ -767,7 +792,8 @@ public class TicketProcessingServiceTests {
                 publisher,
                 Optional.empty(),
                 rbacService,
-                supportTeamProps);
+                supportTeamProps,
+                issueLinkRepository);
     }
 
     private void assertStalenessTargetIsUser(String expectedUserId) {
@@ -869,7 +895,8 @@ public class TicketProcessingServiceTests {
                 publisher,
                 Optional.of(prDetectionService),
                 rbacService,
-                supportTeamProps);
+                supportTeamProps,
+                issueLinkRepository);
     }
 
     private Ticket createTrackedTicket() {

@@ -1,6 +1,7 @@
 # ADR: Escalation acknowledgement
 
 **Status:** Proposed
+**Amended:** 2026-12-16 — The membership check (in the platform team with the escalation team's code, or in the Slack group the escalation mentions) also decides who outside support may link a ticket to issues with **Link Issues**: members of any team the ticket has been escalated to, whether that escalation is open or resolved. Escalations the bot raises itself for tracked pull requests count too. Every other ticket action stays support-only. Someone who leaves a team keeps the right for a while: the Slack group's members are cached until the cache refreshes, and platform-team membership is read when the service starts, so it changes at the next restart. Linking records only that and when a ticket was linked, never who linked it.
 
 ## Context
 

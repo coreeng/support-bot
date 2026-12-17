@@ -29,12 +29,25 @@ When the issue is resolved, the bot posts a ✅ (`white_check_mark`) reaction on
 
 ### Escalating a ticket
 
-When a ticket is created, the bot posts a message in the thread with two buttons:
+When a ticket is created, the bot posts a message in the thread with these buttons:
 
 - **Full Summary** — opens a modal with the ticket summary
 - **Escalate** — opens a modal to select the escalation team (only shown when the ticket is not yet closed)
+- **Link Issues** — opens a modal to link the ticket to the issues tracking its work (see below)
 
 Click **Escalate**, select the target team, and confirm. The bot will tag that team's Slack group in the thread, log the escalation against the ticket, and add a ⚠️ (`warning`) reaction to the original message. The escalation team must be in the support channel to see the tag.
+
+### Linking a ticket to an issue
+
+When a request turns into a larger piece of work tracked in an issue, or several requests are the same problem (for example during an outage), link the tickets to that issue:
+
+1. Click **Link Issues** on the bot's message in the thread. It works on closed tickets too. A message the bot posted before Link Issues was released only gets the button the next time the ticket's status changes, so an older ticket that is already closed doesn't have it.
+2. Paste the issue URLs, one per line (spaces or commas between them work too). Any web link works. `https://` is added if you leave it out, to a link with a path such as `github.com/org/repo/issues/1`, or to a bare host such as `example.com` on a line of its own, so a word like `README.md` in a sentence isn't taken for a link; GitHub and Jira issues get short labels like `org/repo#123` and `KEY-123`. To unlink, delete the line. Anything that isn't a link, such as `org/repo#123` on its own, is skipped and the bot tells only you which ones. A link with a user name and password in it, or a common credential parameter such as `?token=…` or `?key=…`, is skipped too, so it isn't shown to others; the bot tells you without repeating it. The bot can't spot every secret, such as one in the link's path, so check a link before you paste it. A link longer than 2,048 characters is skipped as well.
+3. Tick **Notify** to have the bot post the newly added links in the thread. Leave it unticked if someone has already pasted the link there.
+
+The bot's message in the thread then shows `🔗 Tracked in …` with the current links, and the ticket detail view in the UI shows them too. The **Issues from Tickets** tab on the home page, next to **Tickets**, which every user can open, shows for the period chosen at the top of the page (up to a year) how many issues and tickets were linked, a trend over time, and each issue with the tickets behind it, the teams that raised them and the teams they were escalated to, the issues shared by the most tickets first. One row of filters narrows the whole page. It starts on the team you view as in the sidebar, like **Tickets**, and shows every team's issues when you view as a support or leadership team. **Team** or **Escalated To** shows one team's issues, and searching for a ticket number shows the issues it is linked to and which other tickets share them, which helps size an incident. The filters are kept in the page's link, so you can share a filtered view, and the period can be up to a year. Different copies of one issue's URL count as one issue: for example, a link copied from a comment, with `#issuecomment-…` on the end, is saved as the plain issue link. Only links that someone adds this way are recorded: pasting an issue URL in the thread does not link it. Members of a team the ticket was escalated to can link issues as well.
+
+Tenants can only open an issue if they have access to the tracker it lives in.
 
 ### Stale tickets
 

@@ -2,6 +2,7 @@
 
 **Date:** 2026-02-24
 **Status:** Accepted
+**Amended:** 2026-12-16 — The **Issues from Tickets** tab on the home page (`/?tab=issues`; `/issues` redirects there), which lists the issues tickets were linked to with the tickets and teams behind them, follows this model as a third view beside Tickets and Escalations. It is open to every signed-in user and starts on the sidebar team; an escalation team starts on the issues escalated to it. "All Teams" widens it, and it resets when the sidebar team changes (§1–2). Users with no team see no data and no team controls (§3). Its filters are kept in the URL, so filtered views can be shared (§5).
 
 ---
 

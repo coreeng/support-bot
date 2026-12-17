@@ -58,6 +58,9 @@ public class Ticket {
 
     private String assignedTo;
 
+    @NonNull @Builder.Default
+    private ImmutableList<SupportBotClient.@NonNull IssueLink> issueLinks = ImmutableList.of();
+
     public static TicketBuilder fromResponse(SupportBotClient.TicketResponse ticketResponse) {
         return Ticket.builder()
                 .id(ticketResponse.id())
@@ -133,7 +136,7 @@ public class Ticket {
                         .channelId(channelId)
                         .ts(formMessageTs)
                         .threadTs(queryTs)
-                        .receiver(new TicketMessage.Receiver())
+                        .receiver(new TicketMessage.Receiver(issueLinks))
                         .build());
         Stub messageCheckedStub = slackWiremock.stubReactionAdd(ReactionAddedExpectation.builder()
                 .description(reason + ": checkmark added")
@@ -191,7 +194,7 @@ public class Ticket {
                         .channelId(channelId)
                         .ts(formMessageTs)
                         .threadTs(queryTs)
-                        .receiver(new TicketMessage.Receiver())
+                        .receiver(new TicketMessage.Receiver(issueLinks))
                         .build());
         Stub uncheck = slackWiremock.stubReactionRemove(ReactionAddedExpectation.builder()
                 .description(reason + ": checkmark removed")
@@ -255,6 +258,61 @@ public class Ticket {
         asSupportSlack.submitView(escalationFormSubmit(triggerId, values));
     }
 
+    public LinkIssuesButtonClick linkIssuesButtonClick(String triggerId) {
+        return LinkIssuesButtonClick.builder().triggerId(triggerId).ticket(this).build();
+    }
+
+    public LinkIssuesFormSubmission linkIssuesFormSubmit(String triggerId, LinkIssuesFormSubmission.Values values) {
+        return LinkIssuesFormSubmission.builder()
+                .triggerId(triggerId)
+                .ticketId(id)
+                .values(values)
+                .build();
+    }
+
+    public void openLinkIssuesAndSubmit(
+            SlackTestKit asSupportSlack, String reason, String triggerId, LinkIssuesFormSubmission.Values values) {
+        StubWithResult<LinkIssuesForm> opened =
+                slackWiremock.stubViewsOpen(ViewsOpenExpectation.<LinkIssuesForm>builder()
+                        .description(reason + ": link issues form opened")
+                        .viewCallbackId(LinkIssuesFormSubmission.CALLBACK_ID)
+                        .triggerId(triggerId)
+                        .receiver(new LinkIssuesForm.Receiver(id))
+                        .build());
+        asSupportSlack.clickMessageButton(linkIssuesButtonClick(triggerId));
+        await().atMost(Duration.ofSeconds(5)).untilAsserted(opened::assertIsCalled);
+        asSupportSlack.submitView(linkIssuesFormSubmit(triggerId, values));
+    }
+
+    /**
+     * Stubs what saving the Link Issues form triggers: the card update showing {@code cardLinks}, and the thread reply
+     * announcing {@code addedLinks}.
+     */
+    public LinkIssuesFlowStubs stubLinkIssuesFlow(
+            String reason,
+            ImmutableList<SupportBotClient.@NonNull IssueLink> cardLinks,
+            ImmutableList<SupportBotClient.@NonNull IssueLink> addedLinks,
+            MessageTs announcementTs) {
+        StubWithResult<TicketMessage> cardUpdated =
+                slackWiremock.stubMessageUpdated(MessageUpdatedExpectation.<TicketMessage>builder()
+                        .description(reason + ": ticket form update")
+                        .channelId(channelId)
+                        .ts(formMessageTs)
+                        .threadTs(queryTs)
+                        .receiver(new TicketMessage.Receiver(cardLinks))
+                        .build());
+        StubWithResult<IssueLinksAnnouncement> announced =
+                slackWiremock.stubMessagePosted(ThreadMessagePostedExpectation.<IssueLinksAnnouncement>builder()
+                        .description(reason + ": links announced in thread")
+                        .receiver(new IssueLinksAnnouncement.Receiver(addedLinks))
+                        .from(UserRole.supportBot)
+                        .newMessageTs(announcementTs)
+                        .channelId(channelId)
+                        .threadTs(queryTs)
+                        .build());
+        return new LinkIssuesFlowStubs(cardUpdated, announced);
+    }
+
     public void assertMatches(SupportBotClient.TicketResponse response) {
         assertThat(response.id()).isEqualTo(id);
         assertThat(response.query().ts()).isEqualTo(queryTs);
@@ -271,6 +329,7 @@ public class Ticket {
         }
         assertThat(response.tags()).isEqualTo(tags());
         assertThat(response.assignedTo()).isEqualTo(assignedTo);
+        assertThat(response.issueLinks()).isEqualTo(issueLinks);
 
         assertThat(response.escalated()).isEqualTo(escalated);
         assertThat(response.escalations()).hasSize(escalations.size());
@@ -417,6 +476,11 @@ public class Ticket {
             return this;
         }
 
+        public TicketUpdater linkIssues(ImmutableList<SupportBotClient.@NonNull IssueLink> links) {
+            issueLinks = links;
+            return this;
+        }
+
         public TicketUpdater resolveEscalations() {
             escalated = false;
             escalations = escalations.stream()
@@ -470,6 +534,16 @@ public class Ticket {
             await().atMost(timeout).untilAsserted(() -> {
                 messageUpdated.assertIsCalled();
                 whiteCheckMarkRemoved.assertIsCalled();
+            });
+        }
+    }
+
+    public record LinkIssuesFlowStubs(
+            StubWithResult<TicketMessage> cardUpdated, StubWithResult<IssueLinksAnnouncement> announced) {
+        public void awaitAllCalled(Duration timeout) {
+            await().atMost(timeout).untilAsserted(() -> {
+                cardUpdated.assertIsCalled();
+                announced.assertIsCalled();
             });
         }
     }

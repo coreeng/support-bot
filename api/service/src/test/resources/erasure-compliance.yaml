@@ -150,6 +150,12 @@ impact:
     - label
     - deleted_at
 
+issue:
+  reviewed:
+    - id
+    - url
+    - created_at
+
 pr_tracking:
   reviewed:
     - id
@@ -231,6 +237,12 @@ ticket:
     - assigned_to_format
     - assigned_to_hash
     - updated_at
+
+ticket_issue_link:
+  reviewed:
+    - ticket_id
+    - issue_id
+    - created_at
 
 ticket_log:
   reviewed:

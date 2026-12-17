@@ -12,6 +12,7 @@ import type {
   ElevateStatus,
   ElevateUser,
   EscalationTeam,
+  LinkedIssue,
   PaginatedEscalations,
   PaginatedTickets,
   SupportMember,
@@ -235,6 +236,19 @@ export function useTicket(id: string | undefined) {
     queryKey: ["ticket", id],
     queryFn: () => apiGet(`/tickets/${id}`),
     enabled: !!id,
+  });
+}
+
+export function useLinkedIssues(from?: string, to?: string, enabled = true) {
+  return useQuery<LinkedIssue[]>({
+    queryKey: ["issue-links", from, to],
+    queryFn: () => {
+      const params = new URLSearchParams();
+      if (from) params.append("dateFrom", from);
+      if (to) params.append("dateTo", to);
+      return apiGet(`/issue-links?${params}`);
+    },
+    enabled,
   });
 }
 

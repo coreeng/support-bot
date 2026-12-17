@@ -1,12 +1,15 @@
 package com.coreeng.supportbot.ticket;
 
 import static com.google.common.base.Preconditions.checkNotNull;
+import static com.google.common.collect.ImmutableList.toImmutableList;
 
 import com.coreeng.supportbot.config.SlackChannelRegistry;
 import com.coreeng.supportbot.config.SlackTicketsProps;
 import com.coreeng.supportbot.config.SupportTeamProps;
 import com.coreeng.supportbot.config.TicketAssignmentProps;
 import com.coreeng.supportbot.escalation.EscalationQueryService;
+import com.coreeng.supportbot.issuelink.IssueLink;
+import com.coreeng.supportbot.issuelink.IssueLinkRepository;
 import com.coreeng.supportbot.prtracking.PrDetectionOutcome;
 import com.coreeng.supportbot.prtracking.PrDetectionService;
 import com.coreeng.supportbot.rbac.RbacService;
@@ -43,6 +46,7 @@ public class TicketProcessingService {
     private final Optional<PrDetectionService> prDetectionService;
     private final RbacService rbacService;
     private final SupportTeamProps supportTeamProps;
+    private final IssueLinkRepository issueLinkRepository;
 
     @Autowired
     public TicketProcessingService(
@@ -55,7 +59,8 @@ public class TicketProcessingService {
             ApplicationEventPublisher publisher,
             Optional<PrDetectionService> prDetectionService,
             RbacService rbacService,
-            SupportTeamProps supportTeamProps) {
+            SupportTeamProps supportTeamProps,
+            IssueLinkRepository issueLinkRepository) {
         this.repository = repository;
         this.slackService = slackService;
         this.escalationQueryService = escalationQueryService;
@@ -66,6 +71,7 @@ public class TicketProcessingService {
         this.prDetectionService = prDetectionService;
         this.rbacService = rbacService;
         this.supportTeamProps = supportTeamProps;
+        this.issueLinkRepository = issueLinkRepository;
     }
 
     public void handleMessagePosted(MessagePosted e) {
@@ -426,7 +432,10 @@ public class TicketProcessingService {
                 new TicketCreatedMessage(
                         checkNotNull(updatedTicket.id()),
                         updatedTicket.status(),
-                        updatedTicket.statusLog().getLast().date()));
+                        updatedTicket.statusLog().getLast().date(),
+                        issueLinkRepository.findByTicketId(checkNotNull(updatedTicket.id())).stream()
+                                .map(IssueLink::of)
+                                .collect(toImmutableList())));
         if (updatedTicket.status() == TicketStatus.closed) {
             slackService.markTicketClosed(new MessageRef(updatedTicket.queryTs(), updatedTicket.channelId()));
         } else {

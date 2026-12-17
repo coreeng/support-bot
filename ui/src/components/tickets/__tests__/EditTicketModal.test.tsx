@@ -155,6 +155,34 @@ describe("EditTicketModal", () => {
     });
   });
 
+  describe("Linked Issues", () => {
+    it("shows each linked issue as an external link, also for read-only users", () => {
+      mockReadOnlyAuth();
+      mockUseTicket.mockReturnValue({
+        data: {
+          ...mockTicketDetails,
+          issueLinks: [
+            { url: "https://github.com/org/repo/issues/1", label: "org/repo#1" },
+            { url: "https://example.com/browse/KEY-2", label: "KEY-2" },
+          ],
+        },
+        isLoading: false,
+        error: null,
+      } as unknown as ReturnType<typeof hooks.useTicket>);
+
+      render(<EditTicketModal ticketId="123" open={true} onOpenChange={mockOnOpenChange} />, { wrapper: Wrapper });
+
+      expect(screen.getByRole("link", { name: "org/repo#1" })).toHaveAttribute("href", "https://github.com/org/repo/issues/1");
+      expect(screen.getByRole("link", { name: "KEY-2" })).toHaveAttribute("target", "_blank");
+    });
+
+    it("says when nothing is linked", () => {
+      render(<EditTicketModal ticketId="123" open={true} onOpenChange={mockOnOpenChange} />, { wrapper: Wrapper });
+
+      expect(screen.getByText("No linked issues")).toBeInTheDocument();
+    });
+  });
+
   describe("Support Engineer Authorization", () => {
     it("shows edit controls for support engineers", () => {
       render(<EditTicketModal ticketId="123" open={true} onOpenChange={mockOnOpenChange} onSuccess={mockOnSuccess} />, {
