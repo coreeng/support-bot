@@ -160,4 +160,6 @@ export interface DocAnalysisPrompts {
   prompts: DocAnalysisPrompt[];
   /** The longest text a save accepts. */
   maxCharacters: number;
+  /** The saves of one prompt accepted in any 24 hours. */
+  maxSavesPerDay: number;
 }

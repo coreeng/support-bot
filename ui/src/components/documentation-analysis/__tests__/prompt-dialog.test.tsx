@@ -24,6 +24,7 @@ const routed: DocAnalysisPrompts = {
     { key: "documentation_routing", version: 2, content: "Route the thread to {{max_areas}} areas." },
   ],
   maxCharacters: 40,
+  maxSavesPerDay: 5,
 };
 
 type MockReply = { status: number; body?: unknown };
@@ -137,6 +138,13 @@ describe("DocAnalysisPromptDialog", () => {
 
       expect(listRequests()).toHaveLength(1);
       expect(listRequests()[0][1]?.headers).toMatchObject({ "X-CSRF-Token": "mock-csrf-token" });
+    });
+
+    it("says how many times a prompt can be saved in a day", async () => {
+      renderDialog();
+      await textBox();
+
+      expect(screen.getByText(/Each prompt can be saved 5 times in any 24 hours\./)).toBeInTheDocument();
     });
 
     it("shows another prompt when it is chosen in the dropdown", async () => {
@@ -434,6 +442,18 @@ describe("DocAnalysisPromptDialog", () => {
         "The prompt must not be empty.",
       ],
       [{ status: 403, body: { error: "Forbidden" } }, "You do not have permission to change this prompt."],
+      [
+        {
+          status: 429,
+          body: {
+            code: "DOCUMENTATION_ANALYSIS_PROMPT_SAVE_LIMIT",
+            detail:
+              "This prompt has been saved 5 times in the last 24 hours, the most allowed. It can be saved again after 2026-12-21 14:32 UTC.",
+          },
+        },
+        "It can be saved again after 2026-12-21 14:32 UTC.",
+      ],
+      [{ status: 429, body: {} }, "This prompt has been saved as often as is allowed in 24 hours. Try again later."],
       [
         { status: 404, body: { code: "DOCUMENTATION_ANALYSIS_PROMPT_UNKNOWN" } },
         "The documentation analysis no longer uses this prompt. Reopen the dialog to see the ones it does.",

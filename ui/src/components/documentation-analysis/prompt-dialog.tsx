@@ -62,6 +62,12 @@ function saveErrorNotice(error: unknown): Notice {
   if (isApiError(error, 400) && error.detail) {
     return { tone: "destructive", text: error.detail };
   }
+  if (isApiError(error, 429)) {
+    return {
+      tone: "warning",
+      text: error.detail ?? "This prompt has been saved as often as is allowed in 24 hours. Try again later.",
+    };
+  }
   if (isApiError(error, 404)) {
     return {
       tone: "destructive",
@@ -241,6 +247,7 @@ export default function DocAnalysisPromptDialog({ open, onOpenChange }: PromptDi
               <p className="text-muted-foreground">
                 Saving puts the text in use straight away. Results made with the previous text are dropped from the page, and their tickets
                 are analysed again.
+                {data?.maxSavesPerDay !== undefined && ` Each prompt can be saved ${data.maxSavesPerDay} times in any 24 hours.`}
               </p>
               {Number.isFinite(maxCharacters) && (
                 <span

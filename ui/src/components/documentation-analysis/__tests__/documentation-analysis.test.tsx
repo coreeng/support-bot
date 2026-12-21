@@ -159,7 +159,11 @@ function mockApi(analysisReply: RouteHandler, enabledReply: RouteHandler = flag(
     else if (url === PROMPTS_URL)
       reply = {
         status: 200,
-        body: { prompts: [{ key: "documentation_classification", version: 4, content: "Classify the thread." }], maxCharacters: 20000 },
+        body: {
+          prompts: [{ key: "documentation_classification", version: 4, content: "Classify the thread." }],
+          maxCharacters: 20000,
+          maxSavesPerDay: 5,
+        },
       };
     else if (url === `${PROMPTS_URL}/documentation_classification` && init?.method === "PUT")
       reply = { status: 200, body: { key: "documentation_classification", version: 5, content: JSON.parse(String(init.body)).content } };

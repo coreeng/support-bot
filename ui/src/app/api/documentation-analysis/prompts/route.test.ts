@@ -35,7 +35,11 @@ describe("documentation analysis prompts BFF route", () => {
   });
 
   it("forwards to the backend prompts endpoint and returns its payload", async () => {
-    const payload = { prompts: [{ key: "documentation_classification", version: 4, content: "Classify." }], maxCharacters: 20000 };
+    const payload = {
+      prompts: [{ key: "documentation_classification", version: 4, content: "Classify." }],
+      maxCharacters: 20000,
+      maxSavesPerDay: 5,
+    };
     mockBackendFetch.mockResolvedValue({ ok: true, json: async () => payload } as Response);
     const request = makeRequest();
 

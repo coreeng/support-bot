@@ -124,6 +124,7 @@ Given(
             { key: "documentation_routing", version: 2, content: routingPrompt },
           ],
           maxCharacters: 20000,
+          maxSavesPerDay: 5,
         }),
       });
     });
