@@ -69,7 +69,7 @@ The page leads with the gaps: counts for each classification (plus the tickets n
 
 Opening the page starts the work: it classifies the window's tickets in the background and fills in as results are saved. There is nothing to run. Choosing another window does the same; a custom range is used only once you select **Apply**. A large window fills in over time, because a daily limit caps the tickets classified in any 24 hours; come back later to see the rest. Results already saved stay on the page whatever the analysis is doing.
 
-**Prompts** (top right) shows the prompts the analysis uses and lets you change them. A saved change is in use straight away: results made with the previous text are no longer shown, and the window's tickets are classified again once you close the dialog.
+**Prompts** (top right) shows the prompts the analysis uses and lets you change them. A saved change is in use straight away: results made with the previous text are no longer shown, and the window's tickets are classified again once you close the dialog. Because of that, each prompt can be saved only a few times in any 24 hours (five unless your operator changed it); a save over the limit is refused and the dialog says when the next is possible.
 
 A result is not redone when the documentation changes: a ticket stays **Missing** after its page is written, and it shows the documentation version it was judged against. The page says how many results were judged against an earlier version and marks them **Older docs**. Use the window to compare periods, not to check whether a page you just wrote has closed a gap.
 

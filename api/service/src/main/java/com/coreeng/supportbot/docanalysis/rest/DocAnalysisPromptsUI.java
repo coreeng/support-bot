@@ -9,8 +9,9 @@ import org.jspecify.annotations.Nullable;
  *
  * @param prompts the prompts the analysis sends as configured, the classification prompt first
  * @param maxCharacters the longest text a save accepts
+ * @param maxSavesPerDay the saves of one prompt accepted in any 24 hours
  */
-public record DocAnalysisPromptsUI(List<PromptUI> prompts, int maxCharacters) {
+public record DocAnalysisPromptsUI(List<PromptUI> prompts, int maxCharacters, int maxSavesPerDay) {
 
     /**
      * @param key names the prompt in the save request's path

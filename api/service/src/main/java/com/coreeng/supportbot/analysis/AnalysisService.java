@@ -306,12 +306,14 @@ public class AnalysisService {
      * door to the prompt store for the features that let their prompts be edited.
      *
      * @param expectedVersion the version in use when the text was written, or null when none was
+     * @param limit the versions of the type that may be stored over a time
      * @return the version now in use
      * @throws AnalysisPromptConflictException when another version has been put in use since
+     * @throws AnalysisPromptSaveLimitException when the text would be a version more than the limit allows
      */
     public AnalysisPrompt replaceInUsePrompt(
-            AnalysisPromptType type, @Nullable Integer expectedVersion, String content) {
-        return analysisPromptRepository.replaceInUse(type, expectedVersion, content);
+            AnalysisPromptType type, @Nullable Integer expectedVersion, String content, AnalysisPromptSaveLimit limit) {
+        return analysisPromptRepository.replaceInUse(type, expectedVersion, content, limit);
     }
 
     /**

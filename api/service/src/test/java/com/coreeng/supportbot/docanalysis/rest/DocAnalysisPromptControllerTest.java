@@ -14,8 +14,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.coreeng.supportbot.analysis.AnalysisPrompt;
 import com.coreeng.supportbot.analysis.AnalysisPromptConflictException;
 import com.coreeng.supportbot.analysis.AnalysisPromptLoadException;
+import com.coreeng.supportbot.analysis.AnalysisPromptSaveLimit;
+import com.coreeng.supportbot.analysis.AnalysisPromptSaveLimitException;
 import com.coreeng.supportbot.analysis.AnalysisPromptType;
 import com.coreeng.supportbot.analysis.AnalysisService;
+import com.coreeng.supportbot.config.DocumentationAnalysisProps;
 import com.coreeng.supportbot.docanalysis.DocAnalysisPromptService;
 import com.coreeng.supportbot.docanalysis.StubDocumentationSource;
 import com.coreeng.supportbot.security.AllowListService;
@@ -32,10 +35,15 @@ import com.coreeng.supportbot.teams.Team;
 import com.coreeng.supportbot.teams.TeamService;
 import com.coreeng.supportbot.teams.TeamType;
 import com.google.common.collect.ImmutableList;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
@@ -53,6 +61,8 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
         properties = {
             "llm.provider=vertex",
             "documentation-analysis.enabled=true",
+            "documentation-analysis.source.github.repository=owner/docs",
+            "documentation-analysis.max-prompt-saves-per-day=3",
             "security.jwt.secret=test-jwt-secret-for-unit-tests-minimum-256-bits",
             "security.test-bypass.enabled=false"
         })
@@ -62,6 +72,9 @@ class DocAnalysisPromptControllerTest {
     private static final String PROMPTS = "/documentation-analysis/prompts";
     private static final String CLASSIFICATION = PROMPTS + "/documentation_classification";
     private static final String ROUTING = PROMPTS + "/documentation_routing";
+    private static final Instant NOW = Instant.parse("2026-12-21T10:00:00Z");
+    private static final AnalysisPromptSaveLimit LIMIT =
+            new AnalysisPromptSaveLimit(3, NOW.minus(Duration.ofHours(24)));
 
     @Autowired
     private MockMvc mockMvc;
@@ -94,7 +107,13 @@ class DocAnalysisPromptControllerTest {
     private JwtGroupTeamMerger jwtGroupTeamMerger;
 
     @TestConfiguration(proxyBeanMethods = false)
+    @EnableConfigurationProperties(DocumentationAnalysisProps.class)
     static class TestConfig {
+        @Bean
+        Clock clock() {
+            return Clock.fixed(NOW, ZoneOffset.UTC);
+        }
+
         // Not a @MockitoBean: HandlerMappingIntrospector implements CorsConfigurationSource, so a
         // by-type mock override would replace that MVC bean and break the slice.
         @Bean
@@ -144,7 +163,8 @@ class DocAnalysisPromptControllerTest {
                                     {"key": "documentation_classification", "version": 4, "content": "Classify the thread."},
                                     {"key": "documentation_routing", "version": 2, "content": "Route the thread."}
                                   ],
-                                  "maxCharacters": 20000
+                                  "maxCharacters": 20000,
+                                  "maxSavesPerDay": 3
                                 }
                                 """, JsonCompareMode.STRICT));
     }
@@ -184,7 +204,7 @@ class DocAnalysisPromptControllerTest {
     @Test
     void savesAPromptAndAnswersWithTheVersionNowInUse() throws Exception {
         when(analysisService.replaceInUsePrompt(
-                        AnalysisPromptType.DOCUMENTATION_ROUTING, 2, "Route the thread\nbetter."))
+                        AnalysisPromptType.DOCUMENTATION_ROUTING, 2, "Route the thread\nbetter.", LIMIT))
                 .thenReturn(new AnalysisPrompt(3, "Route the thread\nbetter."));
 
         mockMvc.perform(asSupportEngineer(save(ROUTING, """
@@ -198,7 +218,8 @@ class DocAnalysisPromptControllerTest {
 
     @Test
     void savesAPromptThatHadNoVersionInUse() throws Exception {
-        when(analysisService.replaceInUsePrompt(AnalysisPromptType.DOCUMENTATION_CLASSIFICATION, null, "Classify."))
+        when(analysisService.replaceInUsePrompt(
+                        AnalysisPromptType.DOCUMENTATION_CLASSIFICATION, null, "Classify.", LIMIT))
                 .thenReturn(new AnalysisPrompt(5, "Classify."));
 
         mockMvc.perform(asSupportEngineer(save(CLASSIFICATION, """
@@ -210,7 +231,7 @@ class DocAnalysisPromptControllerTest {
 
     @Test
     void letsLeadershipListAndSave() throws Exception {
-        when(analysisService.replaceInUsePrompt(AnalysisPromptType.DOCUMENTATION_CLASSIFICATION, 4, "Classify."))
+        when(analysisService.replaceInUsePrompt(AnalysisPromptType.DOCUMENTATION_CLASSIFICATION, 4, "Classify.", LIMIT))
                 .thenReturn(new AnalysisPrompt(5, "Classify."));
 
         mockMvc.perform(get(PROMPTS).with(authentication(authTokenWithRoles(Role.USER, Role.LEADERSHIP))))
@@ -229,7 +250,7 @@ class DocAnalysisPromptControllerTest {
                     .andExpect(jsonPath("$.code").value("DOCUMENTATION_ANALYSIS_PROMPT_INVALID"))
                     .andExpect(jsonPath("$.detail").value("The prompt must not be empty."));
         }
-        verify(analysisService, never()).replaceInUsePrompt(any(), any(), any());
+        verify(analysisService, never()).replaceInUsePrompt(any(), any(), any(), any());
     }
 
     @Test
@@ -254,12 +275,12 @@ class DocAnalysisPromptControllerTest {
                     .andExpect(status().isNotFound())
                     .andExpect(jsonPath("$.code").value("DOCUMENTATION_ANALYSIS_PROMPT_UNKNOWN"));
         }
-        verify(analysisService, never()).replaceInUsePrompt(any(), any(), any());
+        verify(analysisService, never()).replaceInUsePrompt(any(), any(), any(), any());
     }
 
     @Test
     void reportsAPromptChangedSinceItWasLoadedAsAConflict() throws Exception {
-        when(analysisService.replaceInUsePrompt(AnalysisPromptType.DOCUMENTATION_CLASSIFICATION, 3, "Classify."))
+        when(analysisService.replaceInUsePrompt(AnalysisPromptType.DOCUMENTATION_CLASSIFICATION, 3, "Classify.", LIMIT))
                 .thenThrow(new AnalysisPromptConflictException("version 4 is in use, not version 3"));
 
         mockMvc.perform(asSupportEngineer(save(CLASSIFICATION, """
@@ -267,6 +288,23 @@ class DocAnalysisPromptControllerTest {
                         """)))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("DOCUMENTATION_ANALYSIS_PROMPT_CONFLICT"));
+    }
+
+    @Test
+    void refusesASaveOverTheDaysLimitAndSaysWhenTheNextIsPossible() throws Exception {
+        when(analysisService.replaceInUsePrompt(AnalysisPromptType.DOCUMENTATION_CLASSIFICATION, 4, "Classify.", LIMIT))
+                .thenThrow(new AnalysisPromptSaveLimitException(
+                        AnalysisPromptType.DOCUMENTATION_CLASSIFICATION, Instant.parse("2026-12-20T14:31:20Z")));
+
+        mockMvc.perform(asSupportEngineer(save(CLASSIFICATION, """
+                        {"version": 4, "content": "Classify."}
+                        """)))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.code").value("DOCUMENTATION_ANALYSIS_PROMPT_SAVE_LIMIT"))
+                .andExpect(jsonPath("$.detail")
+                        .value("This prompt has been saved 3 times in the last 24 hours, the most allowed."
+                                + " It can be saved again after 2026-12-21 14:32 UTC."))
+                .andExpect(jsonPath("$.nextSaveAt").value("2026-12-21T14:31:20Z"));
     }
 
     @Test
@@ -281,7 +319,7 @@ class DocAnalysisPromptControllerTest {
                     .andExpect(status().isForbidden())
                     .andExpect(content().json("{\"error\":\"Forbidden\"}"));
         }
-        verify(analysisService, never()).replaceInUsePrompt(any(), any(), any());
+        verify(analysisService, never()).replaceInUsePrompt(any(), any(), any(), any());
     }
 
     @Test
@@ -290,6 +328,6 @@ class DocAnalysisPromptControllerTest {
         mockMvc.perform(save(CLASSIFICATION, """
                         {"version": 4, "content": "Classify."}
                         """)).andExpect(status().isUnauthorized());
-        verify(analysisService, never()).replaceInUsePrompt(any(), any(), any());
+        verify(analysisService, never()).replaceInUsePrompt(any(), any(), any(), any());
     }
 }

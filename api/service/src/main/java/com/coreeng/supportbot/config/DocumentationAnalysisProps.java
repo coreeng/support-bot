@@ -22,6 +22,7 @@ public record DocumentationAnalysisProps(
         @DefaultValue("false") boolean enabled,
         @DefaultValue("150000") int targetInputTokens,
         @DefaultValue("500") int maxTicketsPerDay,
+        @DefaultValue("5") int maxPromptSavesPerDay,
         @DefaultValue("24h") Duration failureRetryDelay,
         @DefaultValue("3") int maxAttempts,
         @DefaultValue("15m") Duration runRetryDelay,
@@ -35,6 +36,7 @@ public record DocumentationAnalysisProps(
         if (enabled) {
             requirePositive(targetInputTokens, "target-input-tokens");
             requirePositive(maxTicketsPerDay, "max-tickets-per-day");
+            requirePositive(maxPromptSavesPerDay, "max-prompt-saves-per-day");
             requirePositive(failureRetryDelay, "failure-retry-delay");
             requirePositive(maxAttempts, "max-attempts");
             requirePositive(runRetryDelay, "run-retry-delay");

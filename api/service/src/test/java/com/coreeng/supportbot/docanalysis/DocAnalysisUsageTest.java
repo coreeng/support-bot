@@ -257,6 +257,7 @@ class DocAnalysisUsageTest {
                 true,
                 150_000,
                 500,
+                5,
                 Duration.ofHours(24),
                 3,
                 Duration.ofMinutes(15),

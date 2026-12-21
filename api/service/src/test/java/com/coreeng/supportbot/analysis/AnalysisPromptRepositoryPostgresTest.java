@@ -4,6 +4,8 @@ import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CyclicBarrier;
@@ -78,6 +80,11 @@ class AnalysisPromptRepositoryPostgresTest {
 
     /** The documentation routing version V49 seeds; tests reset to it. */
     private static final int SEEDED_ROUTING_VERSION = 1;
+
+    private static final AnalysisPromptType ROUTING = AnalysisPromptType.DOCUMENTATION_ROUTING;
+
+    private static final AnalysisPromptSaveLimit NO_LIMIT =
+            new AnalysisPromptSaveLimit(Integer.MAX_VALUE, Instant.EPOCH);
 
     /** How to recover a local database whose seeded documentation routing prompt was deleted. */
     private static final String ROUTING_RESEED_HINT = "Flyway will not re-seed an applied migration: delete"
@@ -313,7 +320,10 @@ class AnalysisPromptRepositoryPostgresTest {
     @Test
     void replaceInUse_putsTheTextInUseAsTheNextVersionAndKeepsTheEarlierOnes() {
         AnalysisPrompt saved = repository.replaceInUse(
-                AnalysisPromptType.DOCUMENTATION_CLASSIFICATION, SEEDED_DOCUMENTATION_VERSION, "an edited prompt");
+                AnalysisPromptType.DOCUMENTATION_CLASSIFICATION,
+                SEEDED_DOCUMENTATION_VERSION,
+                "an edited prompt",
+                NO_LIMIT);
 
         assertThat(saved).isEqualTo(new AnalysisPrompt(SEEDED_DOCUMENTATION_VERSION + 1, "an edited prompt"));
         assertThat(repository.findInUse(AnalysisPromptType.DOCUMENTATION_CLASSIFICATION))
@@ -328,7 +338,10 @@ class AnalysisPromptRepositoryPostgresTest {
     @Test
     void replaceInUse_leavesTheOtherTypesAlone() {
         repository.replaceInUse(
-                AnalysisPromptType.DOCUMENTATION_CLASSIFICATION, SEEDED_DOCUMENTATION_VERSION, "an edited prompt");
+                AnalysisPromptType.DOCUMENTATION_CLASSIFICATION,
+                SEEDED_DOCUMENTATION_VERSION,
+                "an edited prompt",
+                NO_LIMIT);
 
         assertThat(jdbcTemplate.queryForList(
                         "SELECT type || ' v' || version FROM analysis_prompt"
@@ -344,18 +357,22 @@ class AnalysisPromptRepositoryPostgresTest {
     void replaceInUse_numbersOnFromTheHighestVersionNotTheOneInUse() {
         insertPrompt(AnalysisPromptType.DOCUMENTATION_ROUTING, SEEDED_ROUTING_VERSION + 4, "an abandoned draft", false);
 
-        AnalysisPrompt saved =
-                repository.replaceInUse(AnalysisPromptType.DOCUMENTATION_ROUTING, SEEDED_ROUTING_VERSION, "edited");
+        AnalysisPrompt saved = repository.replaceInUse(
+                AnalysisPromptType.DOCUMENTATION_ROUTING, SEEDED_ROUTING_VERSION, "edited", NO_LIMIT);
 
         assertThat(saved.version()).isEqualTo(SEEDED_ROUTING_VERSION + 5);
     }
 
     @Test
     void replaceInUse_refusesTextWrittenAgainstAVersionNoLongerInUse() {
-        repository.replaceInUse(AnalysisPromptType.DOCUMENTATION_ROUTING, SEEDED_ROUTING_VERSION, "the first edit");
+        repository.replaceInUse(
+                AnalysisPromptType.DOCUMENTATION_ROUTING, SEEDED_ROUTING_VERSION, "the first edit", NO_LIMIT);
 
         assertThatThrownBy(() -> repository.replaceInUse(
-                        AnalysisPromptType.DOCUMENTATION_ROUTING, SEEDED_ROUTING_VERSION, "a second edit of the seed"))
+                        AnalysisPromptType.DOCUMENTATION_ROUTING,
+                        SEEDED_ROUTING_VERSION,
+                        "a second edit of the seed",
+                        NO_LIMIT))
                 .isInstanceOf(AnalysisPromptConflictException.class)
                 .hasMessageContaining("documentation_routing");
         AnalysisPrompt inUse = repository.findInUse(AnalysisPromptType.DOCUMENTATION_ROUTING);
@@ -364,7 +381,8 @@ class AnalysisPromptRepositoryPostgresTest {
 
     @Test
     void replaceInUse_refusesTextWrittenAgainstNoVersionWhenOneIsInUse() {
-        assertThatThrownBy(() -> repository.replaceInUse(AnalysisPromptType.DOCUMENTATION_ROUTING, null, "edited"))
+        assertThatThrownBy(() ->
+                        repository.replaceInUse(AnalysisPromptType.DOCUMENTATION_ROUTING, null, "edited", NO_LIMIT))
                 .isInstanceOf(AnalysisPromptConflictException.class);
     }
 
@@ -374,7 +392,7 @@ class AnalysisPromptRepositoryPostgresTest {
         assertThat(seeded).isNotNull();
 
         AnalysisPrompt saved = repository.replaceInUse(
-                AnalysisPromptType.DOCUMENTATION_ROUTING, SEEDED_ROUTING_VERSION, seeded.content());
+                AnalysisPromptType.DOCUMENTATION_ROUTING, SEEDED_ROUTING_VERSION, seeded.content(), NO_LIMIT);
 
         assertThat(saved).isEqualTo(seeded);
         assertThat(jdbcTemplate.queryForObject(
@@ -386,11 +404,56 @@ class AnalysisPromptRepositoryPostgresTest {
     void replaceInUse_putsTextInUseWhenNoVersionIs() {
         jdbcTemplate.update("UPDATE analysis_prompt SET is_in_use = FALSE WHERE type = 'documentation_routing'");
 
-        AnalysisPrompt saved = repository.replaceInUse(AnalysisPromptType.DOCUMENTATION_ROUTING, null, "restored");
+        AnalysisPrompt saved =
+                repository.replaceInUse(AnalysisPromptType.DOCUMENTATION_ROUTING, null, "restored", NO_LIMIT);
 
         assertThat(saved).isEqualTo(new AnalysisPrompt(SEEDED_ROUTING_VERSION + 1, "restored"));
         assertThat(repository.findInUse(AnalysisPromptType.DOCUMENTATION_ROUTING))
                 .isEqualTo(saved);
+    }
+
+    @Test
+    void replaceInUse_refusesAVersionMoreThanTheLimitAllows_andNamesTheOneThatHasToAgeOut() {
+        AnalysisPromptSaveLimit twoSinceNow = new AnalysisPromptSaveLimit(2, databaseNow());
+        AnalysisPrompt first = repository.replaceInUse(ROUTING, SEEDED_ROUTING_VERSION, "the first edit", twoSinceNow);
+        AnalysisPrompt second = repository.replaceInUse(ROUTING, first.version(), "the second edit", twoSinceNow);
+
+        assertThatThrownBy(() -> repository.replaceInUse(ROUTING, second.version(), "the third edit", twoSinceNow))
+                .isInstanceOfSatisfying(AnalysisPromptSaveLimitException.class, refused -> assertThat(
+                                refused.blockingVersionCreatedAt())
+                        .isEqualTo(createdAt(ROUTING, first.version())));
+        assertThat(repository.findInUse(ROUTING)).isEqualTo(second);
+    }
+
+    @Test
+    void replaceInUse_doesNotCountVersionsFromBeforeTheLimitsTime_norThoseOfOtherTypes() {
+        repository.replaceInUse(ROUTING, SEEDED_ROUTING_VERSION, "an earlier edit", NO_LIMIT);
+        AnalysisPromptSaveLimit oneSinceNow = new AnalysisPromptSaveLimit(1, databaseNow());
+        repository.replaceInUse(
+                AnalysisPromptType.DOCUMENTATION_CLASSIFICATION, SEEDED_DOCUMENTATION_VERSION, "edited", oneSinceNow);
+
+        AnalysisPrompt saved =
+                repository.replaceInUse(ROUTING, SEEDED_ROUTING_VERSION + 1, "a later edit", oneSinceNow);
+
+        assertThat(repository.findInUse(ROUTING)).isEqualTo(saved);
+    }
+
+    @Test
+    void replaceInUse_acceptsTheTextAlreadyInUseAtTheLimit() {
+        AnalysisPromptSaveLimit oneSinceNow = new AnalysisPromptSaveLimit(1, databaseNow());
+        AnalysisPrompt saved = repository.replaceInUse(ROUTING, SEEDED_ROUTING_VERSION, "edited", oneSinceNow);
+
+        assertThat(repository.replaceInUse(ROUTING, saved.version(), "edited", oneSinceNow))
+                .isEqualTo(saved);
+    }
+
+    @Test
+    void replaceInUse_reportsTextWrittenAgainstAnotherVersionAsAConflictEvenAtTheLimit() {
+        AnalysisPromptSaveLimit oneSinceNow = new AnalysisPromptSaveLimit(1, databaseNow());
+        repository.replaceInUse(ROUTING, SEEDED_ROUTING_VERSION, "edited", oneSinceNow);
+
+        assertThatThrownBy(() -> repository.replaceInUse(ROUTING, SEEDED_ROUTING_VERSION, "edited again", oneSinceNow))
+                .isInstanceOf(AnalysisPromptConflictException.class);
     }
 
     @Test
@@ -425,7 +488,8 @@ class AnalysisPromptRepositoryPostgresTest {
                 String content = "edit " + saver;
                 saves.add(executor.submit(() -> {
                     together.await(10, TimeUnit.SECONDS);
-                    return repository.replaceInUse(AnalysisPromptType.DOCUMENTATION_ROUTING, expectedVersion, content);
+                    return repository.replaceInUse(
+                            AnalysisPromptType.DOCUMENTATION_ROUTING, expectedVersion, content, NO_LIMIT);
                 }));
             }
 
@@ -446,6 +510,20 @@ class AnalysisPromptRepositoryPostgresTest {
         } finally {
             executor.shutdownNow();
         }
+    }
+
+    private Instant databaseNow() {
+        return requireNonNull(jdbcTemplate.queryForObject("SELECT now()", Timestamp.class))
+                .toInstant();
+    }
+
+    private Instant createdAt(AnalysisPromptType type, int version) {
+        return requireNonNull(jdbcTemplate.queryForObject(
+                        "SELECT created_at FROM analysis_prompt WHERE type = ? AND version = ?",
+                        Timestamp.class,
+                        type.dbValue(),
+                        version))
+                .toInstant();
     }
 
     private void insertPrompt(AnalysisPromptType type, int version, String content, boolean inUse) {

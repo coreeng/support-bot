@@ -161,10 +161,14 @@ the dialog has the page's roles.
   does (see [Size, context and timeouts](#size-context-and-timeouts)). The page loads its window
   again when the dialog closes, which starts the run that classifies it under the new text.
   A run that is active during a save classifies its remaining tickets with the new text.
-- **`max-tickets-per-day` does not limit what saves cost.** It counts tickets, and a ticket
-  classified again within the 24 hours counts once (see [Cost and rate limits](#cost-and-rate-limits)),
-  so every save has the window's tickets classified again in full, however many saves there are in
-  a day. Nothing else limits saves, and a save does not record who made it.
+- **Saves are limited, because `max-tickets-per-day` does not limit what they cost.** That limit
+  counts tickets, and a ticket classified again within the 24 hours counts once (see
+  [Cost and rate limits](#cost-and-rate-limits)), so every save has the window's tickets classified
+  again in full. `max-prompt-saves-per-day` (`DOCUMENTATION_ANALYSIS_MAX_PROMPT_SAVES_PER_DAY`,
+  default `5`) therefore caps the versions of one prompt saved in any 24 hours, whoever saves them.
+  A save over it is refused (`DOCUMENTATION_ANALYSIS_PROMPT_SAVE_LIMIT`, 429) and the dialog says
+  when the next is possible. A version a migration seeded counts for its first 24 hours; moving
+  `is_in_use` by hand, as below, does not count. A save does not record who made it.
 - **Earlier versions are kept.** Each save adds a row to `analysis_prompt` with the next version
   number for its type and moves `is_in_use` to it. To go back, paste the earlier text into the
   dialog and save it, or move the flag by hand:
@@ -200,7 +204,8 @@ the dialog has the page's roles.
   plus 10. With `routed` the routing call adds one call per ticket, as retries reuse its answer once
   it has succeeded: up to five calls per ticket, and two per ticket plus 10 per run. A ticket
   attempted again within the 24 hours, after a prompt change or a failure, counts once. The calls
-  made in a day can therefore exceed it.
+  made in a day can therefore exceed it, which is why saves of a prompt from the page have their
+  own limit, `max-prompt-saves-per-day` (see [Prompts](#prompts)).
 - **Two LLM jobs at once.** A documentation run has its own lock (`async_job` row
   `documentation-analysis`) and its own worker, so it can call the provider while a Support Summary
   refresh or a manual `POST /analysis/run` is also calling it. Within each run calls stay one at a

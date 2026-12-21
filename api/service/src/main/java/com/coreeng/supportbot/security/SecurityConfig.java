@@ -75,7 +75,7 @@ public class SecurityConfig {
                         // analysis prompts and the team groups its selector lists are open to
                         // leadership or support engineers. Saving a documentation analysis prompt has
                         // the page's roles; each save has a window's tickets classified again, which
-                        // max-tickets-per-day does not limit.
+                        // max-tickets-per-day does not limit and max-prompt-saves-per-day does.
                         // /summary is deliberately not support-engineer-only: serving it triggers the
                         // backfill server-side, so leadership must reach it without the /analysis/run
                         // permission; /documentation-analysis starts its run the same way. Neither is

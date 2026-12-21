@@ -29,6 +29,7 @@ class DocumentationAnalysisPropsTest {
         assertThat(props.enabled()).isFalse();
         assertThat(props.targetInputTokens()).isEqualTo(150_000);
         assertThat(props.maxTicketsPerDay()).isEqualTo(500);
+        assertThat(props.maxPromptSavesPerDay()).isEqualTo(5);
         assertThat(props.failureRetryDelay()).isEqualTo(Duration.ofHours(24));
         assertThat(props.maxAttempts()).isEqualTo(3);
         assertThat(props.runRetryDelay()).isEqualTo(Duration.ofMinutes(15));
@@ -177,6 +178,7 @@ class DocumentationAnalysisPropsTest {
                 "context-mode             | ''              | context-mode must be one of whole, routed but was ''",
                 "target-input-tokens         | 0               | target-input-tokens must be positive",
                 "max-tickets-per-day      | -1              | max-tickets-per-day must be positive",
+                "max-prompt-saves-per-day | 0               | max-prompt-saves-per-day must be positive",
                 "failure-retry-delay      | 0s              | failure-retry-delay must be positive",
                 "max-attempts             | 0               | max-attempts must be positive",
                 "run-retry-delay          | -1m             | run-retry-delay must be positive",

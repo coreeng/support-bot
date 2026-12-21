@@ -3,9 +3,14 @@ package com.coreeng.supportbot.docanalysis;
 import com.coreeng.supportbot.analysis.AnalysisPrompt;
 import com.coreeng.supportbot.analysis.AnalysisPromptConflictException;
 import com.coreeng.supportbot.analysis.AnalysisPromptLoadException;
+import com.coreeng.supportbot.analysis.AnalysisPromptSaveLimit;
+import com.coreeng.supportbot.analysis.AnalysisPromptSaveLimitException;
 import com.coreeng.supportbot.analysis.AnalysisPromptType;
 import com.coreeng.supportbot.analysis.AnalysisService;
 import com.coreeng.supportbot.config.ConditionalOnLlmEnabled;
+import com.coreeng.supportbot.config.DocumentationAnalysisProps;
+import java.time.Clock;
+import java.time.Duration;
 import java.util.List;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
@@ -19,7 +24,9 @@ import org.springframework.stereotype.Service;
  * classification prompt, then whatever the source and its context mode send.
  *
  * <p>Each prompt's text is part of {@code doc_analysis.prompt_id}, so a save makes every result
- * stale, and the next request for a window starts classifying its tickets again.
+ * stale, and the next request for a window starts classifying its tickets again. {@code
+ * documentation-analysis.max-tickets-per-day} does not limit that, as a ticket classified again
+ * within the day counts once, so {@code max-prompt-saves-per-day} limits the saves instead.
  */
 @Service
 @ConditionalOnLlmEnabled
@@ -35,8 +42,17 @@ public class DocAnalysisPromptService {
      */
     public static final int MAX_CHARACTERS = 20_000;
 
+    private static final Duration DAY = Duration.ofHours(24);
+
     private final AnalysisService analysisService;
     private final DocumentationSource source;
+    private final DocumentationAnalysisProps props;
+    private final Clock clock;
+
+    /** The versions of one prompt that may be saved in any 24 hours. */
+    public int maxSavesPerDay() {
+        return props.maxPromptSavesPerDay();
+    }
 
     /** @throws AnalysisPromptLoadException when the prompt store could not be read */
     public List<DocAnalysisPrompt> prompts() {
@@ -55,6 +71,8 @@ public class DocAnalysisPromptService {
      * @throws InvalidDocAnalysisPromptException when the text is blank, holds a null character or is longer than
      *     {@link #MAX_CHARACTERS}
      * @throws AnalysisPromptConflictException when another version has been put in use since
+     * @throws DocAnalysisPromptSaveLimitException when the prompt already has {@link #maxSavesPerDay()}
+     *     versions from the last 24 hours
      */
     public DocAnalysisPrompt save(String key, @Nullable Integer expectedVersion, String content) {
         AnalysisPromptType type = types().stream()
@@ -72,7 +90,18 @@ public class DocAnalysisPromptService {
             throw new InvalidDocAnalysisPromptException("The prompt is " + content.length()
                     + " characters long; it must not be longer than " + MAX_CHARACTERS + ".");
         }
-        AnalysisPrompt saved = analysisService.replaceInUsePrompt(type, expectedVersion, content);
+        AnalysisPrompt saved;
+        try {
+            saved = analysisService.replaceInUsePrompt(
+                    type,
+                    expectedVersion,
+                    content,
+                    new AnalysisPromptSaveLimit(
+                            maxSavesPerDay(), clock.instant().minus(DAY)));
+        } catch (AnalysisPromptSaveLimitException e) {
+            throw new DocAnalysisPromptSaveLimitException(
+                    maxSavesPerDay(), e.blockingVersionCreatedAt().plus(DAY));
+        }
         if (!Integer.valueOf(saved.version()).equals(expectedVersion)) {
             log.info(
                     "Documentation analysis prompt {} is now version {}: results under the previous one are stale",

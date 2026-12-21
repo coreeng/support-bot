@@ -19,7 +19,8 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * The Documentation Analysis page's prompts, open to the page's roles. A save makes every result
  * stale, so the next request for a window classifies its tickets again. {@code max-tickets-per-day}
- * does not limit that: it counts tickets, and one classified again within the day counts once.
+ * does not limit that: it counts tickets, and one classified again within the day counts once. What
+ * limits it is {@code max-prompt-saves-per-day}, the saves of one prompt in any 24 hours.
  */
 @RestController
 @RequestMapping("/documentation-analysis/prompts")
@@ -36,7 +37,8 @@ public class DocAnalysisPromptController {
                 promptService.prompts().stream()
                         .map(DocAnalysisPromptController::toUI)
                         .toList(),
-                DocAnalysisPromptService.MAX_CHARACTERS);
+                DocAnalysisPromptService.MAX_CHARACTERS,
+                promptService.maxSavesPerDay());
     }
 
     @PutMapping("/{key}")
