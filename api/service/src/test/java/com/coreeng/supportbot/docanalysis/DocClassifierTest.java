@@ -144,6 +144,8 @@ class DocClassifierTest {
         assertThat(result.rationale()).isEqualTo("No page covers deploy keys.");
         assertThat(result.productAreas()).isEmpty();
         assertThat(result.docPaths()).isEmpty();
+        assertThat(result.gapPage()).isNull();
+        assertThat(result.gapTitle()).isNull();
         assertThat(model.requests).isEmpty();
     }
 
@@ -279,6 +281,85 @@ class DocClassifierTest {
         assertThat(result.docPaths()).containsExactly(KEYS.id(), BUILDS.id());
         assertThat(result.productAreas()).containsExactly("access", "builds");
         assertThat(result.evidenceQuote()).isNull();
+    }
+
+    @Test
+    void savesWhereAMissingAnswerBelongsAndAHeadingForIt() {
+        Map<String, Object> answer = answer("missing");
+        answer.put("doc_paths", List.of(KEYS.id(), BUILDS.id()));
+        answer.put("gap_page", BUILDS.id());
+        answer.put("gap_title", " Rotating a deploy key ");
+        model.answer(json(answer));
+
+        DocAnalysis.Result result = classified(classify(THREAD));
+
+        assertThat(result.gapPage()).isEqualTo(BUILDS.id());
+        assertThat(result.gapTitle()).isEqualTo("Rotating a deploy key");
+    }
+
+    @Test
+    void savesAMissingAnswerThatNeedsANewPageWithNoGapPage() {
+        Map<String, Object> answer = answer("missing");
+        answer.put("gap_page", "");
+        answer.put("gap_title", "Rotating a deploy key");
+        model.answer(json(answer));
+
+        DocAnalysis.Result result = classified(classify(THREAD));
+
+        assertThat(result.gapPage()).isNull();
+        assertThat(result.gapTitle()).isEqualTo("Rotating a deploy key");
+    }
+
+    @Test
+    void takesAGapPageThatWasNotSuppliedAsANewPageWithoutFailingTheTicket() {
+        Map<String, Object> answer = answer("missing");
+        answer.put("gap_page", "guides/invented.md");
+        model.answer(json(answer));
+
+        DocAnalysis.Result result = classified(classify(THREAD));
+
+        assertThat(result.classification()).isEqualTo(DocClassification.MISSING);
+        assertThat(result.gapPage()).isNull();
+    }
+
+    @Test
+    void savesAMissingResultWithNoGapWhenTheAnswerHasNoGapFields() {
+        // A prompt saved before the gap fields were asked for.
+        model.answer(json(answer("missing")));
+
+        DocAnalysis.Result result = classified(classify(THREAD));
+
+        assertThat(result.gapPage()).isNull();
+        assertThat(result.gapTitle()).isNull();
+    }
+
+    @Test
+    void keepsNoGapForAnAnswerThatIsNotMissing() {
+        Map<String, Object> answer = answer("correct");
+        answer.put("doc_paths", List.of(KEYS.id()));
+        answer.put("evidence_quote", QUOTE);
+        answer.put("gap_page", KEYS.id());
+        answer.put("gap_title", "Rotating a deploy key");
+        model.answer(json(answer));
+
+        DocAnalysis.Result result = classified(classify(THREAD));
+
+        assertThat(result.gapPage()).isNull();
+        assertThat(result.gapTitle()).isNull();
+    }
+
+    @Test
+    void sanitisesAndCutsTheGapTitle() {
+        Map<String, Object> answer = answer("missing");
+        answer.put("gap_title", "Why jo@example.com cannot rotate " + "k".repeat(DocClassifier.MAX_GAP_TITLE_LENGTH));
+        model.answer(json(answer));
+
+        String title = classified(classify(THREAD)).gapTitle();
+
+        assertThat(title)
+                .startsWith("Why cannot rotate k")
+                .hasSize(DocClassifier.MAX_GAP_TITLE_LENGTH)
+                .endsWith("…");
     }
 
     @Test

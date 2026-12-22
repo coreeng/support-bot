@@ -90,6 +90,7 @@ class DocAnalysisControllerTest {
     private static final String CHANNEL = "C123";
     private static final String PROMPT_ID = "prompt-current";
     private static final String KEYS_PAGE = "guides/keys.md";
+    private static final String BUILDS_PAGE = "guides/builds.md";
     private static final SourceStatus SOURCE_STATUS =
             new SourceStatus("commit-b", Instant.parse("2026-03-26T06:00:00Z"));
 
@@ -260,6 +261,61 @@ class DocAnalysisControllerTest {
     }
 
     @Test
+    void groupsTheTicketsThatNeedWorkOnTheSamePageIntoOneGapLargestFirst() throws Exception {
+        tickets.add(missing(1, "2026-03-11T10:00:00Z", "access", KEYS_PAGE));
+        tickets.add(missing(2, "2026-03-12T10:00:00Z", "builds", KEYS_PAGE));
+        tickets.add(classified(3, "2026-03-13T10:00:00Z", DocClassification.INCORRECT, List.of(KEYS_PAGE), "access"));
+        tickets.add(missing(4, "2026-03-14T10:00:00Z", "access", BUILDS_PAGE));
+        tickets.add(classified(5, "2026-03-15T10:00:00Z", DocClassification.CORRECT, List.of(KEYS_PAGE), "access"));
+        tickets.add(classified(6, "2026-03-16T10:00:00Z", DocClassification.NOT_APPLICABLE, List.of(), null));
+
+        mockMvc.perform(get(WINDOW).with(authentication(authTokenWithRoles(Role.USER, Role.LEADERSHIP))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.gaps.length()").value(3))
+                .andExpect(content().json("""
+                                {"gaps": [
+                                  {"kind": "missing", "page": "guides/keys.md", "count": 2, "ticketIds": ["2", "1"]},
+                                  {"kind": "missing", "page": "guides/builds.md", "count": 1, "ticketIds": ["4"]},
+                                  {"kind": "incorrect", "page": "guides/keys.md", "count": 1, "ticketIds": ["3"]}
+                                ]}
+                                """, JsonCompareMode.LENIENT))
+                .andExpect(jsonPath("$.gaps[0].area").doesNotExist());
+    }
+
+    @Test
+    void groupsTheTicketsThatNeedANewPageByTheirAreaAfterTheGapsOfTheSameSizeWithAPage() throws Exception {
+        tickets.add(missing(1, "2026-03-11T10:00:00Z", "builds", null));
+        tickets.add(missing(2, "2026-03-12T10:00:00Z", "builds", null));
+        tickets.add(missing(3, "2026-03-13T10:00:00Z", "access", null));
+        tickets.add(missing(4, "2026-03-14T10:00:00Z", null, null));
+        tickets.add(missing(5, "2026-03-15T10:00:00Z", "access", KEYS_PAGE));
+
+        mockMvc.perform(get(WINDOW).with(authentication(authTokenWithRoles(Role.USER, Role.LEADERSHIP))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.gaps.length()").value(4))
+                .andExpect(content().json("""
+                                {"gaps": [
+                                  {"kind": "missing", "area": "builds", "count": 2, "ticketIds": ["2", "1"]},
+                                  {"kind": "missing", "page": "guides/keys.md", "count": 1, "ticketIds": ["5"]},
+                                  {"kind": "missing", "count": 1, "ticketIds": ["4"]},
+                                  {"kind": "missing", "area": "access", "count": 1, "ticketIds": ["3"]}
+                                ]}
+                                """, JsonCompareMode.LENIENT))
+                .andExpect(jsonPath("$.gaps[0].page").doesNotExist())
+                .andExpect(jsonPath("$.gaps[2].area").doesNotExist());
+    }
+
+    @Test
+    void aWindowWithNothingMissingOrConflictingHasNoGaps() throws Exception {
+        tickets.add(classified(1, "2026-03-11T10:00:00Z", DocClassification.CORRECT, List.of(KEYS_PAGE), "access"));
+        tickets.add(withRow(2, "2026-03-12T10:00:00Z", null));
+
+        mockMvc.perform(get(WINDOW).with(authentication(authTokenWithRoles(Role.USER, Role.LEADERSHIP))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.gaps").isEmpty());
+    }
+
+    @Test
     void reportsTheProgressOfARunAlreadyActiveForTheWindow() throws Exception {
         givenRun(StartResult.ALREADY_ACTIVE, new DocAnalysisRunState(new Progress(FROM, TO, 10, 40), null));
 
@@ -424,6 +480,8 @@ class DocAnalysisControllerTest {
                         List.of(),
                         List.of(),
                         null,
+                        "Why user@example.com cannot deploy",
+                        null,
                         "No page covers what user@example.com asked.",
                         "test-model",
                         Instant.parse("2026-03-25T08:00:00Z"))));
@@ -434,6 +492,7 @@ class DocAnalysisControllerTest {
                 .andExpect(jsonPath("$.results[0].answerSummary").value("Support asked to retry."))
                 .andExpect(jsonPath("$.results[0].tags.length()").value(1))
                 .andExpect(jsonPath("$.results[0].tags[0]").value("deploys"))
+                .andExpect(jsonPath("$.results[0].gapTitle").value("Why cannot deploy"))
                 .andExpect(jsonPath("$.results[0].rationale").value("No page covers what asked."));
     }
 
@@ -593,14 +652,16 @@ class DocAnalysisControllerTest {
                         List.of("deploy-key"),
                         List.of("access"),
                         List.of(KEYS_PAGE),
+                        null,
+                        null,
                         "To rotate a key, run the rotate command.",
                         "The page says tenants rotate keys; support said they cannot.",
                         "test-model",
                         Instant.parse("2026-03-24T08:00:00Z"))));
         tickets.add(classified(2, "2026-03-12T10:00:00Z", DocClassification.MISSING, List.of(), null));
         tickets.add(classified(3, "2026-03-13T10:00:00Z", DocClassification.CORRECT, List.of(KEYS_PAGE), "access"));
-        tickets.add(classified(
-                4, "2026-03-14T10:00:00Z", DocClassification.MISSING, List.of("guides/builds.md"), "builds"));
+        tickets.add(missing(
+                4, "2026-03-14T10:00:00Z", "builds", List.of(BUILDS_PAGE), BUILDS_PAGE, "Caching build dependencies"));
         tickets.add(classified(5, "2026-03-15T10:00:00Z", DocClassification.NOT_APPLICABLE, List.of(), null));
         tickets.add(withRow(
                 6,
@@ -608,6 +669,39 @@ class DocAnalysisControllerTest {
                 new DocAnalysis.FailedAttempt(new TicketId(6), PROMPT_ID, NOW, "quote_not_found", 1, true)));
         tickets.add(withRow(7, "2026-03-17T10:00:00Z", resultUnder("older-prompt", 7)));
         tickets.add(withRow(8, "2026-03-18T10:00:00Z", null));
+    }
+
+    private static WindowTicket missing(long id, String raisedAt, @Nullable String area, @Nullable String gapPage) {
+        return missing(id, raisedAt, area, List.of(), gapPage, null);
+    }
+
+    private static WindowTicket missing(
+            long id,
+            String raisedAt,
+            @Nullable String area,
+            List<String> docPaths,
+            @Nullable String gapPage,
+            @Nullable String gapTitle) {
+        return withRow(
+                id,
+                raisedAt,
+                new DocAnalysis.Result(
+                        new TicketId(id),
+                        PROMPT_ID,
+                        DocClassification.MISSING,
+                        "github",
+                        "commit-b",
+                        "Question " + id + "?",
+                        null,
+                        List.of(),
+                        area == null ? List.of() : List.of(area),
+                        docPaths,
+                        gapPage,
+                        gapTitle,
+                        null,
+                        "Rationale " + id + ".",
+                        "test-model",
+                        Instant.parse("2026-03-25T08:00:00Z")));
     }
 
     private static WindowTicket classified(
@@ -627,6 +721,8 @@ class DocAnalysisControllerTest {
                         List.of(),
                         area == null ? List.of() : List.of(area),
                         docPaths,
+                        null,
+                        null,
                         cites ? "Quoted passage " + id + "." : null,
                         "Rationale " + id + ".",
                         "test-model",
@@ -645,6 +741,8 @@ class DocAnalysisControllerTest {
                 List.of(),
                 List.of("access"),
                 List.of(KEYS_PAGE),
+                null,
+                null,
                 "Stale passage.",
                 "Stale rationale.",
                 "test-model",
@@ -692,6 +790,11 @@ class DocAnalysisControllerTest {
                 {"area": "builds", "count": 1, "ticketIds": ["4"]},
                 {"count": 1, "ticketIds": ["2"]}
               ],
+              "gaps": [
+                {"kind": "missing", "page": "guides/builds.md", "count": 1, "ticketIds": ["4"]},
+                {"kind": "incorrect", "page": "guides/keys.md", "count": 1, "ticketIds": ["1"]},
+                {"kind": "missing", "count": 1, "ticketIds": ["2"]}
+              ],
               "results": [
                 {
                   "ticketId": "1",
@@ -720,6 +823,8 @@ class DocAnalysisControllerTest {
                   "question": "Question 4?",
                   "tags": [],
                   "docPaths": ["guides/builds.md"],
+                  "gapPage": "guides/builds.md",
+                  "gapTitle": "Caching build dependencies",
                   "rationale": "Rationale 4.",
                   "area": "builds",
                   "areas": ["builds"],

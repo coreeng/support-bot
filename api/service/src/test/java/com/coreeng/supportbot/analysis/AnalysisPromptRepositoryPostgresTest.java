@@ -60,12 +60,12 @@ class AnalysisPromptRepositoryPostgresTest {
             + " 44 from flyway_schema_history and run the migrations again. An older branch's copy of this test"
             + " deletes every summary version above 1.";
 
-    /** The documentation classification version V48 seeds; tests reset to it. */
-    private static final int SEEDED_DOCUMENTATION_VERSION = 1;
+    /** The documentation classification version V52 seeds; tests reset to it. */
+    private static final int SEEDED_DOCUMENTATION_VERSION = 2;
 
     /** How to recover a local database whose seeded documentation classification prompt was deleted. */
     private static final String DOCUMENTATION_RESEED_HINT = "Flyway will not re-seed an applied migration: delete"
-            + " version 48 from flyway_schema_history and run the migrations again.";
+            + " versions 48 and 52 from flyway_schema_history and run the migrations again.";
 
     /** The documentation routing version V49 seeds; tests reset to it. */
     private static final int SEEDED_ROUTING_VERSION = 1;
@@ -266,6 +266,8 @@ class AnalysisPromptRepositoryPostgresTest {
                 .startsWith("Documentation Gap Classification Prompt\n")
                 .contains("Each page is wrapped in <page path=\"...\">")
                 .contains("one contiguous passage of\n  at least 20 and at most 200 characters")
+                .contains("Step 7 — Say where a missing answer belongs")
+                .contains("  \"gap_page\": \"<path, or empty>\",\n  \"gap_title\": \"<heading, or empty>\",\n")
                 .endsWith("  \"rationale\": \"<one or two sentences>\"\n}\n");
     }
 
@@ -283,10 +285,10 @@ class AnalysisPromptRepositoryPostgresTest {
 
     @Test
     void versionsAreScopedPerType() {
-        // V43 and V44 both seed a version 2, one per type: only a per-type unique constraint lets them
-        // coexist.
+        // V43, V44 and V52 each seed a version 2, one per type: only a per-type unique constraint lets
+        // them coexist.
         assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM analysis_prompt WHERE version = 2", Integer.class))
-                .isEqualTo(2);
+                .isEqualTo(3);
     }
 
     @Test

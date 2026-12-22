@@ -70,6 +70,7 @@ public class DocClassifier {
     static final int MAX_QUESTION_LENGTH = 500;
     static final int MAX_ANSWER_SUMMARY_LENGTH = 1000;
     static final int MAX_RATIONALE_LENGTH = 1000;
+    static final int MAX_GAP_TITLE_LENGTH = 120;
     static final int MAX_TAGS = 5;
     static final int MAX_TAG_LENGTH = 50;
     static final int MAX_CLOSEST_PAGES = 3;
@@ -164,6 +165,8 @@ public class DocClassifier {
                         List.of(),
                         List.of(),
                         null,
+                        "",
+                        null,
                         answer.reason()));
             case ContextAnswer.NothingCovers answer ->
                 saved(result(
@@ -176,6 +179,8 @@ public class DocClassifier {
                         "",
                         List.of(),
                         List.of(),
+                        null,
+                        "",
                         null,
                         answer.reason()));
             case ContextAnswer.Failed failure
@@ -254,8 +259,20 @@ public class DocClassifier {
                 answer.answerSummary(),
                 countedAreas(pages, docPaths),
                 docPaths,
+                verdict == Verdict.MISSING ? gapPage(answer, pages) : null,
+                verdict == Verdict.MISSING ? answer.gapTitle() : "",
                 cites(verdict) ? EvidenceQuote.stored(answer.evidenceQuote()) : null,
                 answer.rationale()));
+    }
+
+    /**
+     * The page a missing answer belongs on, or null when it needs a new one. A path that was not
+     * supplied is taken as a page that does not exist yet and does not fail the ticket: the model
+     * has then said where a new page would go, and another call would cost as much as this one.
+     */
+    private static @Nullable String gapPage(ClassificationAnswer answer, ContextAnswer.Pages pages) {
+        String page = answer.gapPage();
+        return pages.pages().stream().anyMatch(supplied -> supplied.id().equals(page)) ? page : null;
     }
 
     /**
@@ -404,9 +421,12 @@ public class DocClassifier {
             String answerSummary,
             List<String> productAreas,
             List<String> docPaths,
+            @Nullable String gapPage,
+            String gapTitle,
             @Nullable String evidenceQuote,
             String rationale) {
         String summary = stored(answerSummary, MAX_ANSWER_SUMMARY_LENGTH);
+        String title = stored(gapTitle, MAX_GAP_TITLE_LENGTH);
         return new DocAnalysis.Result(
                 ticketId,
                 promptId,
@@ -418,6 +438,8 @@ public class DocClassifier {
                 tags(tags),
                 productAreas,
                 docPaths,
+                gapPage,
+                title.isEmpty() ? null : title,
                 evidenceQuote,
                 stored(rationale, MAX_RATIONALE_LENGTH),
                 modelName(),

@@ -15,6 +15,7 @@ import javax.sql.DataSource;
 import org.jooq.DSLContext;
 import org.jooq.SQLDialect;
 import org.jooq.impl.DSL;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -71,6 +72,57 @@ class DocAnalysisRepositoryPostgresTest {
         repository.saveResult(result);
 
         assertThat(repository.findByTicketId(ticket)).contains(result);
+    }
+
+    @Test
+    void readsBackWhereAMissingAnswerBelongs() {
+        TicketId ticket = closedTicket("ts-gap");
+        DocAnalysis.Result result = missing(ticket, "pipelines/caching.md", "Caching build dependencies");
+
+        repository.saveResult(result);
+
+        assertThat(repository.findByTicketId(ticket)).contains(result);
+    }
+
+    @Test
+    void readsBackAMissingAnswerThatNeedsANewPage() {
+        TicketId ticket = closedTicket("ts-gap-new-page");
+        DocAnalysis.Result result = missing(ticket, null, "Caching build dependencies");
+
+        repository.saveResult(result);
+
+        assertThat(repository.findByTicketId(ticket)).contains(result);
+    }
+
+    @Test
+    void refusesAGapOnAResultThatIsNotMissing() {
+        TicketId ticket = closedTicket("ts-gap-not-missing");
+        repository.saveResult(result(ticket, DocClassification.CORRECT));
+
+        assertThatThrownBy(() -> jdbcTemplate.update(
+                        "UPDATE doc_analysis SET gap_page = 'pipelines/caching.md' WHERE ticket_id = ?", ticket.id()))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void refusesAGapOnAFailedAttempt() {
+        TicketId ticket = closedTicket("ts-gap-failed");
+        repository.saveFailedAttempt(new DocAnalysis.FailedAttempt(ticket, PROMPT_ID, NOW, "undetermined", 1, true));
+
+        assertThatThrownBy(() -> jdbcTemplate.update(
+                        "UPDATE doc_analysis SET gap_title = 'Caching' WHERE ticket_id = ?", ticket.id()))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void aFailedAttemptClearsTheGapOfAnEarlierResult() {
+        TicketId ticket = closedTicket("ts-gap-then-failed");
+        repository.saveResult(missing(ticket, "pipelines/caching.md", "Caching build dependencies"));
+        var attempt = new DocAnalysis.FailedAttempt(ticket, "newer-prompt", NOW, "provider_error", 1, true);
+
+        repository.saveFailedAttempt(attempt);
+
+        assertThat(repository.findByTicketId(ticket)).contains(attempt);
     }
 
     @Test
@@ -417,6 +469,8 @@ class DocAnalysisRepositoryPostgresTest {
                 result.tags(),
                 result.productAreas(),
                 result.docPaths(),
+                result.gapPage(),
+                result.gapTitle(),
                 result.evidenceQuote(),
                 result.rationale(),
                 result.model(),
@@ -435,6 +489,8 @@ class DocAnalysisRepositoryPostgresTest {
                 result.tags(),
                 result.productAreas(),
                 result.docPaths(),
+                result.gapPage(),
+                result.gapTitle(),
                 result.evidenceQuote(),
                 result.rationale(),
                 result.model(),
@@ -451,6 +507,26 @@ class DocAnalysisRepositoryPostgresTest {
                 jdbcTemplate, CHANNEL, ts, LocalDateTime.parse("2026-03-11T09:00:00"), "closed", null));
     }
 
+    private static DocAnalysis.Result missing(TicketId ticket, @Nullable String gapPage, String gapTitle) {
+        return new DocAnalysis.Result(
+                ticket,
+                PROMPT_ID,
+                DocClassification.MISSING,
+                "github",
+                "3f2c1a9",
+                "How do I cache build dependencies?",
+                null,
+                List.of("build-cache"),
+                List.of("pipelines"),
+                List.of("pipelines/caching.md"),
+                gapPage,
+                gapTitle,
+                null,
+                "No page says how to cache dependencies.",
+                "test-model",
+                NOW);
+    }
+
     private static DocAnalysis.Result result(TicketId ticket, DocClassification classification) {
         return new DocAnalysis.Result(
                 ticket,
@@ -463,6 +539,8 @@ class DocAnalysisRepositoryPostgresTest {
                 List.of("build-cache", "pipelines"),
                 List.of("pipelines"),
                 List.of("pipelines/caching.md"),
+                null,
+                null,
                 "Dependencies are cached between runs.",
                 "The page documents caching, which contradicts support's answer.",
                 "test-model",

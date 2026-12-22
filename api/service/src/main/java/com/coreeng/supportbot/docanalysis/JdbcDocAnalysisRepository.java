@@ -40,6 +40,8 @@ public class JdbcDocAnalysisRepository implements DocAnalysisRepository {
         row.setTags(result.tags());
         row.setProductAreas(result.productAreas());
         row.setDocPaths(result.docPaths());
+        row.setGapPage(result.gapPage());
+        row.setGapTitle(result.gapTitle());
         row.setEvidenceQuote(result.evidenceQuote());
         row.setRationale(result.rationale());
         row.setModel(result.model());
@@ -182,6 +184,8 @@ public class JdbcDocAnalysisRepository implements DocAnalysisRepository {
                 row.getTags(),
                 row.getProductAreas(),
                 row.getDocPaths(),
+                row.getGapPage(),
+                row.getGapTitle(),
                 row.getEvidenceQuote(),
                 requireNonNull(row.getRationale()),
                 requireNonNull(row.getModel()),

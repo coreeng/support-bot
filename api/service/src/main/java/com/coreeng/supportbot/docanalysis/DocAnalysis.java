@@ -23,6 +23,10 @@ public sealed interface DocAnalysis {
      *     when it counts under none
      * @param docPaths the page identifiers as the documentation source gave them: for {@code correct}
      *     and {@code incorrect} the one page cited; for {@code missing} the closest pages, if any
+     * @param gapPage for {@code missing}, the page the answer should be added to; null when it needs a
+     *     page that does not exist yet, and for every other classification
+     * @param gapTitle for {@code missing}, a heading for what should be written; null when the model
+     *     gave none, and for every other classification
      */
     record Result(
             TicketId ticketId,
@@ -35,6 +39,8 @@ public sealed interface DocAnalysis {
             List<String> tags,
             List<String> productAreas,
             List<String> docPaths,
+            @Nullable String gapPage,
+            @Nullable String gapTitle,
             @Nullable String evidenceQuote,
             String rationale,
             String model,
