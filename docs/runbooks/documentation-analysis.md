@@ -149,6 +149,39 @@ WHERE classification = 'missing'
 Many of them suggest the index does not describe the areas well: check the frontmatter titles and
 descriptions of the pages that answer those questions.
 
+### Gaps
+
+The **Gaps** tab groups the window's `missing` and `incorrect` results by the page that needs
+work. A gap is not stored and no model call makes it: it is the results that name the same page,
+worked out each time the page loads. So the same tickets always give the same gaps, whatever order
+their windows were opened in.
+
+- An `incorrect` result belongs to the page it cites (`doc_paths[1]`).
+- A `missing` result belongs to its `gap_page`: the page the classification call said the answer
+  should be added to. `gap_title` is the heading it suggested, shown beside the ticket.
+- A `missing` result with no `gap_page` needs a page that does not exist yet. These are grouped by
+  area and shown as **A new page**. A `gap_page` the model made up is dropped and the ticket is
+  listed here: the ticket does not fail.
+
+The classification prompt asks for both fields from version 2 (Step 7). A prompt without that step
+still works, but every `missing` result then comes back with no `gap_page`, so all of them are
+listed under **A new page**. A result saved without a model call, when the routing call picks no
+area, is listed there too.
+
+To see the gaps across every window, current results only (see the query above for why):
+
+```sql
+SELECT classification, coalesce(gap_page, doc_paths[1]) AS page, count(*) AS tickets
+FROM doc_analysis
+WHERE classification IN ('missing', 'incorrect')
+  AND prompt_id = (SELECT prompt_id FROM doc_analysis
+                   ORDER BY coalesce(analysed_at, failed_at) DESC LIMIT 1)
+GROUP BY 1, 2
+ORDER BY tickets DESC;
+```
+
+A row with no page is the `missing` results that need a new page.
+
 ## Cost and rate limits
 
 - **Daily limit.** `max-tickets-per-day` (`DOCUMENTATION_ANALYSIS_MAX_TICKETS_PER_DAY`, default

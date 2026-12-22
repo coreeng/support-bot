@@ -97,6 +97,16 @@ pages, so it is not tied to GitHub.
   tags, and settle a ticket as `not_applicable` or `missing` without the classifying call, as
   narrowing by area does; the rest of the analysis records what it says. The rest does not know
   where documentation comes from, so another source can replace the first without changing it.
+- **A gap is a page that needs work.** The tickets a person should handle together are grouped by
+  a place in the documentation, not by a topic a model names. A conflicting ticket belongs to the
+  page it cites. For a missing one the classifying call, which has the pages in front of it, also
+  says which page the answer should be added to, or that none is the place for it; those are
+  grouped by area as needing a new page. Nothing is stored for a gap and no call makes one, so the
+  same tickets always give the same gaps. Having a model sort tickets into gaps of its own naming
+  was considered and left out: the gaps then depend on the order the tickets were seen in, two
+  near-identical gaps can form, and regrouping to fix that changes gaps people have already seen.
+  The cost is a coarser grouping: one page can gather unrelated questions, and the tickets that
+  need a new page are told apart only by area and by the heading suggested for each.
 - **The thread is sanitised first.** The thread is passed through the sanitisation an installation
   configures under [ADR-005](adr-005-configurable-thread-sanitisation.md) before a source or a
   model is given it, as for the existing analysis. Whatever those rules do not remove reaches the
