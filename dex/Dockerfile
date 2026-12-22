@@ -5,7 +5,7 @@
 ARG DEX_BASE_TAG=v2.46.1
 # Upstream Dex bundles an older gomplate (used by its entrypoint for templated configs); replace it with a
 # patched release. Drop this stage once the upstream image ships the same or a newer gomplate.
-ARG GOMPLATE_TAG=v5.3.1
+ARG GOMPLATE_TAG=v5.3.2
 FROM ghcr.io/hairyhenderson/gomplate:${GOMPLATE_TAG} AS gomplate
 
 FROM ghcr.io/dexidp/dex:${DEX_BASE_TAG}
@@ -13,14 +13,14 @@ FROM ghcr.io/dexidp/dex:${DEX_BASE_TAG}
 USER root
 RUN apk add --no-cache \
     alpine-release=3.24.4-r0 \
-    busybox=1.37.0-r32 \
-    busybox-binsh=1.37.0-r32 \
+    busybox=1.37.0-r35 \
+    busybox-binsh=1.37.0-r35 \
     ca-certificates-bundle=20261020-r0 \
     libcrypto3=3.5.10-r0 \
     libssl3=3.5.10-r0 \
     musl=1.2.6-r3 \
     musl-utils=1.2.6-r3 \
-    ssl_client=1.37.0-r32 \
+    ssl_client=1.37.0-r35 \
     zlib=1.4-r0
 
 COPY --from=gomplate /gomplate /usr/local/bin/gomplate

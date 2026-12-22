@@ -23,20 +23,18 @@ COPY src ./src
 RUN yarn run test && yarn run build
 
 # Production image, copy only the runtime files and run next
-FROM docker.io/alpine:3.23.5 AS runner
+FROM docker.io/alpine:3.23.8 AS runner
 WORKDIR /app
 
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 
-RUN apk add --no-cache busybox=1.37.0-r31 \
-    busybox-binsh=1.37.0-r31 \
+RUN apk add --no-cache busybox=1.37.0-r34 \
+    busybox-binsh=1.37.0-r34 \
     libcrypto3=3.5.10-r0 \
     libssl3=3.5.10-r0 \
     libstdc++=15.2.0-r2 \
-    musl=1.2.5-r24 \
-    musl-utils=1.2.5-r24 \
-    ssl_client=1.37.0-r31 \
+    ssl_client=1.37.0-r34 \
     zlib=1.4-r0 \
  && addgroup --system --gid 1001 nodejs \
  && adduser --system --uid 1001 nextjs
