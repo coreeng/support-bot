@@ -32,9 +32,9 @@ import type {
   TeamEscalationRate,
   TimeBeforeEscalation,
 } from "@/lib/types/dashboard";
-import type { DocAnalysisData, DocAnalysisStatus } from "@/lib/types/documentation-analysis";
+import type { DocAnalysisData, DocAnalysisPrompt, DocAnalysisPrompts, DocAnalysisStatus } from "@/lib/types/documentation-analysis";
 import type { SummaryData, SummaryStatus, SummaryTeamGroups } from "@/lib/types/summary";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { getCsrfToken, signOut } from "next-auth/react";
 import { useState } from "react";
 
@@ -741,6 +741,76 @@ export function useDocAnalysisEnabled() {
       return response.enabled;
     },
     staleTime: 5 * 60 * 1000,
+  });
+}
+
+const DOC_ANALYSIS_PROMPTS_KEY = ["documentation-analysis", "prompts"] as const;
+
+async function apiErrorFrom(response: Response): Promise<ApiError> {
+  let reason: string | undefined;
+  let detail: string | undefined;
+  try {
+    const body = (await response.json()) as { code?: string; reason?: string; detail?: string };
+    reason = body.code ?? body.reason;
+    detail = body.detail;
+  } catch {
+    // The status code remains sufficient when a proxy returns no JSON body.
+  }
+  return new ApiError(response.status, reason, detail);
+}
+
+/** The prompts the documentation analysis sends, for the page's Prompts dialog. */
+export function useDocAnalysisPrompts(enabled: boolean) {
+  return useQuery<DocAnalysisPrompts>({
+    queryKey: DOC_ANALYSIS_PROMPTS_KEY,
+    queryFn: async () => {
+      const response = await apiFetch("/api/documentation-analysis/prompts");
+      if (!response.ok) throw await apiErrorFrom(response);
+      return (await response.json()) as DocAnalysisPrompts;
+    },
+    enabled,
+    retry: false,
+    // A save is refused unless it names the version in use, so the dialog must open on the current
+    // one, and the text must not change under whoever is editing it.
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+}
+
+/**
+ * Puts new text in use for a prompt. `version` is the one the text was written against: the save
+ * is refused with a 409 when someone else has saved the prompt since.
+ */
+export function useSaveDocAnalysisPrompt() {
+  const queryClient = useQueryClient();
+  return useMutation<DocAnalysisPrompt, Error, DocAnalysisPrompt>({
+    mutationFn: async ({ key, version, content }) => {
+      const response = await apiFetch(`/api/documentation-analysis/prompts/${encodeURIComponent(key)}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ version, content }),
+      });
+      if (!response.ok) throw await apiErrorFrom(response);
+      return (await response.json()) as DocAnalysisPrompt;
+    },
+    onSuccess: (saved) => {
+      queryClient.setQueryData<DocAnalysisPrompts>(
+        DOC_ANALYSIS_PROMPTS_KEY,
+        (current) => current && { ...current, prompts: current.prompts.map((prompt) => (prompt.key === saved.key ? saved : prompt)) }
+      );
+    },
+  });
+}
+
+/**
+ * Loads every window on screen again. Results made under a prompt that has been replaced are no
+ * longer current, so this is what starts the run that classifies the window again.
+ */
+export function reloadDocAnalysisWindows(queryClient: QueryClient) {
+  return queryClient.invalidateQueries({
+    predicate: ({ queryKey }) => queryKey[0] === "documentation-analysis" && queryKey.length === 3,
   });
 }
 

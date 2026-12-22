@@ -394,6 +394,7 @@ documentation-analysis:
   enabled: ${DOCUMENTATION_ANALYSIS_ENABLED:false} # Also needs llm.provider other than none
   target-input-tokens: ${DOCUMENTATION_ANALYSIS_TARGET_INPUT_TOKENS:150000} # Estimated size one classification call should stay within; a target, not the model's limit
   max-tickets-per-day: ${DOCUMENTATION_ANALYSIS_MAX_TICKETS_PER_DAY:500} # Distinct tickets attempted in any 24 hours; it does not limit model calls
+  max-prompt-saves-per-day: ${DOCUMENTATION_ANALYSIS_MAX_PROMPT_SAVES_PER_DAY:5} # Versions of one prompt saved from the page in any 24 hours; each save has the tickets classified again
   failure-retry-delay: ${DOCUMENTATION_ANALYSIS_FAILURE_RETRY_DELAY:24h} # Wait before a failed ticket is attempted again
   max-attempts: ${DOCUMENTATION_ANALYSIS_MAX_ATTEMPTS:3} # Failed attempts before a ticket waits for a prompt or setting change
   run-retry-delay: ${DOCUMENTATION_ANALYSIS_RUN_RETRY_DELAY:15m} # Wait before a run starts again after one stopped for anything but the daily limit
@@ -766,6 +767,16 @@ permission, timeouts, rate limits, run states and failure codes are in the
   window that ends after today (UTC) or starts before 2000-01-01. Serving it
   starts a run over the window when tickets are due, so it is open to `LEADERSHIP` and
   `SUPPORT_ENGINEER` only. `GET /documentation-analysis/enabled` is open to any authenticated user.
+- **Prompts.** `GET /documentation-analysis/prompts` lists the prompts the analysis sends as
+  configured, each with the version in use, and `PUT /documentation-analysis/prompts/{key}` saves
+  new text as that prompt's next version. Both are open to the page's roles. A save must name the
+  version it was written against (`DOCUMENTATION_ANALYSIS_PROMPT_CONFLICT`, 409, when another has
+  been put in use since), and the text must not be empty or longer than 20,000 characters
+  (`DOCUMENTATION_ANALYSIS_PROMPT_INVALID`, 400). A saved prompt makes every earlier result stale,
+  and `max-tickets-per-day` does not limit classifying them again, so one prompt takes at most
+  `max-prompt-saves-per-day` saves in any 24 hours (`DOCUMENTATION_ANALYSIS_PROMPT_SAVE_LIMIT`,
+  429, with the time the next is possible); see the
+  [runbook](../../../docs/runbooks/documentation-analysis.md#prompts).
 
 ### Context mode
 
@@ -908,6 +919,7 @@ Set these on the **API**:
 | `DOCUMENTATION_ANALYSIS_ENABLED` | `true` turns the feature on, together with an `LLM_PROVIDER` other than `none`. Default `false`. |
 | `DOCUMENTATION_ANALYSIS_TARGET_INPUT_TOKENS` | Estimated size one classification call should stay within, thread and documentation included. A target, not the model's limit. Default `150000`. |
 | `DOCUMENTATION_ANALYSIS_MAX_TICKETS_PER_DAY` | Distinct tickets attempted in any 24 hours. It limits tickets, not model calls: a ticket can take up to four calls in one run (five with `context-mode: routed`), and one attempted again within that time, after a prompt change or a retry, counts once. See [Runs](#runs) for what bounds the calls. Default `500`. |
+| `DOCUMENTATION_ANALYSIS_MAX_PROMPT_SAVES_PER_DAY` | Versions of one prompt saved from the page's Prompts dialog in any 24 hours. Each save makes every result stale and has the tickets classified again, which `DOCUMENTATION_ANALYSIS_MAX_TICKETS_PER_DAY` does not limit. A version a migration seeded counts for its first 24 hours. Default `5`. |
 | `DOCUMENTATION_ANALYSIS_FAILURE_RETRY_DELAY` | Wait before a failed ticket is attempted again. Default `24h`. |
 | `DOCUMENTATION_ANALYSIS_MAX_ATTEMPTS` | Failed attempts before a ticket waits for a prompt or setting change. Default `3`. |
 | `DOCUMENTATION_ANALYSIS_RUN_RETRY_DELAY` | Wait before a run starts again after one stopped for anything but the daily limit: an LLM provider or Slack outage, documentation that could not be read, or an unexpected error. Default `15m`. |

@@ -37,7 +37,8 @@ both the provider and the switch are on.
 Migration `V48` seeds the documentation classification prompt (`analysis_prompt.type =
 'documentation_classification'`, version 1) and `V49` the routing prompt
 (`'documentation_routing'`, version 1, used only with `context-mode: routed`), and marks both as in
-use. Nothing needs to be run by hand.
+use. Nothing needs to be run by hand. Both can be changed from the page afterwards; see
+[Prompts](#prompts).
 
 There is no scheduled job and no run button. Each visit to the page, each preset chosen on it, each
 custom range applied with its **Apply** button, and each poll it makes while a run is active, may
@@ -149,6 +150,48 @@ WHERE classification = 'missing'
 Many of them suggest the index does not describe the areas well: check the frontmatter titles and
 descriptions of the pages that answer those questions.
 
+## Prompts
+
+The page's **Prompts** button opens a dialog that shows the prompts the analysis sends as it is
+configured, and saves an edit of one as its next version: the classification prompt, and with
+`context-mode: routed` the routing prompt too. Leadership and support engineers can both save:
+the dialog has the page's roles.
+
+- **A save takes effect at once and makes every earlier result stale**, as any change to a prompt
+  does (see [Size, context and timeouts](#size-context-and-timeouts)). The page loads its window
+  again when the dialog closes, which starts the run that classifies it under the new text.
+  A run that is active during a save classifies its remaining tickets with the new text.
+- **Saves are limited, because `max-tickets-per-day` does not limit what they cost.** That limit
+  counts tickets, and a ticket classified again within the 24 hours counts once (see
+  [Cost and rate limits](#cost-and-rate-limits)), so every save has the window's tickets classified
+  again in full. `max-prompt-saves-per-day` (`DOCUMENTATION_ANALYSIS_MAX_PROMPT_SAVES_PER_DAY`,
+  default `5`) therefore caps the versions of one prompt saved in any 24 hours, whoever saves them.
+  A save over it is refused (`DOCUMENTATION_ANALYSIS_PROMPT_SAVE_LIMIT`, 429) and the dialog says
+  when the next is possible. A version a migration seeded counts for its first 24 hours; moving
+  `is_in_use` by hand, as below, does not count. A save does not record who made it.
+- **Earlier versions are kept.** Each save adds a row to `analysis_prompt` with the next version
+  number for its type and moves `is_in_use` to it. To go back, paste the earlier text into the
+  dialog and save it, or move the flag by hand:
+
+  ```sql
+  BEGIN;
+  UPDATE analysis_prompt SET is_in_use = FALSE WHERE type = 'documentation_classification';
+  UPDATE analysis_prompt SET is_in_use = TRUE
+  WHERE type = 'documentation_classification' AND version = 1;
+  COMMIT;
+  ```
+
+- **Two people editing at once.** A save names the version it was written against. If someone
+  else saved first, it is refused, and the dialog keeps the text and offers the latest version.
+- **Limits.** A prompt must not be empty, hold a null character or be longer than 20,000
+  characters, since it counts against `target-input-tokens` for every ticket. What it says is not
+  checked: the classification prompt must still ask for the JSON answer the bot reads, or every
+  ticket fails with `invalid_response`. In the routing prompt, `{{max_areas}}` is replaced with
+  `routed.max-areas-per-ticket`.
+- **A migration that seeds a new version** of either prompt must number it after the highest
+  version already there (`SELECT max(version) + 1 ...`), not with a fixed number: saves from the
+  page have taken the next ones.
+
 ## Cost and rate limits
 
 - **Daily limit.** `max-tickets-per-day` (`DOCUMENTATION_ANALYSIS_MAX_TICKETS_PER_DAY`, default
@@ -161,7 +204,8 @@ descriptions of the pages that answer those questions.
   plus 10. With `routed` the routing call adds one call per ticket, as retries reuse its answer once
   it has succeeded: up to five calls per ticket, and two per ticket plus 10 per run. A ticket
   attempted again within the 24 hours, after a prompt change or a failure, counts once. The calls
-  made in a day can therefore exceed it.
+  made in a day can therefore exceed it, which is why saves of a prompt from the page have their
+  own limit, `max-prompt-saves-per-day` (see [Prompts](#prompts)).
 - **Two LLM jobs at once.** A documentation run has its own lock (`async_job` row
   `documentation-analysis`) and its own worker, so it can call the provider while a Support Summary
   refresh or a manual `POST /analysis/run` is also calling it. Within each run calls stay one at a
@@ -267,7 +311,7 @@ has one, the page shows `idle`.
 | `slack_outage` | A Slack outage kept the run from fetching a ticket's thread: Slack gave no answer, kept rate limiting, failed, or refused the bot's token or a scope. Three such tickets in a row stop the run; fewer let it finish the rest. Either way no run starts before the time shown (`run-retry-delay`, default `15m`). | Check Slack's status and the bot's token and scopes. The API logs `Could not fetch the thread of ticket <id>` with the cause. Nothing is recorded against those tickets, so they are tried again on the next run. |
 | `daily_limit_reached` | The run stopped at `max-tickets-per-day`, or none could start because the limit is reached. | Wait, or raise the limit. |
 | `failed` | The run ended on an unexpected error. The API logs `Documentation analysis for <from>..<to> failed` with the cause. No run starts before the time shown (`run-retry-delay`, default `15m`). | Fix the cause. A visit after that time starts a new run. |
-| `no_prompt` | No documentation classification prompt is in use, or, with `context-mode: routed`, no routing prompt, so nothing can be classified. Every ticket counts as not yet classified. | Put a version in use (below). |
+| `no_prompt` | No documentation classification prompt is in use, or, with `context-mode: routed`, no routing prompt, so nothing can be classified. Every ticket counts as not yet classified. | Save one from the page's **Prompts** dialog, which shows the prompt as empty, or put an earlier version back in use (below). |
 
 To put the documentation classification prompt back in use:
 

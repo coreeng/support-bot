@@ -67,6 +67,11 @@ final class RoutedContextMode implements ContextMode {
     }
 
     @Override
+    public List<AnalysisPromptType> prompts() {
+        return List.of(AnalysisPromptType.DOCUMENTATION_ROUTING);
+    }
+
+    @Override
     public OpenResult open(List<DocumentationPage> pages, String version, int targetInputTokens) {
         PageIndex index = PageIndex.of(pages);
         if (index.unreadableFrontmatter() > 0) {

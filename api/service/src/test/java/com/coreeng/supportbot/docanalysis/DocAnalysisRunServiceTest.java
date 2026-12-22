@@ -822,6 +822,7 @@ class DocAnalysisRunServiceTest {
                 false,
                 10_000,
                 maxTicketsPerDay,
+                5,
                 FAILURE_RETRY_DELAY,
                 MAX_ATTEMPTS,
                 RUN_RETRY_DELAY,

@@ -168,6 +168,7 @@ configMap:
     #   enabled: true
     #   target-input-tokens: 150000
     #   max-tickets-per-day: 500
+    #   max-prompt-saves-per-day: 5 # saves of one prompt from the page in any 24 hours; each has the tickets classified again
     #   failure-retry-delay: 24h
     #   max-attempts: 3
     #   run-retry-delay: 15m

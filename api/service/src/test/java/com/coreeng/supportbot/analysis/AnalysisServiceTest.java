@@ -13,6 +13,7 @@ import com.coreeng.supportbot.config.LlmProps;
 import com.coreeng.supportbot.config.LlmProvider;
 import com.google.common.collect.ImmutableList;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.concurrent.Executor;
@@ -456,6 +457,17 @@ class AnalysisServiceTest {
         when(analysisPromptRepository.findInUse(AnalysisPromptType.SUMMARY)).thenReturn(null);
 
         assertThat(service.inUsePrompt(AnalysisPromptType.SUMMARY)).isNull();
+    }
+
+    @Test
+    void replaceInUsePrompt_putsTheTextInUseAgainstTheExpectedVersion() {
+        AnalysisPrompt saved = new AnalysisPrompt(3, "new text");
+        AnalysisPromptSaveLimit limit = new AnalysisPromptSaveLimit(5, Instant.parse("2026-12-20T10:00:00Z"));
+        when(analysisPromptRepository.replaceInUse(AnalysisPromptType.DOCUMENTATION_ROUTING, 2, "new text", limit))
+                .thenReturn(saved);
+
+        assertThat(service.replaceInUsePrompt(AnalysisPromptType.DOCUMENTATION_ROUTING, 2, "new text", limit))
+                .isEqualTo(saved);
     }
 
     @Test

@@ -361,6 +361,7 @@
                 "enabled": { "type": "boolean" },
                 "target-input-tokens": { "type": "integer", "minimum": 1 },
                 "max-tickets-per-day": { "type": "integer", "minimum": 1 },
+                "max-prompt-saves-per-day": { "type": "integer", "minimum": 1 },
                 "failure-retry-delay": { "type": "string", "pattern": "^([0-9]+(ns|us|ms|s|m|h|d)|[Pp][0-9A-Za-z.]+)$" },
                 "max-attempts": { "type": "integer", "minimum": 1 },
                 "run-retry-delay": { "type": "string", "pattern": "^([0-9]+(ns|us|ms|s|m|h|d)|[Pp][0-9A-Za-z.]+)$" },
