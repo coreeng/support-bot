@@ -14,6 +14,17 @@ Feature: Documentation Analysis
     And the documentation analysis should list "How do I rotate a deploy key?" as "Conflicts with support's answer"
     And no documentation analysis run should be shown
 
+  Scenario: The Gaps tab groups the tickets by the page that needs work
+    Given the current date is "2026-09-09T12:00:00Z"
+    And the backend returns support members including "engineer@example.com"
+    And the documentation analysis page is enabled
+    When user "engineer@example.com" logs in
+    And user navigates to "Documentation Analysis"
+    And the documentation analysis should list "How do I rotate a deploy key?" as "Conflicts with support's answer"
+    And user opens the documentation analysis "Gaps" tab
+    Then the documentation analysis should show the gap "guides/keys.md" with 1 ticket
+    And opening the gap "guides/keys.md" should list "How do I rotate a deploy key?"
+
   Scenario: A user without access neither sees the page nor starts an analysis
     Given user "tenant@example.com" is NOT in leadership or support lists
     And the backend returns L2 support teams

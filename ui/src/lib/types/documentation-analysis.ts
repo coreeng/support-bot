@@ -53,6 +53,21 @@ export interface DocAnalysisAreaGroup {
   ticketIds: string[];
 }
 
+/** The tickets that need work on one page, or that need a new page in one area. */
+export interface DocAnalysisGap {
+  kind: "missing" | "incorrect";
+  /**
+   * The page that needs work: for `missing` the one the answers should be added to, for `incorrect`
+   * the one cited. Absent when the tickets need a page that does not exist yet.
+   */
+  page?: string;
+  /** Sent only without a `page`: the area the tickets count under; absent for none. */
+  area?: string;
+  count: number;
+  /** In the order of `results`. */
+  ticketIds: string[];
+}
+
 export interface DocAnalysisResult {
   ticketId: string;
   channelId: string;
@@ -66,6 +81,10 @@ export interface DocAnalysisResult {
   tags: string[];
   /** The one page cited for `correct` and `incorrect`; the closest pages, if any, for `missing`. */
   docPaths: string[];
+  /** For `missing`, the page the answer should be added to; absent when it needs a new page. */
+  gapPage?: string;
+  /** For `missing`, a heading for what should be written, when the model gave one. */
+  gapTitle?: string;
   /** The quoted passage of the cited page, for `correct` and `incorrect`. */
   evidenceQuote?: string;
   rationale: string;
@@ -135,6 +154,11 @@ export interface DocAnalysisData {
   areas: DocAnalysisAreaCounts[];
   citedPages: DocAnalysisPageGroup[];
   missingByArea: DocAnalysisAreaGroup[];
+  /**
+   * The `missing` and `incorrect` results by the page that needs work, largest first. A gap holds
+   * only tickets of the window.
+   */
+  gaps: DocAnalysisGap[];
   /** `incorrect`, then `missing`, `correct` and `not_applicable`; newest first within each. */
   results: DocAnalysisResult[];
   run: DocAnalysisRun;
