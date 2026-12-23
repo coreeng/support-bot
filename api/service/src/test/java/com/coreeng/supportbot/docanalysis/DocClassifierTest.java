@@ -298,6 +298,26 @@ class DocClassifierTest {
     }
 
     @Test
+    void countsAMissingTicketUnderTheAreaOfThePageItsAnswerBelongsOnNotOfItsClosestPage() {
+        Map<String, Object> answer = answer("missing");
+        answer.put("doc_paths", List.of(KEYS.id()));
+        answer.put("gap_page", BUILDS.id());
+        model.answer(json(answer));
+
+        assertThat(classified(classify(THREAD)).productAreas()).containsExactly("builds", "access");
+    }
+
+    @Test
+    void countsAMissingTicketThatNeedsANewPageUnderTheAreaOfItsClosestPage() {
+        Map<String, Object> answer = answer("missing");
+        answer.put("doc_paths", List.of(BUILDS.id(), KEYS.id()));
+        answer.put("gap_page", "guides/invented.md");
+        model.answer(json(answer));
+
+        assertThat(classified(classify(THREAD)).productAreas()).containsExactly("builds", "access");
+    }
+
+    @Test
     void savesAMissingAnswerThatNeedsANewPageWithNoGapPage() {
         Map<String, Object> answer = answer("missing");
         answer.put("gap_page", "");
@@ -895,7 +915,8 @@ class DocClassifierTest {
                         Fingerprint.of(List.of(
                                 PROMPT,
                                 Integer.toString(TARGET_INPUT_TOKENS),
-                                StubDocumentationSource.DEFAULT_FINGERPRINT))));
+                                StubDocumentationSource.DEFAULT_FINGERPRINT,
+                                DocClassifier.RESULT_FORMAT))));
         assertThat(repository.findByTicketId(TICKET.ticketId())).isEmpty();
         assertThat(source.requests()).isEmpty();
     }
@@ -1159,7 +1180,10 @@ class DocClassifierTest {
         assertThat(second).isNotEqualTo(first);
         assertThat(first)
                 .isEqualTo(Fingerprint.of(List.of(
-                        PROMPT, Integer.toString(TARGET_INPUT_TOKENS), StubDocumentationSource.DEFAULT_FINGERPRINT)));
+                        PROMPT,
+                        Integer.toString(TARGET_INPUT_TOKENS),
+                        StubDocumentationSource.DEFAULT_FINGERPRINT,
+                        DocClassifier.RESULT_FORMAT)));
     }
 
     @Test

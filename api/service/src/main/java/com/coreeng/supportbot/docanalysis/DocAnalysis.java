@@ -12,15 +12,17 @@ public sealed interface DocAnalysis {
 
     /**
      * The whole identity of the analysis the row was made under: a fingerprint of the classification
-     * prompt, {@code documentation-analysis.target-input-tokens} and {@link DocumentationSource#fingerprint()}.
+     * prompt, {@code documentation-analysis.target-input-tokens}, {@link DocumentationSource#fingerprint()}
+     * and the format of a result.
      * A row counts only while this matches the one in use; there is no other staleness check.
      */
     String promptId();
 
     /**
      * @param docsVersion the {@link DocumentationSession#version()} the result was made against
-     * @param productAreas the areas the ticket counts under, the one it is counted under first; empty
-     *     when it counts under none
+     * @param productAreas the areas the ticket counts under, the one it is counted under first: that
+     *     of {@code gapPage} when there is one, or else of the first of {@code docPaths}; empty when it
+     *     counts under none
      * @param docPaths the page identifiers as the documentation source gave them: for {@code correct}
      *     and {@code incorrect} the one page cited; for {@code missing} the closest pages, if any
      * @param gapPage for {@code missing}, the page the answer should be added to; null when it needs a
