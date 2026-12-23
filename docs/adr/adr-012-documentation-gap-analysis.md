@@ -97,12 +97,17 @@ pages, so it is not tied to GitHub.
   tags, and settle a ticket as `not_applicable` or `missing` without the classifying call, as
   narrowing by area does; the rest of the analysis records what it says. The rest does not know
   where documentation comes from, so another source can replace the first without changing it.
-- **A gap is a page that needs work.** The tickets a person should handle together are grouped by
-  a place in the documentation, not by a topic a model names. A conflicting ticket belongs to the
-  page it cites. For a missing one the classifying call, which has the pages in front of it, also
-  says which page the answer should be added to, or that none is the place for it; those are
-  grouped by area as needing a new page. Nothing is stored for a gap and no call makes one, so the
-  same tickets always give the same gaps. Having a model sort tickets into gaps of its own naming
+- **A gap is a page that needs one kind of work.** The tickets a person should handle together
+  are grouped by a place in the documentation, not by a topic a model names. A conflicting ticket
+  belongs to the page it cites. For a missing one the classifying call, which has the pages in
+  front of it, also says which page the answer should be added to, or that none is the place for
+  it; those are grouped by area as needing a new page, together with the missing tickets no call
+  placed: those settled without the classifying call, and those whose call named a page that does
+  not exist. A page's conflicts and its missing answers are two gaps, not one: a conflict needs
+  someone to decide which of the page and support is right, a missing answer needs writing. A
+  missing ticket counts under the area of the page its answer belongs on, so that the counts by
+  area and the gaps agree. Nothing is stored for a gap and no call makes one, so the same tickets
+  always give the same gaps. Having a model sort tickets into gaps of its own naming
   was considered and left out: the gaps then depend on the order the tickets were seen in, two
   near-identical gaps can form, and regrouping to fix that changes gaps people have already seen.
   The cost is a coarser grouping: one page can gather unrelated questions, and the tickets that
