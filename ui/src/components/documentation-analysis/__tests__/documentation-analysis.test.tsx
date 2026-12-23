@@ -965,7 +965,7 @@ describe("DocumentationAnalysisPage", () => {
       await findBody();
 
       expect(gapRows()[0]).toHaveAttribute("aria-expanded", "false");
-      expect(gapRows()[0]).toHaveAccessibleName("Show the tickets of guides/builds.md");
+      expect(gapRows()[0]).toHaveAccessibleName("Show the tickets of guides/builds.md, Missing");
       fireEvent.click(gapRows()[0]);
 
       expect(gapRows()[0]).toHaveAttribute("aria-expanded", "true");
@@ -989,10 +989,75 @@ describe("DocumentationAnalysisPage", () => {
       expect(within(screen.getByTestId("doc-analysis-gap-tickets")).getByText("#1")).toBeInTheDocument();
 
       gapRows()[2].focus();
-      expect(gapRows()[2]).toHaveAccessibleName("Show the tickets of A new page · No area");
+      expect(gapRows()[2]).toHaveAccessibleName("Show the tickets of A new page · No area, Missing");
       await user.keyboard(" ");
       expect(screen.getAllByTestId("doc-analysis-gap-tickets")).toHaveLength(1);
       expect(within(screen.getByTestId("doc-analysis-gap-tickets")).getByText("#2")).toBeInTheDocument();
+    });
+
+    it("tells apart a page's conflicts and its missing answers, which are separate gaps", async () => {
+      setMockUrlParamsInitial({ tab: "gaps" });
+      mockApi(
+        ok({
+          ...example,
+          gaps: [
+            { kind: "incorrect", page: "guides/keys.md", count: 1, ticketIds: ["1"] },
+            { kind: "missing", page: "guides/keys.md", count: 1, ticketIds: ["4"] },
+          ],
+        })
+      );
+
+      renderPage();
+      await findBody();
+
+      expect(gapRows().map((row) => row.getAttribute("aria-label"))).toEqual([
+        "Show the tickets of guides/keys.md, Conflicts with support's answer",
+        "Show the tickets of guides/keys.md, Missing",
+      ]);
+      fireEvent.click(gapRows()[1]);
+      expect(gapRows()[0]).toHaveAttribute("aria-expanded", "false");
+      expect(within(screen.getByTestId("doc-analysis-gap-tickets")).getByText("#4")).toBeInTheDocument();
+    });
+
+    it("marks a gap's tickets that were judged against older documentation", async () => {
+      setMockUrlParamsInitial({ tab: "gaps" });
+      renderPage();
+      await findBody();
+
+      fireEvent.click(gapRows()[1]);
+      expect(within(screen.getByTestId("doc-analysis-gap-tickets")).getByText("Older docs")).toBeInTheDocument();
+
+      fireEvent.click(gapRows()[0]);
+      expect(within(screen.getByTestId("doc-analysis-gap-tickets")).queryByText("Older docs")).not.toBeInTheDocument();
+    });
+
+    it("goes back to the first page of gaps, with none open, when the window changes", async () => {
+      setMockUrlParamsInitial({ tab: "gaps" });
+      mockApi(
+        ok({
+          ...example,
+          gaps: Array.from({ length: 16 }, (_, index) => ({
+            kind: "missing" as const,
+            page: `guides/page-${String(index + 1).padStart(2, "0")}.md`,
+            count: 1,
+            ticketIds: ["4"],
+          })),
+        })
+      );
+      renderPage();
+      await findBody();
+
+      const gaps = () => screen.getByTestId("doc-analysis-gaps");
+      fireEvent.click(within(gaps()).getByRole("button", { name: "Next" }));
+      fireEvent.click(gapRows()[0]);
+      expect(within(gaps()).getByText("Page 2 of 2")).toBeInTheDocument();
+      expect(screen.getByTestId("doc-analysis-gap-tickets")).toBeInTheDocument();
+
+      fireEvent.click(screen.getByTestId("doc-analysis-date-filter"));
+      fireEvent.click(await screen.findByRole("option", { name: "Last Week" }));
+
+      await waitFor(() => expect(within(gaps()).getByText("Page 1 of 2")).toBeInTheDocument());
+      expect(screen.queryByTestId("doc-analysis-gap-tickets")).not.toBeInTheDocument();
     });
 
     it("opens a ticket's evidence from its gap, and the ticket from there", async () => {

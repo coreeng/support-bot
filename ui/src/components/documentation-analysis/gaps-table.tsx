@@ -1,6 +1,12 @@
 "use client";
 
-import ResultDetails, { ClassificationBadge, NEW_PAGE_LABEL, noAreaLabel } from "@/components/documentation-analysis/result-details";
+import ResultDetails, {
+  ClassificationBadge,
+  classificationLabel,
+  NEW_PAGE_LABEL,
+  noAreaLabel,
+  OlderDocsBadge,
+} from "@/components/documentation-analysis/result-details";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { DocAnalysisData, DocAnalysisGap, DocAnalysisResult } from "@/lib/types/documentation-analysis";
@@ -57,7 +63,8 @@ export default function GapsTable({ data, onOpenTicket }: { data: DocAnalysisDat
   return (
     <div className="bg-card rounded-xl border p-6" data-testid="doc-analysis-gaps">
       <p className="text-muted-foreground mb-4 text-sm">
-        Tickets that need work on the same page of the documentation, the page with the most tickets first. Select a gap for its tickets.
+        Tickets that need the same work on the same page of the documentation, the gap with the most tickets first. A page&apos;s conflicts
+        and its missing answers are separate gaps. Select a gap for its tickets.
       </p>
 
       {gaps.length === 0 ? (
@@ -95,7 +102,7 @@ export default function GapsTable({ data, onOpenTicket }: { data: DocAnalysisDat
                         data-testid="doc-analysis-gap-row"
                         tabIndex={0}
                         aria-expanded={open}
-                        aria-label={`${open ? "Hide" : "Show"} the tickets of ${label}`}
+                        aria-label={`${open ? "Hide" : "Show"} the tickets of ${label}, ${classificationLabel(gap.kind)}`}
                         onClick={toggle}
                         onKeyDown={(event) => {
                           if (event.key === "Enter" || event.key === " ") {
@@ -130,7 +137,7 @@ export default function GapsTable({ data, onOpenTicket }: { data: DocAnalysisDat
                       {open && (
                         <TableRow className="hover:bg-transparent" data-testid="doc-analysis-gap-tickets">
                           <TableCell colSpan={COLUMN_COUNT} className="bg-muted/40 p-2 whitespace-normal">
-                            <ul className="space-y-1">
+                            <ul className="animate-in fade-in slide-in-from-top-1 space-y-1 duration-[400ms]">
                               {tickets.map((ticket) => (
                                 <li key={ticket.ticketId}>
                                   <Button
@@ -148,6 +155,7 @@ export default function GapsTable({ data, onOpenTicket }: { data: DocAnalysisDat
                                         {ticket.question || "—"}
                                       </span>
                                     </span>
+                                    {ticket.docsChanged && <OlderDocsBadge />}
                                     <span className="text-muted-foreground text-xs whitespace-nowrap">
                                       {formatUtcDateTime(ticket.raisedAt)}
                                     </span>

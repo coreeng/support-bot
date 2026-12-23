@@ -626,7 +626,8 @@ export default function DocumentationAnalysisPage() {
                   <ResultsTable data={data} params={params} onChange={setParams} onOpenTicket={openTicket} />
                 </TabsContent>
                 <TabsContent value="gaps" className="space-y-6">
-                  <GapsTable data={data} onOpenTicket={openTicket} />
+                  {/* A new window starts on its largest gaps, with none open. */}
+                  <GapsTable key={`${data.from}:${data.to}`} data={data} onOpenTicket={openTicket} />
                 </TabsContent>
               </Tabs>
             </>
