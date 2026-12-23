@@ -32,6 +32,7 @@ import java.util.Map;
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
 import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream;
 import org.apache.commons.compress.compressors.gzip.GzipCompressorOutputStream;
+import org.assertj.core.api.InstanceOfAssertFactories;
 import org.awaitility.Awaitility;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -58,8 +59,9 @@ public class DocumentationAnalysisApiTests {
 
     private static final String PAGE = "deploying/keys.md";
     private static final String QUESTION = "How does a tenant rotate a deploy key?";
+    private static final String GAP_TITLE = "Rotating a deploy key";
 
-    // First line of the seeded documentation classification prompt (V48).
+    // First line of the seeded documentation classification prompt (V52).
     private static final String CLASSIFICATION_PROMPT_TITLE = "Documentation Gap Classification Prompt";
 
     private Config config;
@@ -130,9 +132,17 @@ public class DocumentationAnalysisApiTests {
                     .containsEntry("question", QUESTION)
                     .containsEntry("docsVersion", COMMIT)
                     .containsEntry("docsChanged", false)
-                    .containsEntry("area", "deploying");
+                    .containsEntry("area", "deploying")
+                    .containsEntry("gapPage", PAGE)
+                    .containsEntry("gapTitle", GAP_TITLE);
             assertThat(result.get("docPaths")).isEqualTo(ImmutableList.of(PAGE));
             assertThat(body.getList("missingByArea.area", String.class)).contains("deploying");
+            List<Map<String, Object>> gaps = body.getList("gaps");
+            assertThat(gaps).as("the gap of ticket %s", ticketId).anySatisfy(gap -> assertThat(gap)
+                    .containsEntry("kind", "missing")
+                    .containsEntry("page", PAGE)
+                    .extractingByKey("ticketIds", InstanceOfAssertFactories.LIST)
+                    .contains(String.valueOf(ticketId)));
         } finally {
             slackWiremock.cleanupTestStubs();
         }
@@ -197,8 +207,9 @@ public class DocumentationAnalysisApiTests {
     private void stubClassification() {
         String answer = """
                 {"classification": "missing", "question": "%s", "tags": ["deploy-key", "rotate-credentials"], \
-                "answer_summary": "", "doc_paths": ["%s"], "evidence_quote": "", \
-                "rationale": "The deploy keys page does not say how to rotate one."}""".formatted(QUESTION, PAGE);
+                "answer_summary": "", "doc_paths": ["%s"], "gap_page": "%s", "gap_title": "%s", \
+                "evidence_quote": "", \
+                "rationale": "The deploy keys page does not say how to rotate one."}""".formatted(QUESTION, PAGE, PAGE, GAP_TITLE);
         slackWiremock.stubFor(post(urlPathMatching("/llm-proxy/v1beta/models/[^/]+:generateContent"))
                 .atPriority(1)
                 .withName("documentation analysis: classification answer")

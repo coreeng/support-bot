@@ -151,7 +151,8 @@ public class StubChatModel implements ChatModel {
      * A JSON answer that passes the documentation classification's checks: {@code correct} quoting the
      * first line of the first page that is long enough to quote, {@code missing} naming that
      * page as the closest, or {@code not_applicable}, varying with the request so the page shows more
-     * than one bucket.
+     * than one bucket. A {@code missing} answer belongs on that page or on a new one, so that both
+     * kinds of gap are shown.
      */
     private static String documentationClassification(String prompt) {
         int seed = Math.floorMod(prompt.hashCode(), Integer.MAX_VALUE);
@@ -161,6 +162,7 @@ public class StubChatModel implements ChatModel {
         Map<String, Object> answer = new LinkedHashMap<>();
         String classification;
         List<String> paths = List.of();
+        String gapPage = "";
         String quote = "";
         if (!page.find()) {
             classification = "missing";
@@ -183,12 +185,17 @@ public class StubChatModel implements ChatModel {
             if (classification.equals("correct")) {
                 quote = opening.substring(0, Math.min(opening.length(), EvidenceQuote.MAX_LENGTH));
             }
+            if (classification.equals("missing") && seed % 2 == 0) {
+                gapPage = path;
+            }
         }
         answer.put("classification", classification);
         answer.put("question", asked.isEmpty() ? "How does a tenant use this platform feature?" : asked);
         answer.put("tags", List.of("stub-classification", "platform-feature"));
         answer.put("answer_summary", "");
         answer.put("doc_paths", paths);
+        answer.put("gap_page", gapPage);
+        answer.put("gap_title", classification.equals("missing") ? "Using this platform feature" : "");
         answer.put("evidence_quote", quote);
         answer.put("rationale", "Stubbed classification. This text is generated locally and describes no real thread.");
         return json(answer);

@@ -34,10 +34,10 @@ the feature enabled, the sidebar shows **Documentation Analysis** under **Suppor
 leadership and support engineers. `GET /documentation-analysis/enabled` reports `true` only when
 both the provider and the switch are on.
 
-Migration `V48` seeds the documentation classification prompt (`analysis_prompt.type =
-'documentation_classification'`, version 1) and `V49` the routing prompt
-(`'documentation_routing'`, version 1, used only with `context-mode: routed`), and marks both as in
-use. Nothing needs to be run by hand.
+Migrations seed the documentation classification prompt (`analysis_prompt.type =
+'documentation_classification'`: `V48` version 1, and `V52` the next version, which is the one in
+use) and `V49` the routing prompt (`'documentation_routing'`, version 1, used only with
+`context-mode: routed`, in use). Nothing needs to be run by hand.
 
 There is no scheduled job and no run button. Each visit to the page, each preset chosen on it, each
 custom range applied with its **Apply** button, and each poll it makes while a run is active, may
@@ -120,8 +120,9 @@ Three limits follow:
 Changing `target-input-tokens`, the classification prompt, `context-mode`, a source setting that
 changes what it returns (`source.type`, `repository`, `branch`, `path`, `file-extensions`), or,
 with `routed`, the routing prompt or `routed.max-areas-per-ticket` makes every earlier result
-stale: it is hidden and its ticket is classified again on the next visit to its window. A change
-to the documentation itself does not: a result is kept, with the version it was made against,
+stale: it is hidden and its ticket is classified again on the next visit to its window. So does a
+release that changes what a result holds, which its notes say. A change to the documentation
+itself does not: a result is kept, with the version it was made against,
 until one of those settings changes.
 
 ### Tickets no area was picked for
@@ -148,6 +149,58 @@ WHERE classification = 'missing'
 
 Many of them suggest the index does not describe the areas well: check the frontmatter titles and
 descriptions of the pages that answer those questions.
+
+### Gaps
+
+The **Gaps** tab groups the window's `missing` and `incorrect` results by the page that needs
+work. A page's conflicts and its missing answers are separate gaps, as they are different work, so
+a page can be listed twice; the gap with the most tickets comes first. A gap is not stored and no
+model call makes it: it is the results of one classification that name the same page, worked out
+each time the page loads. So the same tickets always give the same gaps, whatever order their
+windows were opened in.
+
+- An `incorrect` result belongs to the page it cites (`doc_paths[1]`).
+- A `missing` result belongs to its `gap_page`: the page the classification call said the answer
+  should be added to. `gap_title` is the heading it suggested, shown beside the ticket.
+- A `missing` result with no `gap_page` is taken to need a page that does not exist yet. These
+  are grouped by area and shown as **A new page**. A `gap_page` the model made up is dropped and
+  the ticket is listed here: the ticket does not fail. The API logs `Ticket <id> named a page that
+  was not supplied as where its answer belongs` each time, so many of these lines say the prompt
+  needs work.
+
+A ticket with a `gap_page` counts under that page's area, not under the area of its closest page,
+so the area views agree with the Gaps tab.
+
+The classification prompt asks for both fields from the version `V52` seeds (Step 7). A prompt
+without that step still works, but its `missing` results may come back with no `gap_page`, and are
+then listed under **A new page**. A result saved without a model call, when the routing call picks
+no area, is listed there too, though no model said it needs a new page.
+
+**Rolling back.** The release before these columns leaves them as they are when it saves a row
+again, and the database refuses a gap on a row that is not `missing`: the save fails and the run
+stops on the same ticket each time. Before running an older image, clear them:
+
+```sql
+UPDATE doc_analysis SET gap_page = NULL, gap_title = NULL;
+```
+
+To see the gaps across every window, current results only (see the query above for why):
+
+```sql
+SELECT classification,
+       CASE WHEN classification = 'incorrect' THEN doc_paths[1] ELSE gap_page END AS page,
+       CASE WHEN classification = 'missing' AND gap_page IS NULL THEN product_areas[1] END AS new_page_area,
+       count(*) AS tickets
+FROM doc_analysis
+WHERE classification IN ('missing', 'incorrect')
+  AND prompt_id = (SELECT prompt_id FROM doc_analysis
+                   ORDER BY coalesce(analysed_at, failed_at) DESC LIMIT 1)
+GROUP BY 1, 2, 3
+ORDER BY tickets DESC;
+```
+
+A row with no page is the `missing` results that need a new page, by area. For a `missing` result
+`doc_paths` holds its closest pages, which is not where its answer belongs.
 
 ## Cost and rate limits
 

@@ -1,5 +1,6 @@
 "use client";
 
+import GapsTable from "@/components/documentation-analysis/gaps-table";
 import {
   CLASSIFICATION_LABELS,
   NO_AREA_PICKED_LABEL,
@@ -20,14 +21,15 @@ import {
 } from "@/components/summary/window-picker";
 import EditTicketModal from "@/components/tickets/EditTicketModal";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DOC_ANALYSIS_STALL_MS, isApiError, MAX_SUMMARY_POLL_FAILURES, useDocAnalysis, useDocAnalysisEnabled } from "@/lib/hooks";
-import { useUrlParams } from "@/lib/hooks/useUrlParams";
+import { enumValidator, useUrlParams } from "@/lib/hooks/useUrlParams";
 import type { DocAnalysisData, DocAnalysisDocumentation, DocAnalysisResult, DocAnalysisRun } from "@/lib/types/documentation-analysis";
 import type { SummaryCount } from "@/lib/types/summary";
 import { cn, formatUtcDateTime } from "@/lib/utils";
 import { MAX_SUMMARY_WINDOW_DAYS, summaryWindowProblem, toUtcDateString } from "@/lib/utils/summary-window";
 import { useQueryClient } from "@tanstack/react-query";
-import { AlertCircle } from "lucide-react";
+import { AlertCircle, FileWarning, Ticket } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 
 /** Shown both when the feature flag reports the page off and when the backend answers 404. */
@@ -54,8 +56,11 @@ export function docAnalysisErrorMessage(error: unknown): { title: string; detail
   return { title: "Error loading the documentation analysis", detail: "Please try again later" };
 }
 
-const PARAM_DEFAULTS = { ...WINDOW_PARAM_DEFAULTS, ...RESULT_PARAM_DEFAULTS };
-const PARAM_VALIDATORS = { ...WINDOW_PARAM_VALIDATORS, ...RESULT_PARAM_VALIDATORS };
+const TABS = ["tickets", "gaps"] as const;
+
+// The open tab lives in the URL, so a link can open the page on the gaps.
+const PARAM_DEFAULTS = { ...WINDOW_PARAM_DEFAULTS, ...RESULT_PARAM_DEFAULTS, tab: "tickets" };
+const PARAM_VALIDATORS = { ...WINDOW_PARAM_VALIDATORS, ...RESULT_PARAM_VALIDATORS, tab: enumValidator(TABS, "tickets") };
 
 function Metric({ children }: { children: ReactNode }) {
   return <span className="font-mono tabular-nums">{children}</span>;
@@ -604,7 +609,27 @@ export default function DocumentationAnalysisPage() {
             <>
               <Counts data={data} />
               <Groupings data={data} onOpenTicket={openTicket} />
-              <ResultsTable data={data} params={params} onChange={setParams} onOpenTicket={openTicket} />
+              <Tabs value={params.tab} onValueChange={(tab) => setParams({ tab })} className="space-y-4">
+                <TabsList>
+                  <TabsTrigger value="tickets" className="cursor-pointer">
+                    <Ticket className="h-4 w-4" />
+                    Tickets
+                    <span className="text-muted-foreground font-mono tabular-nums">{data.results.length.toLocaleString()}</span>
+                  </TabsTrigger>
+                  <TabsTrigger value="gaps" className="cursor-pointer">
+                    <FileWarning className="h-4 w-4" />
+                    Gaps
+                    <span className="text-muted-foreground font-mono tabular-nums">{data.gaps.length.toLocaleString()}</span>
+                  </TabsTrigger>
+                </TabsList>
+                <TabsContent value="tickets" className="space-y-6">
+                  <ResultsTable data={data} params={params} onChange={setParams} onOpenTicket={openTicket} />
+                </TabsContent>
+                <TabsContent value="gaps" className="space-y-6">
+                  {/* A new window starts on its largest gaps, with none open. */}
+                  <GapsTable key={`${data.from}:${data.to}`} data={data} onOpenTicket={openTicket} />
+                </TabsContent>
+              </Tabs>
             </>
           )}
         </div>

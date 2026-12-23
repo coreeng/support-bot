@@ -790,7 +790,11 @@ export function useDocAnalysis(from: string, to: string, enabled = true) {
 
   const result = useQuery<DocAnalysisData>({
     queryKey: ["documentation-analysis", from, to],
-    queryFn: () => apiGet(`/documentation-analysis?${query}`, { csrf: true }),
+    queryFn: async () => {
+      const data: DocAnalysisData = await apiGet(`/documentation-analysis?${query}`, { csrf: true });
+      // An API one release behind this page sends no gaps.
+      return { ...data, gaps: data.gaps ?? [] };
+    },
     enabled,
     refetchInterval: ({ state }) => {
       const run = state.data?.run.state;

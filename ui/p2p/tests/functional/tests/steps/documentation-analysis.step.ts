@@ -1,4 +1,4 @@
-import { Given, Then } from "@cucumber/cucumber";
+import { Given, Then, When } from "@cucumber/cucumber";
 import { expect, Route } from "@playwright/test";
 import { CustomWorld } from "./custom-world";
 
@@ -72,6 +72,7 @@ Given("the documentation analysis page is enabled", async function (this: Custom
         areas: firstVisit ? [] : [{ area: "guides", total: 1, correct: 0, missing: 0, incorrect: 1, notApplicable: 0 }],
         citedPages: firstVisit ? [] : [{ page: "guides/keys.md", count: 1, correct: 0, incorrect: 1, ticketIds: ["101"] }],
         missingByArea: [],
+        gaps: firstVisit ? [] : [{ kind: "incorrect", page: "guides/keys.md", count: 1, ticketIds: ["101"] }],
         results: firstVisit ? [] : [conflict],
         run: firstVisit ? { state: "running", progress: { ...window, done: 0, total: 0 } } : { state: "idle" },
         documentation: { version: conflict.docsVersion, refreshedAt: "2026-09-09T06:00:00Z" },
@@ -97,6 +98,24 @@ Then(
     await expect(result).toContainText(classification);
   }
 );
+
+When("user opens the documentation analysis {string} tab", async function (this: CustomWorld, tab: string) {
+  await this.page.getByRole("tab", { name: tab }).click();
+});
+
+Then(
+  "the documentation analysis should show the gap {string} with {int} ticket(s)",
+  async function (this: CustomWorld, page: string, tickets: number) {
+    const gap = this.page.locator('[data-testid="doc-analysis-gap-row"]', { hasText: page });
+    await expect(gap).toBeVisible({ timeout: 15_000 });
+    await expect(gap.locator("td").nth(2)).toHaveText(String(tickets));
+  }
+);
+
+Then("opening the gap {string} should list {string}", async function (this: CustomWorld, page: string, question: string) {
+  await this.page.locator('[data-testid="doc-analysis-gap-row"]', { hasText: page }).click();
+  await expect(this.page.locator('[data-testid="doc-analysis-gap-tickets"]')).toContainText(question);
+});
 
 Then("no documentation analysis run should be shown", async function (this: CustomWorld) {
   await expect(this.page.locator('[data-testid="doc-analysis-run"]')).toHaveCount(0, { timeout: 10_000 });

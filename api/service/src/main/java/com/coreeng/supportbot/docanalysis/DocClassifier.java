@@ -57,6 +57,13 @@ public class DocClassifier {
      */
     public static final String UNDETERMINED = "undetermined";
 
+    /**
+     * What a result holds, as part of the prompt id. Raised when a stored field is added or the rule
+     * for one changes, so that every earlier result is made again: one that an instance still running
+     * the earlier code saved under the same prompt would otherwise count as current for good.
+     */
+    static final String RESULT_FORMAT = "2";
+
     static final String THREAD_UNAVAILABLE = "thread_unavailable";
     static final String EMPTY_THREAD = "empty_thread";
     static final String SOURCE_ERROR = "source_error";
@@ -70,6 +77,7 @@ public class DocClassifier {
     static final int MAX_QUESTION_LENGTH = 500;
     static final int MAX_ANSWER_SUMMARY_LENGTH = 1000;
     static final int MAX_RATIONALE_LENGTH = 1000;
+    static final int MAX_GAP_TITLE_LENGTH = 120;
     static final int MAX_TAGS = 5;
     static final int MAX_TAG_LENGTH = 50;
     static final int MAX_CLOSEST_PAGES = 3;
@@ -164,6 +172,8 @@ public class DocClassifier {
                         List.of(),
                         List.of(),
                         null,
+                        "",
+                        null,
                         answer.reason()));
             case ContextAnswer.NothingCovers answer ->
                 saved(result(
@@ -176,6 +186,8 @@ public class DocClassifier {
                         "",
                         List.of(),
                         List.of(),
+                        null,
+                        "",
                         null,
                         answer.reason()));
             case ContextAnswer.Failed failure
@@ -244,6 +256,7 @@ public class DocClassifier {
             return failed(ticketId, promptId, rejection, true);
         }
 
+        String gapPage = verdict == Verdict.MISSING ? gapPage(ticketId, answer, pages) : null;
         return saved(result(
                 ticketId,
                 promptId,
@@ -252,23 +265,50 @@ public class DocClassifier {
                 sourceQuestion != null ? sourceQuestion.text() : answer.question(),
                 sourceQuestion != null ? sourceQuestion.tags() : answer.tags(),
                 answer.answerSummary(),
-                countedAreas(pages, docPaths),
+                countedAreas(
+                        pages,
+                        gapPage != null
+                                ? gapPage
+                                : docPaths.stream().findFirst().orElse(null)),
                 docPaths,
+                gapPage,
+                verdict == Verdict.MISSING ? answer.gapTitle() : "",
                 cites(verdict) ? EvidenceQuote.stored(answer.evidenceQuote()) : null,
                 answer.rationale()));
     }
 
     /**
-     * The areas the ticket counts under, the one to count it under first: that of the first page it
-     * names, then the areas the context mode chose. A ticket that names no page, judged against
-     * pages no mode chose by area, has no area.
+     * The page a missing answer belongs on, or null when it needs a new one. A path that was not
+     * supplied is taken as a page that does not exist yet and does not fail the ticket: the model
+     * has then said where a new page would go, and another call would cost as much as this one.
      */
-    private static List<String> countedAreas(ContextAnswer.Pages pages, List<String> docPaths) {
+    private static @Nullable String gapPage(TicketId ticketId, ClassificationAnswer answer, ContextAnswer.Pages pages) {
+        String page = answer.gapPage();
+        if (page.isEmpty()) {
+            return null;
+        }
+        if (pages.pages().stream().anyMatch(supplied -> supplied.id().equals(page))) {
+            return page;
+        }
+        // Counted from the logs to judge the prompt. The path is model text, so it is left out.
+        log.info("Ticket {} named a page that was not supplied as where its answer belongs", ticketId);
+        return null;
+    }
+
+    /**
+     * The areas the ticket counts under, the one to count it under first: that of the page it is
+     * counted by, then the areas the context mode chose. A ticket with no such page, judged against
+     * pages no mode chose by area, has no area.
+     *
+     * @param countedBy the page a missing answer belongs on, or else the first page the ticket names;
+     *     null when it names none
+     */
+    private static List<String> countedAreas(ContextAnswer.Pages pages, @Nullable String countedBy) {
         List<String> areas = new ArrayList<>();
-        if (!docPaths.isEmpty()) {
+        if (countedBy != null) {
             for (DocumentationPage page : pages.pages()) {
                 String area = page.area();
-                if (page.id().equals(docPaths.getFirst()) && area != null) {
+                if (page.id().equals(countedBy) && area != null) {
                     areas.add(area);
                 }
             }
@@ -404,9 +444,12 @@ public class DocClassifier {
             String answerSummary,
             List<String> productAreas,
             List<String> docPaths,
+            @Nullable String gapPage,
+            String gapTitle,
             @Nullable String evidenceQuote,
             String rationale) {
         String summary = stored(answerSummary, MAX_ANSWER_SUMMARY_LENGTH);
+        String title = stored(gapTitle, MAX_GAP_TITLE_LENGTH);
         return new DocAnalysis.Result(
                 ticketId,
                 promptId,
@@ -418,6 +461,8 @@ public class DocClassifier {
                 tags(tags),
                 productAreas,
                 docPaths,
+                gapPage,
+                title.isEmpty() ? null : title,
                 evidenceQuote,
                 stored(rationale, MAX_RATIONALE_LENGTH),
                 modelName(),
@@ -504,7 +549,8 @@ public class DocClassifier {
     }
 
     private String promptId(String prompt) {
-        return Fingerprint.of(List.of(prompt, Integer.toString(props.targetInputTokens()), source.fingerprint()));
+        return Fingerprint.of(
+                List.of(prompt, Integer.toString(props.targetInputTokens()), source.fingerprint(), RESULT_FORMAT));
     }
 
     /** As the model reports itself, so the stub's output is never stamped with a real model's name. */

@@ -327,6 +327,8 @@ class DocAnalysisUsageTest {
                 List.of(),
                 List.of(),
                 null,
+                null,
+                null,
                 "Checked.",
                 "test-model",
                 Instant.parse("2026-11-20T10:00:00Z")));
