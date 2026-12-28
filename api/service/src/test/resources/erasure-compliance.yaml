@@ -29,15 +29,16 @@ async_job:
     - started_at
 
 doc_analysis:
-  # The model writes question, answer_summary and rationale from the thread text, which is only as
-  # clean as the configured sanitisation, so a name typed in plain text can reach them.
+  # The model writes question, answer_summary, gap_title and rationale from the thread text, which
+  # is only as clean as the configured sanitisation, so a name typed in plain text can reach them.
   anonymised:
     - question
     - answer_summary
+    - gap_title
     - rationale
   # evidence_quote must appear in the cited documentation page, not the thread. tags are a few
-  # words the prompt forbids from naming people, teams or hosts; product_areas and doc_paths name
-  # documentation areas and pages; failure_reason is a fixed code.
+  # words the prompt forbids from naming people, teams or hosts; product_areas, doc_paths and
+  # gap_page name documentation areas and pages; failure_reason is a fixed code.
   reviewed:
     - ticket_id
     - prompt_id
@@ -47,6 +48,7 @@ doc_analysis:
     - tags
     - product_areas
     - doc_paths
+    - gap_page
     - evidence_quote
     - model
     - analysed_at

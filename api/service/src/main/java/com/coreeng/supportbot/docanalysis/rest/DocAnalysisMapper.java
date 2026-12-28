@@ -16,6 +16,7 @@ import com.coreeng.supportbot.docanalysis.rest.DocAnalysisUI.AreaCountsUI;
 import com.coreeng.supportbot.docanalysis.rest.DocAnalysisUI.AreaGroupUI;
 import com.coreeng.supportbot.docanalysis.rest.DocAnalysisUI.CountsUI;
 import com.coreeng.supportbot.docanalysis.rest.DocAnalysisUI.DocumentationUI;
+import com.coreeng.supportbot.docanalysis.rest.DocAnalysisUI.GapUI;
 import com.coreeng.supportbot.docanalysis.rest.DocAnalysisUI.PageGroupUI;
 import com.coreeng.supportbot.docanalysis.rest.DocAnalysisUI.ProgressUI;
 import com.coreeng.supportbot.docanalysis.rest.DocAnalysisUI.ResultUI;
@@ -73,6 +74,7 @@ public class DocAnalysisMapper {
                 areaCounts(classified),
                 citedPages(classified),
                 missingByArea(classified),
+                gaps(classified),
                 classified.stream()
                         .map(each -> result(each, currentDocsVersion))
                         .toList(),
@@ -138,6 +140,30 @@ public class DocAnalysisMapper {
                 .toList();
     }
 
+    /**
+     * Largest gap first; among equals the gaps with a page before those without, by name, and a
+     * page's conflicts before its missing answers.
+     */
+    private static List<GapUI> gaps(List<Classified> classified) {
+        Map<Gap, List<Classified>> byGap = classified.stream()
+                .filter(each -> each.gap().isPresent())
+                .collect(groupingBy(each -> each.gap().orElseThrow(), LinkedHashMap::new, toList()));
+        return byGap.entrySet().stream()
+                .sorted(Comparator.<Map.Entry<Gap, List<Classified>>>comparingInt(
+                                group -> -group.getValue().size())
+                        .thenComparing(group -> group.getKey().page() == null)
+                        .thenComparing(group -> group.getKey().name())
+                        .thenComparing(
+                                group -> LISTING_ORDER.indexOf(group.getKey().kind())))
+                .map(group -> new GapUI(
+                        group.getKey().kind().code(),
+                        group.getKey().page(),
+                        group.getKey().area(),
+                        group.getValue().size(),
+                        ticketIds(group.getValue())))
+                .toList();
+    }
+
     /** Largest group first, by name among equals, and the tickets with no area last. */
     private static List<Map.Entry<Optional<String>, List<Classified>>> byArea(Stream<Classified> classified) {
         Function<Classified, Optional<String>> area = Classified::area;
@@ -177,6 +203,8 @@ public class DocAnalysisMapper {
                         .distinct()
                         .toList(),
                 result.docPaths(),
+                result.gapPage(),
+                gapTitle(result),
                 result.evidenceQuote(),
                 sanitiser.sanitise(result.rationale()),
                 classified.area().orElse(null),
@@ -184,6 +212,11 @@ public class DocAnalysisMapper {
                 result.docsVersion(),
                 docsChanged(result, currentDocsVersion),
                 result.analysedAt());
+    }
+
+    private @Nullable String gapTitle(DocAnalysis.Result result) {
+        String title = result.gapTitle() == null ? "" : sanitiser.sanitise(result.gapTitle());
+        return title.isEmpty() ? null : title;
     }
 
     /** False when the source holds nothing yet, so there is no version to compare with. */
@@ -233,6 +266,36 @@ public class DocAnalysisMapper {
 
         String ticketId() {
             return String.valueOf(ticket.ticketId().id());
+        }
+
+        /** Empty for a result that names no documentation to work on. */
+        Optional<Gap> gap() {
+            return switch (result.classification()) {
+                case INCORRECT ->
+                    result.docPaths().stream()
+                            .findFirst()
+                            .map(page -> new Gap(DocClassification.INCORRECT, page, null));
+                case MISSING ->
+                    Optional.of(
+                            result.gapPage() != null
+                                    ? new Gap(DocClassification.MISSING, result.gapPage(), null)
+                                    : new Gap(DocClassification.MISSING, null, area().orElse(null)));
+                case CORRECT, NOT_APPLICABLE -> Optional.empty();
+            };
+        }
+    }
+
+    /**
+     * What tickets must share to be one gap: the page that needs work, or, when the answer needs a
+     * page that does not exist yet, the area it counts under.
+     */
+    private record Gap(
+            DocClassification kind,
+            @Nullable String page,
+            @Nullable String area) {
+
+        String name() {
+            return page != null ? page : area != null ? area : "";
         }
     }
 }

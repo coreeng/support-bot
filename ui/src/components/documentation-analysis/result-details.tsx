@@ -31,6 +31,9 @@ export function noAreaLabel(contextMode: string | undefined): string {
   return contextMode === "routed" ? NO_AREA_PICKED_LABEL : NO_AREA_LABEL;
 }
 
+/** What a missing answer belongs on when no page that exists is the place for it. */
+export const NEW_PAGE_LABEL = "A new page";
+
 /** Marks a result made against an earlier version of the documentation than the source holds now. */
 export const OLDER_DOCS_LABEL = "Older docs";
 
@@ -179,6 +182,15 @@ function Details({
                 </li>
               ))}
             </ul>
+          </Field>
+        )}
+
+        {result.classification === "missing" && (
+          <Field label="Where the answer belongs">
+            <p className="text-foreground text-sm" data-testid="doc-analysis-gap">
+              {result.gapPage ? <span className="font-mono text-xs break-all">{result.gapPage}</span> : NEW_PAGE_LABEL}
+              {result.gapTitle && <span className="text-muted-foreground"> · {result.gapTitle}</span>}
+            </p>
           </Field>
         )}
 

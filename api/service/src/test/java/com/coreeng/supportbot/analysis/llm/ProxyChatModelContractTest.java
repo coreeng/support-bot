@@ -112,11 +112,14 @@ class ProxyChatModelContractTest {
                     "tags": {"type": "ARRAY", "items": {"type": "STRING"}},
                     "answer_summary": {"type": "STRING"},
                     "doc_paths": {"type": "ARRAY", "items": {"type": "STRING"}},
+                    "gap_page": {"type": "STRING"},
+                    "gap_title": {"type": "STRING"},
                     "evidence_quote": {"type": "STRING"},
                     "rationale": {"type": "STRING"}
                   },
                   "required": [
-                    "classification", "question", "tags", "answer_summary", "doc_paths", "evidence_quote", "rationale"
+                    "classification", "question", "tags", "answer_summary", "doc_paths", "gap_page", "gap_title",
+                    "evidence_quote", "rationale"
                   ]
                 }
                 """));

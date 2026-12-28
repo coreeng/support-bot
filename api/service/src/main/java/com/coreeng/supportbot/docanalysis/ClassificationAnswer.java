@@ -19,6 +19,8 @@ import org.jspecify.annotations.Nullable;
  *
  * @param question blank when the model gave none
  * @param tags as the model gave them; anything in the field that is not a list of strings is no tags
+ * @param gapPage blank when the model gave none, as it does under a prompt that does not ask for it
+ * @param gapTitle blank when the model gave none
  */
 record ClassificationAnswer(
         Verdict verdict,
@@ -26,6 +28,8 @@ record ClassificationAnswer(
         List<String> tags,
         String answerSummary,
         List<String> docPaths,
+        String gapPage,
+        String gapTitle,
         String evidenceQuote,
         String rationale) {
 
@@ -55,6 +59,8 @@ record ClassificationAnswer(
                             .addProperty("tags", stringArray())
                             .addStringProperty("answer_summary")
                             .addProperty("doc_paths", stringArray())
+                            .addStringProperty("gap_page")
+                            .addStringProperty("gap_title")
                             .addStringProperty("evidence_quote")
                             .addStringProperty("rationale")
                             .required(
@@ -63,6 +69,8 @@ record ClassificationAnswer(
                                     "tags",
                                     "answer_summary",
                                     "doc_paths",
+                                    "gap_page",
+                                    "gap_title",
                                     "evidence_quote",
                                     "rationale")
                             .additionalProperties(false)
@@ -95,6 +103,8 @@ record ClassificationAnswer(
                 tags == null ? List.of() : tags,
                 JsonAnswer.text(root.get("answer_summary")),
                 docPaths,
+                JsonAnswer.text(root.get("gap_page")),
+                JsonAnswer.text(root.get("gap_title")),
                 JsonAnswer.text(root.get("evidence_quote")),
                 rationale));
     }

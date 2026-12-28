@@ -790,6 +790,8 @@ class DocAnalysisRunServiceTest {
                 List.of(),
                 List.of(),
                 null,
+                null,
+                null,
                 "No page covers it.",
                 "test-model",
                 NOW));

@@ -116,12 +116,9 @@ export default function ResultsTable({
 
   return (
     <div className="bg-card rounded-xl border p-6" data-testid="doc-analysis-results">
-      <div className="mb-4">
-        <h2 className="text-foreground text-base font-semibold">Tickets</h2>
-        <p className="text-muted-foreground text-sm">
-          Conflicts and missing documentation first, newest first within each. Select a row for the evidence.
-        </p>
-      </div>
+      <p className="text-muted-foreground mb-4 text-sm">
+        Conflicts and missing documentation first, newest first within each. Select a row for the evidence.
+      </p>
 
       {data.results.length === 0 ? (
         <p className="text-muted-foreground p-16 text-center text-sm">

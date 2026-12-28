@@ -16,6 +16,9 @@ import org.jspecify.annotations.Nullable;
  *     classified have no area and are counted only in {@code counts}
  * @param citedPages {@code correct} and {@code incorrect} results by the page they cite
  * @param missingByArea {@code missing} results by the area they count under
+ * @param gaps the {@code missing} and {@code incorrect} results by the page that needs work, the
+ *     gap with the most tickets first. A gap is not stored: it is the results of the window that
+ *     name the same page, so it holds no ticket raised outside the window
  * @param results {@code incorrect} first, then {@code missing}, {@code correct} and {@code
  *     not_applicable}; newest ticket first within each
  * @param documentation what the source holds now; absent when it holds nothing yet
@@ -31,6 +34,7 @@ public record DocAnalysisUI(
         List<AreaCountsUI> areas,
         List<PageGroupUI> citedPages,
         List<AreaGroupUI> missingByArea,
+        List<GapUI> gaps,
         List<ResultUI> results,
         RunUI run,
         @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable DocumentationUI documentation) {
@@ -72,6 +76,21 @@ public record DocAnalysisUI(
     public record AreaGroupUI(@Nullable String area, long count, List<String> ticketIds) {}
 
     /**
+     * The tickets that need work on one page, or that need a new page in one area.
+     *
+     * @param kind {@code missing} or {@code incorrect}
+     * @param page the page that needs work: for {@code missing} the one the answers should be added
+     *     to, for {@code incorrect} the one cited. Absent when the tickets need a page that does not
+     *     exist yet
+     * @param area sent only without a {@code page}: the area the tickets count under; absent for
+     *     none
+     * @param ticketIds in the order of {@code results}
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record GapUI(
+            String kind, @Nullable String page, @Nullable String area, long count, List<String> ticketIds) {}
+
+    /**
      * @param ticketId the ticket, as a string to match the rest of the UI's ticket handling
      * @param channelId the Slack channel of the thread
      * @param queryTs the Slack timestamp of the thread's opening message
@@ -81,6 +100,10 @@ public record DocAnalysisUI(
      * @param answerSummary what support answered, when the model gave it
      * @param docPaths for {@code correct} and {@code incorrect} the one page cited; for {@code
      *     missing} the closest pages, if any; empty for {@code not_applicable}
+     * @param gapPage for {@code missing}, the page the answer should be added to; absent when it
+     *     needs a page that does not exist yet
+     * @param gapTitle for {@code missing}, a heading for what should be written, when the model gave
+     *     one
      * @param evidenceQuote the quoted passage of the cited page, for {@code correct} and {@code
      *     incorrect}
      * @param area the area the ticket counts under; absent for none
@@ -102,6 +125,8 @@ public record DocAnalysisUI(
             @Nullable String answerSummary,
             List<String> tags,
             List<String> docPaths,
+            @Nullable String gapPage,
+            @Nullable String gapTitle,
             @Nullable String evidenceQuote,
             String rationale,
             @Nullable String area,

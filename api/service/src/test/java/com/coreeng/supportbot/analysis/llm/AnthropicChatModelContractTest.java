@@ -118,11 +118,14 @@ class AnthropicChatModelContractTest {
                       "tags": {"type": "array", "items": {"type": "string"}},
                       "answer_summary": {"type": "string"},
                       "doc_paths": {"type": "array", "items": {"type": "string"}},
+                      "gap_page": {"type": "string"},
+                      "gap_title": {"type": "string"},
                       "evidence_quote": {"type": "string"},
                       "rationale": {"type": "string"}
                     },
                     "required": [
-                      "classification", "question", "tags", "answer_summary", "doc_paths", "evidence_quote", "rationale"
+                      "classification", "question", "tags", "answer_summary", "doc_paths", "gap_page", "gap_title",
+                      "evidence_quote", "rationale"
                     ],
                     "additionalProperties": false
                   }
