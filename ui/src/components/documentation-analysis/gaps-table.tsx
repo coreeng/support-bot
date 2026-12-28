@@ -28,6 +28,14 @@ function newest(tickets: DocAnalysisResult[]): string | undefined {
   );
 }
 
+/** Speaks for the whole window only once every ticket in it is classified. */
+function noGapsMessage({ run, results, counts }: DocAnalysisData): string {
+  if (run.state === "running" || run.state === "busy") return "No gap has been found yet. Gaps appear here as tickets are classified.";
+  if (results.length === 0) return "No ticket in this window has been classified yet.";
+  if (counts.unclassified > 0) return "No ticket classified so far is missing documentation or conflicts with it.";
+  return "No ticket in this window is missing documentation or conflicts with it.";
+}
+
 /**
  * The window's missing and conflicting tickets by the page that needs work. A gap opens onto its
  * tickets, and a ticket onto its evidence.
@@ -58,7 +66,6 @@ export default function GapsTable({ data, onOpenTicket }: { data: DocAnalysisDat
   const details = detailsTicketId ? (resultsById.get(detailsTicketId) ?? null) : null;
   // Forget a ticket whose result is gone, so its details do not open again when it is classified anew.
   if (detailsTicketId && !details) setDetailsTicketId(null);
-  const runActive = data.run.state === "running" || data.run.state === "busy";
 
   return (
     <div className="bg-card rounded-xl border p-6" data-testid="doc-analysis-gaps">
@@ -68,11 +75,7 @@ export default function GapsTable({ data, onOpenTicket }: { data: DocAnalysisDat
       </p>
 
       {gaps.length === 0 ? (
-        <p className="text-muted-foreground p-16 text-center text-sm">
-          {runActive
-            ? "No gap has been found yet. Gaps appear here as tickets are classified."
-            : "No ticket in this window is missing documentation or conflicts with it."}
-        </p>
+        <p className="text-muted-foreground p-16 text-center text-sm">{noGapsMessage(data)}</p>
       ) : (
         <div className="space-y-4">
           <p className="text-muted-foreground text-right text-sm" data-testid="doc-analysis-gaps-count">

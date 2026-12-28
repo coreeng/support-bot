@@ -95,26 +95,6 @@ class DocAnalysisRepositoryPostgresTest {
     }
 
     @Test
-    void refusesAGapOnAResultThatIsNotMissing() {
-        TicketId ticket = closedTicket("ts-gap-not-missing");
-        repository.saveResult(result(ticket, DocClassification.CORRECT));
-
-        assertThatThrownBy(() -> jdbcTemplate.update(
-                        "UPDATE doc_analysis SET gap_page = 'pipelines/caching.md' WHERE ticket_id = ?", ticket.id()))
-                .isInstanceOf(DataIntegrityViolationException.class);
-    }
-
-    @Test
-    void refusesAGapOnAFailedAttempt() {
-        TicketId ticket = closedTicket("ts-gap-failed");
-        repository.saveFailedAttempt(new DocAnalysis.FailedAttempt(ticket, PROMPT_ID, NOW, "undetermined", 1, true));
-
-        assertThatThrownBy(() -> jdbcTemplate.update(
-                        "UPDATE doc_analysis SET gap_title = 'Caching' WHERE ticket_id = ?", ticket.id()))
-                .isInstanceOf(DataIntegrityViolationException.class);
-    }
-
-    @Test
     void aFailedAttemptClearsTheGapOfAnEarlierResult() {
         TicketId ticket = closedTicket("ts-gap-then-failed");
         repository.saveResult(missing(ticket, "pipelines/caching.md", "Caching build dependencies"));

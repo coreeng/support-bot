@@ -176,14 +176,6 @@ without that step still works, but its `missing` results may come back with no `
 then listed under **A new page**. A result saved without a model call, when the routing call picks
 no area, is listed there too, though no model said it needs a new page.
 
-**Rolling back.** The release before these columns leaves them as they are when it saves a row
-again, and the database refuses a gap on a row that is not `missing`: the save fails and the run
-stops on the same ticket each time. Before running an older image, clear them:
-
-```sql
-UPDATE doc_analysis SET gap_page = NULL, gap_title = NULL;
-```
-
 To see the gaps across every window, current results only (see the query above for why):
 
 ```sql

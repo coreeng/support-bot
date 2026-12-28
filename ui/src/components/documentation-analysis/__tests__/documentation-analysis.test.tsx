@@ -1115,12 +1115,10 @@ describe("DocumentationAnalysisPage", () => {
 
     it("says when the window has no gaps, and that they appear as tickets are classified while a run is active", async () => {
       setMockUrlParamsInitial({ tab: "gaps" });
-      mockApi(
-        sequence(withRun({ state: "running", progress: { ...window, done: 1, total: 8 } }, { ...example, gaps: [] }), {
-          ...example,
-          gaps: [],
-        })
-      );
+      const results = example.results.filter(({ classification }) => classification === "correct" || classification === "not_applicable");
+      const counts = { ...example.counts, total: 2, missing: 0, incorrect: 0, unclassified: 0, failed: 0, docsChanged: 0 };
+      const noGaps = { ...example, counts, gaps: [], results };
+      mockApi(sequence(withRun({ state: "running", progress: { ...window, done: 1, total: 2 } }, noGaps), noGaps));
       jest.useFakeTimers();
 
       renderPage();
@@ -1138,6 +1136,31 @@ describe("DocumentationAnalysisPage", () => {
       expect(screen.queryByTestId("doc-analysis-gap-row")).not.toBeInTheDocument();
     });
 
+    it("does not say the window has no gaps when no ticket has been classified", async () => {
+      setMockUrlParamsInitial({ tab: "gaps" });
+      const counts = { ...example.counts, correct: 0, missing: 0, incorrect: 0, notApplicable: 0, unclassified: 8, docsChanged: 0 };
+      mockApi(ok(withRun({ state: "daily_limit_reached" }, { ...example, counts, gaps: [], results: [] })));
+
+      renderPage();
+      await findBody();
+
+      const gaps = screen.getByTestId("doc-analysis-gaps");
+      expect(within(gaps).getByText("No ticket in this window has been classified yet.")).toBeInTheDocument();
+    });
+
+    it("speaks only for the classified tickets while others are not classified", async () => {
+      setMockUrlParamsInitial({ tab: "gaps" });
+      const results = example.results.filter(({ classification }) => classification === "correct" || classification === "not_applicable");
+      const counts = { ...example.counts, missing: 0, incorrect: 0, unclassified: 6, docsChanged: 0 };
+      mockApi(ok(withRun({ state: "daily_limit_reached" }, { ...example, counts, gaps: [], results })));
+
+      renderPage();
+      await findBody();
+
+      const gaps = screen.getByTestId("doc-analysis-gaps");
+      expect(within(gaps).getByText("No ticket classified so far is missing documentation or conflicts with it.")).toBeInTheDocument();
+    });
+
     it("shows no gaps for an API that sends none", async () => {
       setMockUrlParamsInitial({ tab: "gaps" });
       const { gaps: _gaps, ...withoutGaps } = example;
@@ -1147,7 +1170,7 @@ describe("DocumentationAnalysisPage", () => {
       await findBody();
 
       expect(screen.getByRole("tab", { name: /Gaps/ })).toHaveTextContent("Gaps0");
-      expect(screen.getByText("No ticket in this window is missing documentation or conflicts with it.")).toBeInTheDocument();
+      expect(screen.queryByTestId("doc-analysis-gap-row")).not.toBeInTheDocument();
     });
 
     it("shows 15 gaps a page and moves between pages", async () => {
