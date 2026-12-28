@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.coreeng.supportbot.config.EscalationAckProps;
 import com.coreeng.supportbot.dashboard.DashboardData.EscalationAckPercentiles;
 import com.coreeng.supportbot.dashboard.DashboardData.EscalationRate;
 import com.coreeng.supportbot.dashboard.DashboardData.EscalationRatePoint;
@@ -48,8 +49,34 @@ class DashboardControllerTest {
 
     @BeforeEach
     void setUp() {
-        controller = new DashboardController(dashboardQueryService, escalationTeamsRegistry);
+        mockMvcWithAckCapture(true);
+    }
+
+    private void mockMvcWithAckCapture(boolean enabled) {
+        controller = new DashboardController(
+                dashboardQueryService, escalationTeamsRegistry, new EscalationAckProps(enabled));
         mockMvc = MockMvcBuilders.standaloneSetup(controller).build();
+    }
+
+    @Test
+    void escalationAckEnabled_reportsTheSetting() throws Exception {
+        mockMvc.perform(get("/dashboard/escalation-ack-enabled"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.enabled").value(true));
+
+        mockMvcWithAckCapture(false);
+
+        mockMvc.perform(get("/dashboard/escalation-ack-enabled"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.enabled").value(false));
+    }
+
+    @Test
+    void escalationAckPercentiles_isNotFoundWhileCaptureIsOff() throws Exception {
+        mockMvcWithAckCapture(false);
+
+        mockMvc.perform(withRange(get("/dashboard/escalation-ack-percentiles"))).andExpect(status().isNotFound());
+        verifyNoInteractions(dashboardQueryService);
     }
 
     @Test

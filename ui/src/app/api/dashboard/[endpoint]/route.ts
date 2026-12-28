@@ -18,6 +18,7 @@ const VALID_ENDPOINTS = new Set([
   "escalation-team-scorecard",
   "escalation-topics",
   "time-before-escalation",
+  "escalation-ack-enabled",
   "escalation-ack-percentiles",
   "escalation-rate-by-team",
   "weekly-ticket-counts",

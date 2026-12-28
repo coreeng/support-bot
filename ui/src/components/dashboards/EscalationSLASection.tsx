@@ -45,6 +45,8 @@ interface EscalationSLASectionProps {
   timeBeforeEscalation: TimeBeforeEscalation | undefined;
   escalationRateByTeam: TeamEscalationRate[] | undefined;
   escalationAckPercentiles: EscalationAckPercentiles | undefined;
+  /** Whether acknowledgements are captured; while they aren't, the acknowledgement tiles and columns are hidden. */
+  isAckEnabled: boolean;
   /** The receiving team every panel is narrowed to; undefined for all teams. */
   escalationTeam?: string;
   onEscalationTeamChange?: (team: string | undefined) => void;
@@ -60,6 +62,7 @@ export function EscalationSLASection({
   timeBeforeEscalation,
   escalationRateByTeam,
   escalationAckPercentiles,
+  isAckEnabled,
   escalationTeam,
   onEscalationTeamChange,
   isRefreshing,
@@ -99,7 +102,9 @@ export function EscalationSLASection({
           <h2 className="text-foreground text-base font-semibold">Escalation Analysis</h2>
           <p className="text-muted-foreground text-sm">
             {escalationTeam
-              ? `How often tickets go to ${teamLabel(escalationTeam)}, how quickly it responds, and where the time goes`
+              ? isAckEnabled
+                ? `How often tickets go to ${teamLabel(escalationTeam)}, how quickly it responds, and where the time goes`
+                : `How often tickets go to ${teamLabel(escalationTeam)}, how long its escalations take, and where the time goes`
               : "How often tickets escalate, how long escalations take, and where the time goes"}
           </p>
         </div>
@@ -119,6 +124,7 @@ export function EscalationSLASection({
           allTeams={!escalationTeam}
           timeBeforeEscalation={timeBeforeEscalation}
           ackPercentiles={escalationAckPercentiles}
+          showAcknowledgement={isAckEnabled}
         />
       </div>
 
@@ -142,7 +148,8 @@ export function EscalationSLASection({
         <div className="bg-card rounded-xl border p-6">
           <h2 className="text-foreground text-base font-semibold">Escalations by Receiving Team</h2>
           <p className="text-muted-foreground mb-4 text-sm">
-            Escalations opened in this range, by the team they were escalated to. Acknowledgement covers manual escalations only.
+            Escalations opened in this range, by the team they were escalated to.
+            {isAckEnabled && " Acknowledgement covers manual escalations only."}
           </p>
           <div className="overflow-hidden rounded-lg border">
             <Table>
@@ -151,8 +158,12 @@ export function EscalationSLASection({
                   <TableHead>Team</TableHead>
                   <TableHead className="text-right">Escalations</TableHead>
                   <TableHead className="text-right">Open</TableHead>
-                  <TableHead className="text-right">Acknowledged</TableHead>
-                  <TableHead className="text-right">Time to acknowledge</TableHead>
+                  {isAckEnabled && (
+                    <>
+                      <TableHead className="text-right">Acknowledged</TableHead>
+                      <TableHead className="text-right">Time to acknowledge</TableHead>
+                    </>
+                  )}
                   <TableHead className="text-right">Resolution time</TableHead>
                 </TableRow>
               </TableHeader>
@@ -163,12 +174,16 @@ export function EscalationSLASection({
                       <TableCell className="text-foreground">{teamLabel(row.team)}</TableCell>
                       <TableCell className="text-right font-mono text-sm tabular-nums">{row.escalations}</TableCell>
                       <TableCell className="text-right font-mono text-sm tabular-nums">{row.open}</TableCell>
-                      <TableCell className="text-right font-mono text-sm tabular-nums">
-                        {row.acknowledgedPct == null ? "—" : formatPercent(row.acknowledgedPct)}
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <MedianWithin p50={row.ackP50} p90={row.ackP90} />
-                      </TableCell>
+                      {isAckEnabled && (
+                        <>
+                          <TableCell className="text-right font-mono text-sm tabular-nums">
+                            {row.acknowledgedPct == null ? "—" : formatPercent(row.acknowledgedPct)}
+                          </TableCell>
+                          <TableCell className="text-right">
+                            <MedianWithin p50={row.ackP50} p90={row.ackP90} />
+                          </TableCell>
+                        </>
+                      )}
                       <TableCell className="text-right">
                         <MedianWithin p50={row.resolutionP50} p90={row.resolutionP90} />
                       </TableCell>
@@ -176,7 +191,7 @@ export function EscalationSLASection({
                   ))
                 ) : (
                   <TableRow>
-                    <TableCell colSpan={6} className="text-muted-foreground p-16 text-center text-sm">
+                    <TableCell colSpan={isAckEnabled ? 6 : 4} className="text-muted-foreground p-16 text-center text-sm">
                       No escalations in this range
                     </TableCell>
                   </TableRow>

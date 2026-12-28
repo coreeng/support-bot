@@ -30,6 +30,9 @@ ticket:
     encryption:
       key: dummy-encryption-key-for-functional-tests-32-chars-long-at-least
 
+escalation-acknowledgement:
+  enabled: true
+
 enums:
   escalation-teams:
     - label: WoW

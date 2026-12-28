@@ -111,6 +111,7 @@ describe("EscalationSLASection", () => {
           ackToResolvedP50: 10800,
           ackToResolvedP90: 10800,
         }}
+        isAckEnabled
         isRefreshing={false}
         onRefresh={jest.fn()}
         {...overrides}
@@ -178,6 +179,28 @@ describe("EscalationSLASection", () => {
     expect(within(teamARow).getByText(/20m/)).toBeInTheDocument();
     expect(within(teamARow).getByText(/45m/)).toBeInTheDocument();
     expect(screen.getByText(/Acknowledgement covers manual escalations only/)).toBeInTheDocument();
+  });
+
+  it("hides every acknowledgement figure while acknowledgements aren't captured", () => {
+    renderSection({ isAckEnabled: false, escalationAckPercentiles: undefined, escalationTeam: "team-a" });
+
+    expect(screen.queryByText("Time to acknowledge")).not.toBeInTheDocument();
+    expect(screen.queryByText("Acknowledged to resolved")).not.toBeInTheDocument();
+    expect(screen.queryByText("Acknowledged")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Acknowledgement covers/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/how quickly it responds/)).not.toBeInTheDocument();
+    const teamARow = screen
+      .getAllByText("Team A")
+      .map((el) => el.closest("tr"))
+      .find(Boolean) as HTMLElement;
+    expect(within(teamARow).queryByText("50.0%")).not.toBeInTheDocument();
+    expect(within(teamARow).getAllByRole("cell")).toHaveLength(4);
+  });
+
+  it("spans the empty table across the columns shown", () => {
+    renderSection({ isAckEnabled: false, escalationTeamScorecard: [] });
+
+    expect(screen.getByText("No escalations in this range")).toHaveAttribute("colspan", "4");
   });
 
   it("leads with the escalation journey, from the rate to acknowledged-to-resolved", () => {

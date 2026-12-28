@@ -58,6 +58,10 @@ const mockEscalationHooks = {
 };
 let mockEscalationTeams: { name: string; label: string }[] | undefined;
 let mockEscalationTeamsFailed = false;
+let mockAckEnabled: boolean | undefined = true;
+let mockAckEnabledFetching = false;
+const mockUseAckEnabled = jest.fn();
+const mockRefetchAckEnabled = jest.fn();
 
 jest.mock("../../../lib/hooks", () => ({
   useFirstResponsePercentiles: () => ({ data: { p50: 1, p90: 2 } }),
@@ -77,6 +81,10 @@ jest.mock("../../../lib/hooks", () => ({
   useEscalationRateByTeam: (...args: unknown[]) => mockEscalationHooks.useEscalationRateByTeam(...args),
   useEscalationAckPercentiles: (...args: unknown[]) => mockEscalationHooks.useEscalationAckPercentiles(...args),
   useEscalationTeams: () => ({ data: mockEscalationTeams, isError: mockEscalationTeamsFailed }),
+  useEscalationAckEnabled: (enabled: boolean) => {
+    mockUseAckEnabled(enabled);
+    return { data: mockAckEnabled, refetch: mockRefetchAckEnabled, isFetching: mockAckEnabledFetching };
+  },
   useWeeklyTicketCounts: () => ({ data: [] }),
   useWeeklyComparison: () => ({ data: [] }),
   useTopEscalatedTagsThisWeek: () => ({ data: [] }),
@@ -92,13 +100,16 @@ jest.mock("../ResolutionSLASection", () => ({
 jest.mock("../EscalationSLASection", () => ({
   EscalationSLASection: (props: {
     escalationTeam?: string;
+    isAckEnabled: boolean;
+    isRefreshing: boolean;
     onEscalationTeamChange?: (team: string | undefined) => void;
     onRefresh: () => void;
   }) => (
-    <div data-testid="escalation-section" data-team={props.escalationTeam ?? ""}>
+    <div data-testid="escalation-section" data-team={props.escalationTeam ?? ""} data-ack={String(props.isAckEnabled)}>
       <button onClick={() => props.onEscalationTeamChange?.("team-b")}>Pick team B</button>
       <button onClick={() => props.onEscalationTeamChange?.(undefined)}>Clear team</button>
       <button onClick={props.onRefresh}>Refresh escalation</button>
+      {props.isRefreshing && <span>Refreshing</span>}
     </div>
   ),
 }));
@@ -150,6 +161,10 @@ describe("Dashboards shell", () => {
       mockSetUrlParams.mockClear();
       mockEscalationTeams = TEAMS;
       mockEscalationTeamsFailed = false;
+      mockAckEnabled = true;
+      mockAckEnabledFetching = false;
+      mockUseAckEnabled.mockClear();
+      mockRefetchAckEnabled.mockClear();
       clearMockUrlParamsInitial();
     });
 
@@ -157,6 +172,7 @@ describe("Dashboards shell", () => {
       clearMockUrlParamsInitial();
       mockEscalationTeams = undefined;
       mockEscalationTeamsFailed = false;
+      mockAckEnabled = true;
     });
 
     it("passes a known team from the URL to every escalation hook and the section", () => {
@@ -251,6 +267,61 @@ describe("Dashboards shell", () => {
 
       fireEvent.click(screen.getByText("Clear team"));
       expect(lastTeams()).toEqual(allHooksGot(undefined));
+    });
+
+    it.each([
+      ["off", false],
+      ["not known yet", undefined],
+    ])("neither fetches nor shows acknowledgements while capture is %s", (_, enabled) => {
+      mockAckEnabled = enabled;
+      setMockUrlParamsInitial({ section: "escalation" });
+      render(<DashboardsPage />);
+
+      expect(lastEnabled()).toEqual({ ...allHooksEnabled(true), useEscalationAckPercentiles: false });
+      expect(screen.getByTestId("escalation-section")).toHaveAttribute("data-ack", "false");
+
+      fireEvent.click(screen.getByText("Refresh escalation"));
+      expect(mockEscalationHooks.useEscalationAckPercentiles.refetch).not.toHaveBeenCalled();
+      expect(mockEscalationHooks.useEscalationRate.refetch).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ["retries the capture check when it has no answer", undefined, 1],
+      ["leaves the capture check alone when it said off", false, 0],
+      ["leaves the capture check alone when it said on", true, 0],
+    ])("on refresh, %s", (_, enabled, calls) => {
+      mockAckEnabled = enabled;
+      setMockUrlParamsInitial({ section: "escalation" });
+      render(<DashboardsPage />);
+
+      fireEvent.click(screen.getByText("Refresh escalation"));
+      expect(mockRefetchAckEnabled).toHaveBeenCalledTimes(calls);
+    });
+
+    it.each([
+      ["escalation", true],
+      ["response", false],
+    ])("in the %s section, asks whether capture is on: %s", (section, asked) => {
+      setMockUrlParamsInitial({ section });
+      render(<DashboardsPage />);
+
+      expect(mockUseAckEnabled).toHaveBeenLastCalledWith(asked);
+    });
+
+    it("shows as refreshing while the capture check is being retried", () => {
+      mockAckEnabled = undefined;
+      mockAckEnabledFetching = true;
+      setMockUrlParamsInitial({ section: "escalation" });
+      render(<DashboardsPage />);
+
+      expect(screen.getByText("Refreshing")).toBeInTheDocument();
+    });
+
+    it("shows acknowledgements while capture is on", () => {
+      setMockUrlParamsInitial({ section: "escalation" });
+      render(<DashboardsPage />);
+
+      expect(screen.getByTestId("escalation-section")).toHaveAttribute("data-ack", "true");
     });
 
     it("refetches every escalation panel on refresh", () => {

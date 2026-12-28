@@ -17,6 +17,7 @@ import static org.jooq.impl.DSL.select;
 import static org.jooq.impl.DSL.selectOne;
 import static org.jooq.impl.DSL.value;
 
+import com.coreeng.supportbot.config.EscalationAckProps;
 import com.coreeng.supportbot.dbschema.enums.EscalationEventType;
 import com.coreeng.supportbot.slack.MessageTs;
 import com.coreeng.supportbot.ticket.TicketId;
@@ -43,6 +44,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 public class JdbcEscalationRepository implements EscalationRepository {
     private final DSLContext dsl;
+    private final EscalationAckProps ackProps;
 
     @Nullable @Override
     public Escalation createIfNotExists(Escalation escalation) {
@@ -57,7 +59,8 @@ public class JdbcEscalationRepository implements EscalationRepository {
                         ESCALATION.CREATED_MESSAGE_TS,
                         ESCALATION.STATUS,
                         ESCALATION.TEAM,
-                        ESCALATION.SOURCE)
+                        ESCALATION.SOURCE,
+                        ESCALATION.ACK_TRACKED)
                 .values(
                         escalation.ticketId().id(),
                         escalation.channelId(),
@@ -68,7 +71,10 @@ public class JdbcEscalationRepository implements EscalationRepository {
                         com.coreeng.supportbot.dbschema.enums.EscalationStatus.lookupLiteral(
                                 escalation.status().name()),
                         escalation.team(),
-                        escalation.source().name())
+                        escalation.source().name(),
+                        // Untracked while capture is off: its first response may come before capture is turned
+                        // on, so a later one would be recorded in its place.
+                        ackProps.enabled())
                 .onConflict()
                 .doNothing()
                 .returning(ESCALATION.ID)
