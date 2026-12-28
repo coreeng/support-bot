@@ -119,6 +119,10 @@ Given("Dashboard API endpoints are mocked", async function (this: CustomWorld) {
     route.fulfill({ status: 200, body: JSON.stringify({ escalations: 0, p50: 0, p90: 0 }) })
   );
 
+  await this.page.route("**/api/dashboard/escalation-ack-enabled*", (route) =>
+    route.fulfill({ status: 200, body: JSON.stringify({ enabled: true }) })
+  );
+
   await this.page.route("**/api/dashboard/escalation-ack-percentiles*", (route) =>
     route.fulfill({
       status: 200,

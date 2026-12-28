@@ -17,6 +17,8 @@ interface EscalationJourneyProps {
   allTeams: boolean;
   timeBeforeEscalation: TimeBeforeEscalation | undefined;
   ackPercentiles: EscalationAckPercentiles | undefined;
+  /** False while acknowledgements aren't captured: the two acknowledgement tiles are left out. */
+  showAcknowledgement: boolean;
 }
 
 interface JourneyTileProps {
@@ -65,7 +67,8 @@ function durations(count: number, p50: number | null | undefined, p90: number | 
 
 /**
  * The escalation journey, read left to right: how often tickets escalate, how long they wait first, how long the
- * escalated team takes to respond, and how long from that response to resolution. Times are business time.
+ * escalated team takes to respond, and how long from that response to resolution. The last two show only while
+ * acknowledgements are captured. Times are business time.
  */
 export function EscalationJourney({
   tickets,
@@ -74,6 +77,7 @@ export function EscalationJourney({
   allTeams,
   timeBeforeEscalation,
   ackPercentiles,
+  showAcknowledgement,
 }: EscalationJourneyProps) {
   const waited = timeBeforeEscalation?.escalations ?? 0;
   const toEscalate = durations(waited, timeBeforeEscalation?.p50, timeBeforeEscalation?.p90);
@@ -86,7 +90,7 @@ export function EscalationJourney({
   const resolvedAfterAck = ackPercentiles?.resolvedAfterAck ?? 0;
   const toResolve = durations(resolvedAfterAck, ackPercentiles?.ackToResolvedP50, ackPercentiles?.ackToResolvedP90);
 
-  const tiles: JourneyTileProps[] = [
+  const escalationTiles: JourneyTileProps[] = [
     {
       label: "Escalation rate",
       value: tickets && escalatedTickets !== undefined ? formatPercent(escalatedTickets / tickets) : "—",
@@ -101,6 +105,8 @@ export function EscalationJourney({
       ...toEscalate,
       description: "From a ticket opening to its first manual escalation",
     },
+  ];
+  const ackTiles: JourneyTileProps[] = [
     {
       label: "Time to acknowledge",
       ...toAcknowledge,
@@ -117,9 +123,16 @@ export function EscalationJourney({
         : "From the team's first response to the escalation resolving",
     },
   ];
+  const tiles = showAcknowledgement ? [...escalationTiles, ...ackTiles] : escalationTiles;
 
   return (
-    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-[1fr_auto_1fr_auto_1fr_auto_1fr]">
+    <div
+      className={
+        showAcknowledgement
+          ? "grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-[1fr_auto_1fr_auto_1fr_auto_1fr]"
+          : "grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-[1fr_auto_1fr]"
+      }
+    >
       {tiles.map((tile, index) => (
         <React.Fragment key={tile.label}>
           {index > 0 && <Step />}

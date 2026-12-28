@@ -1,5 +1,6 @@
 package com.coreeng.supportbot.escalation.handler;
 
+import com.coreeng.supportbot.config.ConditionalOnEscalationAckEnabled;
 import com.coreeng.supportbot.escalation.EscalationAckService;
 import com.coreeng.supportbot.slack.MessageTs;
 import com.coreeng.supportbot.slack.SlackEventHandler;
@@ -13,6 +14,7 @@ import org.springframework.stereotype.Component;
 
 /** As {@link EscalationAckMessageHandler}, for a thread reply that was also sent to the channel. */
 @Component
+@ConditionalOnEscalationAckEnabled
 @RequiredArgsConstructor
 @Slf4j
 public class EscalationAckBroadcastHandler implements SlackEventHandler<MessageThreadBroadcastEvent> {

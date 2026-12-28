@@ -520,6 +520,19 @@ export function useTimeBeforeEscalation(enabled = true, dateFrom?: string, dateT
   });
 }
 
+/** Whether escalation acknowledgements are captured; the dashboard shows them only then. */
+export function useEscalationAckEnabled(enabled = true) {
+  return useQuery<boolean>({
+    queryKey: ["escalationAckEnabled"],
+    queryFn: async () => {
+      const response = await apiGet<{ enabled: boolean }>("/dashboard/escalation-ack-enabled");
+      return response.enabled;
+    },
+    enabled,
+    staleTime: 5 * 60 * 1000,
+  });
+}
+
 export function useEscalationAckPercentiles(enabled = true, dateFrom?: string, dateTo?: string, escalationTeam?: string) {
   return useQuery<EscalationAckPercentiles>({
     queryKey: ["escalationAckPercentiles", dateFrom, dateTo, escalationTeam],

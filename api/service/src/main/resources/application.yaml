@@ -168,6 +168,11 @@ ticket:
       enabled: true
       key: ${TICKET_ASSIGNMENT_ENCRYPTION_KEY:}
 
+# Records when the escalated team first responds to a manual escalation, and shows it on the Escalation dashboard.
+# Only escalations opened while this is on are tracked. See ADR-014.
+escalation-acknowledgement:
+  enabled: ${ESCALATION_ACKNOWLEDGEMENT_ENABLED:false}
+
 pr-review-tracking:
   enabled: false
   poll-cron: 0 0 9-18 * * 1-5

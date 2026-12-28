@@ -17,6 +17,10 @@ slack:
     expected-initial-reaction: eyes
     response-initial-reaction: ticket
 
+# On, so the load includes the acknowledgement lookup made for each reaction.
+escalation-acknowledgement:
+  enabled: true
+
 enums:
   escalation-teams:
     - label: WoW

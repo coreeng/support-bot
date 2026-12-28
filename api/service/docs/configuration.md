@@ -164,6 +164,9 @@ ticket:
       enabled: true
       key: ${TICKET_ASSIGNMENT_ENCRYPTION_KEY:} # Encryption key (AES-256-GCM). Required when encryption.enabled=true; assignment skipped if missing.
 
+escalation-acknowledgement: # Record when the escalated team first responds to a manual escalation, and show it on the Escalation dashboard (see ADR-014)
+  enabled: ${ESCALATION_ACKNOWLEDGEMENT_ENABLED:false} # Only escalations opened while this is on are tracked
+
 enums:
   # Codes are immutable primary keys: unique and non-blank within each list (and across the static
   # platform teams). The app validates this at startup and fails fast on a duplicate/blank code.
@@ -171,7 +174,7 @@ enums:
     - label: wow # Label showed on the UI
       code: wow # Team ID. Must be unique. Have to match a platform team code unless platform-integration.fetch.ignore-unknown-teams is set to true
       group-ref: "slack:S08948NBMED" # Slack usergroup tagged on escalations. For a non-Slack ref (google:/azure:/static:) also set slack-mention-group-id.
-      # Members of the tagged Slack usergroup can acknowledge escalations to this team (see ADR-014), as can members of the platform team with the same code.
+      # Members of the tagged Slack usergroup, and of the platform team with the same code, can use Link Issues on tickets escalated to this team, and acknowledge its escalations while escalation-acknowledgement.enabled is true (see ADR-014).
       # slack-mention-group-id: S08948NBMED # Slack usergroup to mention when group-ref is not a slack: ref
       # slack-group-id: S08948NBMED # Deprecated alias for group-ref: "slack:<id>"; logs a warning, removed in a future release
   tags: # Ticket tags

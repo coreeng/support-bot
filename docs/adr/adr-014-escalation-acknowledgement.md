@@ -2,6 +2,7 @@
 
 **Status:** Proposed
 **Amended:** 2026-12-16 — The membership check (in the platform team with the escalation team's code, or in the Slack group the escalation mentions) also decides who outside support may link a ticket to issues with **Link Issues**: members of any team the ticket has been escalated to, whether that escalation is open or resolved. Escalations the bot raises itself for tracked pull requests count too. Every other ticket action stays support-only. Someone who leaves a team keeps the right for a while: the Slack group's members are cached until the cache refreshes, and platform-team membership is read when the service starts, so it changes at the next restart. Linking records only that and when a ticket was linked, never who linked it.
+**Amended:** 2026-12-22 — Capture is now off by default and turned on with a setting; see [Switching it on](#switching-it-on).
 
 ## Context
 
@@ -45,6 +46,19 @@ The escalation dashboard can also be narrowed to one receiving team, so a team s
 everyone's. Ticket-level measures, such as the escalation rate, then count a ticket as escalated only if it went to
 that team.
 
+### Switching it on
+
+Capture is off by default and turned on with `escalation-acknowledgement.enabled`
+(`ESCALATION_ACKNOWLEDGEMENT_ENABLED`). The setting is read at startup, so a change needs an API restart. While it is
+off:
+
+- no reply or reaction is recorded as an acknowledgement;
+- new escalations are stored as not tracked, by the same rule as those opened before capture existed, and stay that way
+  once it is turned on: their first response may already have come;
+- the dashboard hides the acknowledgement tiles and columns, and the acknowledgement endpoint answers 404.
+
+The rest of the escalation dashboard, and the escalated-team membership check other features share, work either way.
+
 ## Consequences
 
 ### Positive
@@ -56,8 +70,14 @@ that team.
 
 ### Negative
 
-- ⚠️ **No history.** Manual escalations opened before deployment are left out of the acknowledgement figures, so a
-  date range reaching back before it covers fewer escalations there than elsewhere on the dashboard.
+- ⚠️ **No history.** Manual escalations opened while capture is off, including before it is first turned on, are left out
+  of the acknowledgement figures, so a date range that includes such a time covers fewer escalations there than
+  elsewhere on the dashboard.
+- ⚠️ **Turning it off and on again leaves a gap.** Escalations opened while it was on stay tracked after it is turned
+  off. Responses during the gap are missed, so a later one can be recorded as the first, and an escalation resolved in
+  the gap counts as resolved without an acknowledgement. Before turning it back on, set `ack_tracked` to false on the
+  manual escalations that were open and unacknowledged when it was turned off: those still open, and those resolved
+  since. Leave the ones resolved before then, whose figures are complete.
 - ⚠️ **A response from a team member isn't always an acknowledgement**, for example a reply aimed at someone else in
   the thread. The rule favours being simple and predictable over guessing intent.
 - ⚠️ **The last stage ends where escalations end today.** Acknowledged-to-resolved uses the same end-of-escalation rule

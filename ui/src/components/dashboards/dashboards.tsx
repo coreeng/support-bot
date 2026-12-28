@@ -5,6 +5,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { getDateRangeFromFilter, PRESET_DAYS } from "@/lib/dateRange";
 import {
+  useEscalationAckEnabled,
   useEscalationAckPercentiles,
   useEscalationRate,
   useEscalationRateByTeam,
@@ -190,12 +191,20 @@ export default function DashboardsPage() {
     refetch: refetchEscRateByTeam,
     isFetching: isFetchingEscRateByTeam,
   } = useEscalationRateByTeam(isEscalationActive, dateRange.from, dateRange.to, escalationTeam);
+  // Acknowledgements show only once the flag is known to be on; until then, and if the check fails, they stay hidden.
+  const {
+    data: ackEnabledFlag,
+    refetch: refetchAckEnabled,
+    isFetching: isFetchingAckEnabled,
+  } = useEscalationAckEnabled(activeSection === "escalation");
+  const isAckEnabled = ackEnabledFlag === true;
   const {
     data: escalationAckPercentiles,
     refetch: refetchEscAck,
     isFetching: isFetchingEscAck,
-  } = useEscalationAckPercentiles(isEscalationActive, dateRange.from, dateRange.to, escalationTeam);
+  } = useEscalationAckPercentiles(isEscalationActive && isAckEnabled, dateRange.from, dateRange.to, escalationTeam);
   const isRefreshingEscalationSla =
+    isFetchingAckEnabled ||
     isFetchingEscAck ||
     isFetchingEscRate ||
     isFetchingResEscVsNot ||
@@ -343,6 +352,7 @@ export default function DashboardsPage() {
               timeBeforeEscalation={timeBeforeEscalation}
               escalationRateByTeam={escalationRateByTeam}
               escalationAckPercentiles={escalationAckPercentiles}
+              isAckEnabled={isAckEnabled}
               escalationTeam={escalationTeam}
               onEscalationTeamChange={(team) => setParams({ escalationTeam: team ?? "" })}
               isRefreshing={isRefreshingEscalationSla}
@@ -355,7 +365,9 @@ export default function DashboardsPage() {
                 refetchEscTopics();
                 refetchTimeBeforeEsc();
                 refetchEscRateByTeam();
-                refetchEscAck();
+                if (isAckEnabled) refetchEscAck();
+                // No answer, most likely because the check failed: retry it, or the acknowledgement figures stay hidden.
+                if (ackEnabledFlag === undefined) refetchAckEnabled();
               }}
             />
           )}

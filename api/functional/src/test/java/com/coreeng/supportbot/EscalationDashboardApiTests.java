@@ -76,6 +76,20 @@ public class EscalationDashboardApiTests {
         }
     }
 
+    // Not in ESCALATION_ENDPOINTS: it takes no team, so it has no unknown-team check.
+    @Test
+    void escalationAckEnabled_isLimitedToLeadershipAndSupportEngineers() {
+        String path = "/dashboard/escalation-ack-enabled";
+
+        assertThat(supportBotClient.getStatusCodeAsRole(path, NON_DASHBOARD_ROLE))
+                .isEqualTo(403);
+        for (String role : List.of(SUPPORT_ENGINEER_ROLE, LEADERSHIP_ROLE)) {
+            var response = get(role, path);
+            assertThat(response.statusCode()).as(role).isEqualTo(200);
+            assertThat(response.jsonPath().getBoolean("enabled")).as(role).isTrue();
+        }
+    }
+
     @Test
     void escalationEndpoints_returnEmptyShapesForAnEmptyWindow() {
         var rate = get(SUPPORT_ENGINEER_ROLE, "/dashboard/escalation-rate" + EMPTY_WINDOW);
