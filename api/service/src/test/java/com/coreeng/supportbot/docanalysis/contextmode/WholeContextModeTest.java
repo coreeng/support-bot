@@ -110,6 +110,7 @@ class WholeContextModeTest {
     void isSelectedByWholeAndHasNoSettingsOrPromptsToFingerprint() {
         assertThat(mode.label()).isEqualTo("whole");
         assertThat(mode.fingerprint()).isEmpty();
+        assertThat(mode.prompts()).isEmpty();
     }
 
     private DocumentationSession open(List<DocumentationPage> pages, int targetInputTokens) {

@@ -1,5 +1,6 @@
 package com.coreeng.supportbot.docanalysis.contextmode;
 
+import com.coreeng.supportbot.analysis.AnalysisPromptType;
 import com.coreeng.supportbot.config.ConditionalOnLlmEnabled;
 import com.coreeng.supportbot.config.ContextModeType;
 import com.coreeng.supportbot.docanalysis.ContextAnswer;
@@ -25,6 +26,11 @@ final class WholeContextMode implements ContextMode {
     @Override
     public String fingerprint() {
         return "";
+    }
+
+    @Override
+    public List<AnalysisPromptType> prompts() {
+        return List.of();
     }
 
     @Override

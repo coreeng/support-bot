@@ -2,6 +2,7 @@ package com.coreeng.supportbot.docanalysis.source.github;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
+import com.coreeng.supportbot.analysis.AnalysisPromptType;
 import com.coreeng.supportbot.config.DocumentationAnalysisProps;
 import com.coreeng.supportbot.config.DocumentationSourceType;
 import com.coreeng.supportbot.docanalysis.DocumentationPage;
@@ -98,6 +99,11 @@ final class GitHubDocumentationSource implements DocumentationSource {
                 .sorted()
                 .toList());
         return Fingerprint.of(parts);
+    }
+
+    @Override
+    public List<AnalysisPromptType> prompts() {
+        return mode.prompts();
     }
 
     @Override

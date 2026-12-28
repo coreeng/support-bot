@@ -124,6 +124,8 @@ The page then shows:
 
 A ticket that could not be classified is tried again later, a few times at most; the runbook lists the reasons.
 
+**Prompts** (top right) opens a dialog with the prompts the analysis uses. Pick one in the dropdown, edit its text and select **Save**. The new text is in use straight away: results made with the previous text are no longer shown, and once you close the dialog the page starts classifying the window's tickets again. Each save is a new version and earlier ones are kept; the [runbook](../runbooks/documentation-analysis.md#prompts) says how to go back to one. If someone else saved the same prompt while you were editing, yours is not saved: copy what you want to keep and load the latest version. As every save has the tickets classified again, each prompt can be saved only a few times in any 24 hours (five unless your operator changed it, counting everyone's saves); a save over the limit is refused and the dialog says when the next is possible.
+
 ## Escalations
 
 You can view the full escalations list and its filters. To escalate a ticket, use the **Escalate** button on the bot's ticket message in the Slack thread — see [Escalating a ticket](#escalating-a-ticket) above.
