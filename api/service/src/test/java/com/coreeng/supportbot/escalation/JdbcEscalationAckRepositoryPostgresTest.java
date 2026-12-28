@@ -2,9 +2,13 @@ package com.coreeng.supportbot.escalation;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.coreeng.supportbot.config.EscalationAckProps;
 import com.coreeng.supportbot.escalation.EscalationAckRepository.AckCandidate;
+import com.coreeng.supportbot.slack.MessageRef;
 import com.coreeng.supportbot.slack.MessageTs;
 import com.coreeng.supportbot.summary.SummaryTestFixtures;
+import com.coreeng.supportbot.ticket.TicketId;
+import com.google.common.collect.ImmutableList;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -42,12 +46,15 @@ class JdbcEscalationAckRepositoryPostgresTest {
 
     private final EscalationAckRepository repository;
     private final JdbcTemplate jdbcTemplate;
+    private final DSLContext dsl;
     private final List<Long> ticketIds = new ArrayList<>();
     private final List<Long> escalationIds = new ArrayList<>();
 
-    JdbcEscalationAckRepositoryPostgresTest(EscalationAckRepository repository, JdbcTemplate jdbcTemplate) {
+    JdbcEscalationAckRepositoryPostgresTest(
+            EscalationAckRepository repository, JdbcTemplate jdbcTemplate, DSLContext dsl) {
         this.repository = repository;
         this.jdbcTemplate = jdbcTemplate;
+        this.dsl = dsl;
     }
 
     static boolean localDatabaseEnabled() {
@@ -89,11 +96,33 @@ class JdbcEscalationAckRepositoryPostgresTest {
     }
 
     @Test
-    void newEscalationsAreTrackedForAcknowledgement() {
-        long id = insertEscalation(CHANNEL, "400.000001", null, "manual", false, null);
+    void escalationsCreatedWhileCaptureIsOnAreTracked() {
+        assertThat(ackTrackedOfEscalationCreatedWith(true)).isTrue();
+    }
 
-        assertThat(jdbcTemplate.queryForObject("SELECT ack_tracked FROM escalation WHERE id = ?", Boolean.class, id))
-                .isTrue();
+    @Test
+    void escalationsCreatedWhileCaptureIsOffAreNotTracked() {
+        assertThat(ackTrackedOfEscalationCreatedWith(false)).isFalse();
+    }
+
+    private @Nullable Boolean ackTrackedOfEscalationCreatedWith(boolean captureEnabled) {
+        long ticketId = insertTicket(CHANNEL);
+        var escalationRepository = new JdbcEscalationRepository(dsl, new EscalationAckProps(captureEnabled));
+
+        Escalation created = escalationRepository.createIfNotExists(Escalation.createNew(
+                new TicketId(ticketId),
+                TEAM,
+                ImmutableList.of(),
+                new MessageRef(MessageTs.of("500.000001"), CHANNEL),
+                EscalationSource.manual));
+
+        assertThat(created).isNotNull();
+        assertThat(created.id()).isNotNull();
+        escalationIds.add(created.id().id());
+        return jdbcTemplate.queryForObject(
+                "SELECT ack_tracked FROM escalation WHERE id = ?",
+                Boolean.class,
+                created.id().id());
     }
 
     @Test
@@ -127,13 +156,7 @@ class JdbcEscalationAckRepositoryPostgresTest {
                 .isEqualTo(Timestamp.from(first.minusSeconds(60)));
     }
 
-    private long insertEscalation(
-            String channel,
-            String threadTs,
-            @Nullable String createdMessageTs,
-            String source,
-            boolean resolved,
-            @Nullable LocalDateTime acknowledgedAt) {
+    private long insertTicket(String channel) {
         long ticketId = SummaryTestFixtures.insertTicket(
                 jdbcTemplate,
                 channel,
@@ -142,6 +165,17 @@ class JdbcEscalationAckRepositoryPostgresTest {
                 "opened",
                 null);
         ticketIds.add(ticketId);
+        return ticketId;
+    }
+
+    private long insertEscalation(
+            String channel,
+            String threadTs,
+            @Nullable String createdMessageTs,
+            String source,
+            boolean resolved,
+            @Nullable LocalDateTime acknowledgedAt) {
+        long ticketId = insertTicket(channel);
         Long id = jdbcTemplate.queryForObject(
                 """
                 INSERT INTO escalation (

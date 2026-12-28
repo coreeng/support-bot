@@ -655,6 +655,11 @@ class RoutedContextModeTest {
     }
 
     @Test
+    void sendsTheRoutingPrompt() {
+        assertThat(mode(2).prompts()).containsExactly(AnalysisPromptType.DOCUMENTATION_ROUTING);
+    }
+
+    @Test
     void cannotGiveAFingerprintWithNoRoutingPromptInUse() {
         when(analysisService.inUsePrompt(AnalysisPromptType.DOCUMENTATION_ROUTING))
                 .thenReturn(null);

@@ -1,5 +1,6 @@
 package com.coreeng.supportbot.escalation.handler;
 
+import com.coreeng.supportbot.config.ConditionalOnEscalationAckEnabled;
 import com.coreeng.supportbot.escalation.EscalationAckService;
 import com.coreeng.supportbot.slack.MessageTs;
 import com.coreeng.supportbot.slack.SlackEventHandler;
@@ -16,6 +17,7 @@ import org.springframework.stereotype.Component;
  * the ticket reaction handler for the same event and never affects it.
  */
 @Component
+@ConditionalOnEscalationAckEnabled
 @RequiredArgsConstructor
 @Slf4j
 public class EscalationAckReactionHandler implements SlackEventHandler<ReactionAddedEvent> {

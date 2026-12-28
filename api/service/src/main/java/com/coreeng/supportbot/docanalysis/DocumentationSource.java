@@ -1,6 +1,8 @@
 package com.coreeng.supportbot.docanalysis;
 
 import com.coreeng.supportbot.analysis.AnalysisPromptLoadException;
+import com.coreeng.supportbot.analysis.AnalysisPromptType;
+import java.util.List;
 import java.util.Optional;
 
 public interface DocumentationSource {
@@ -22,6 +24,12 @@ public interface DocumentationSource {
      *     use or cannot be read
      */
     String fingerprint();
+
+    /**
+     * The prompts the source and its context mode send, which {@link #fingerprint()} counts. Empty
+     * when they send none.
+     */
+    List<AnalysisPromptType> prompts();
 
     /**
      * How the source supplies documentation, as a short fixed label: for a source of pages, the value

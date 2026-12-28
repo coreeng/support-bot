@@ -1,6 +1,7 @@
 "use client";
 
 import GapsTable from "@/components/documentation-analysis/gaps-table";
+import DocAnalysisPromptDialog from "@/components/documentation-analysis/prompt-dialog";
 import {
   CLASSIFICATION_LABELS,
   NO_AREA_PICKED_LABEL,
@@ -20,6 +21,7 @@ import {
   WindowPicker,
 } from "@/components/summary/window-picker";
 import EditTicketModal from "@/components/tickets/EditTicketModal";
+import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DOC_ANALYSIS_STALL_MS, isApiError, MAX_SUMMARY_POLL_FAILURES, useDocAnalysis, useDocAnalysisEnabled } from "@/lib/hooks";
@@ -29,7 +31,7 @@ import type { SummaryCount } from "@/lib/types/summary";
 import { cn, formatUtcDateTime } from "@/lib/utils";
 import { MAX_SUMMARY_WINDOW_DAYS, summaryWindowProblem, toUtcDateString } from "@/lib/utils/summary-window";
 import { useQueryClient } from "@tanstack/react-query";
-import { AlertCircle, FileWarning, Ticket } from "lucide-react";
+import { AlertCircle, FileWarning, SquarePen, Ticket } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 
 /** Shown both when the feature flag reports the page off and when the backend answers 404. */
@@ -491,6 +493,7 @@ export default function DocumentationAnalysisPage() {
 
   const queryClient = useQueryClient();
   const [selectedTicketId, setSelectedTicketId] = useState<string | null>(null);
+  const [isPromptDialogOpen, setIsPromptDialogOpen] = useState(false);
   const openTicket = (ticketId: string) => setSelectedTicketId(ticketId);
   const handleTicketSaved = () => {
     if (selectedTicketId) {
@@ -508,6 +511,16 @@ export default function DocumentationAnalysisPage() {
         </div>
         {enabled !== false && (
           <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="default"
+              onClick={() => setIsPromptDialogOpen(true)}
+              data-testid="doc-analysis-prompts"
+            >
+              <SquarePen className="h-4 w-4" />
+              Prompts
+            </Button>
             <WindowPicker
               params={params}
               onChange={(updates) => setParams({ ...updates, page: "0" })}
@@ -634,6 +647,8 @@ export default function DocumentationAnalysisPage() {
           )}
         </div>
       )}
+
+      {enabled !== false && <DocAnalysisPromptDialog open={isPromptDialogOpen} onOpenChange={setIsPromptDialogOpen} />}
 
       <EditTicketModal
         ticketId={selectedTicketId}

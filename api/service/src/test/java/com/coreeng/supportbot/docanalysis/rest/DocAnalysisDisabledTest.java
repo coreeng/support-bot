@@ -2,6 +2,7 @@ package com.coreeng.supportbot.docanalysis.rest;
 
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -28,14 +29,19 @@ import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
-/** With the feature off the check still answers, and the results endpoint does not exist. */
+/** With the feature off the check still answers, and the results and prompt endpoints do not exist. */
 @WebMvcTest(
-        controllers = {DocAnalysisEnabledController.class, DocAnalysisController.class},
+        controllers = {
+            DocAnalysisEnabledController.class,
+            DocAnalysisController.class,
+            DocAnalysisPromptController.class
+        },
         properties = {
             "llm.provider=vertex",
             "llm.model-name=gemini-2.5-flash",
@@ -101,6 +107,18 @@ class DocAnalysisDisabledTest {
     @Test
     void hasNoResultsEndpoint() throws Exception {
         mockMvc.perform(get("/documentation-analysis")
+                        .with(authentication(authTokenWithRoles(Role.USER, Role.LEADERSHIP))))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void hasNoPromptEndpoints() throws Exception {
+        mockMvc.perform(get("/documentation-analysis/prompts")
+                        .with(authentication(authTokenWithRoles(Role.USER, Role.LEADERSHIP))))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(put("/documentation-analysis/prompts/documentation_classification")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"version\": 1, \"content\": \"Classify.\"}")
                         .with(authentication(authTokenWithRoles(Role.USER, Role.LEADERSHIP))))
                 .andExpect(status().isNotFound());
     }

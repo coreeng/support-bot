@@ -1407,6 +1407,7 @@ class DocClassifierTest {
                 false,
                 targetInputTokens,
                 500,
+                5,
                 Duration.ofHours(24),
                 3,
                 Duration.ofMinutes(15),

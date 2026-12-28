@@ -1,5 +1,6 @@
 package com.coreeng.supportbot.docanalysis;
 
+import com.coreeng.supportbot.analysis.AnalysisPromptType;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -17,6 +18,7 @@ public final class StubDocumentationSource implements DocumentationSource {
     private String version = DEFAULT_VERSION;
     private String fingerprint = DEFAULT_FINGERPRINT;
     private String mode = DEFAULT_MODE;
+    private List<AnalysisPromptType> prompts = List.of();
     private @Nullable SourceStatus status;
     private ContextAnswer defaultAnswer = new ContextAnswer.Failed("no_canned_answer", true);
     private final Map<String, ContextAnswer> answersByThread = new HashMap<>();
@@ -52,6 +54,11 @@ public final class StubDocumentationSource implements DocumentationSource {
 
     public StubDocumentationSource fingerprint(String fingerprint) {
         this.fingerprint = fingerprint;
+        return this;
+    }
+
+    public StubDocumentationSource prompts(List<AnalysisPromptType> prompts) {
+        this.prompts = List.copyOf(prompts);
         return this;
     }
 
@@ -107,6 +114,11 @@ public final class StubDocumentationSource implements DocumentationSource {
     @Override
     public String fingerprint() {
         return fingerprint;
+    }
+
+    @Override
+    public List<AnalysisPromptType> prompts() {
+        return prompts;
     }
 
     @Override

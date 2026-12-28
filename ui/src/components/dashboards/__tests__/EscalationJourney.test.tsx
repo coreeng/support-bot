@@ -21,6 +21,7 @@ describe("EscalationJourney", () => {
           ackToResolvedP50: 10800,
           ackToResolvedP90: 14400,
         }}
+        showAcknowledgement
         {...overrides}
       />
     );
@@ -35,6 +36,15 @@ describe("EscalationJourney", () => {
     for (let i = 1; i < positions.length; i++) {
       expect(positions[i - 1].compareDocumentPosition(positions[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     }
+  });
+
+  it("leaves the acknowledgement steps out while acknowledgements aren't captured", () => {
+    renderJourney({ showAcknowledgement: false });
+
+    expect(screen.getByText("Escalation rate")).toBeInTheDocument();
+    expect(screen.getByText("Time to escalate")).toBeInTheDocument();
+    expect(screen.queryByText("Time to acknowledge")).not.toBeInTheDocument();
+    expect(screen.queryByText("Acknowledged to resolved")).not.toBeInTheDocument();
   });
 
   it("shows the escalation rate with its counts", () => {

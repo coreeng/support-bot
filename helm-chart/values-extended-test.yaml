@@ -101,6 +101,8 @@ configMap:
         enabled: true
         encryption:
           enabled: false
+    escalation-acknowledgement:
+      enabled: true
     enums:
       escalationTeams:
         - code: core-platform

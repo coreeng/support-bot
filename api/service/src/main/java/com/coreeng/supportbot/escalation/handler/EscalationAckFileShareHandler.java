@@ -1,5 +1,6 @@
 package com.coreeng.supportbot.escalation.handler;
 
+import com.coreeng.supportbot.config.ConditionalOnEscalationAckEnabled;
 import com.coreeng.supportbot.escalation.EscalationAckService;
 import com.coreeng.supportbot.slack.MessageTs;
 import com.coreeng.supportbot.slack.SlackEventHandler;
@@ -13,6 +14,7 @@ import org.springframework.stereotype.Component;
 
 /** As {@link EscalationAckMessageHandler}, for a thread reply with a file attached, such as a screenshot. */
 @Component
+@ConditionalOnEscalationAckEnabled
 @RequiredArgsConstructor
 @Slf4j
 public class EscalationAckFileShareHandler implements SlackEventHandler<MessageFileShareEvent> {

@@ -1,5 +1,6 @@
 package com.coreeng.supportbot.dashboard.rest;
 
+import com.coreeng.supportbot.config.EscalationAckProps;
 import com.coreeng.supportbot.dashboard.DashboardData.*;
 import com.coreeng.supportbot.dashboard.DashboardQueryService;
 import com.coreeng.supportbot.dashboard.IncomingVsResolvedQuery;
@@ -27,6 +28,7 @@ public class DashboardController {
 
     private final DashboardQueryService dashboardQueryService;
     private final EscalationTeamsRegistry escalationTeamsRegistry;
+    private final EscalationAckProps escalationAckProps;
 
     /** A blank team means all teams; anything else must be a configured escalation team code. */
     @Nullable private String checkedEscalationTeam(@Nullable String escalationTeam) {
@@ -148,11 +150,20 @@ public class DashboardController {
         return dashboardQueryService.getTimeBeforeEscalation(dateFrom, dateTo, checkedEscalationTeam(escalationTeam));
     }
 
+    /** Whether escalation acknowledgements are captured, so the dashboard knows to show them. */
+    @GetMapping("/escalation-ack-enabled")
+    public FeatureStatus getEscalationAckEnabled() {
+        return new FeatureStatus(escalationAckProps.enabled());
+    }
+
     @GetMapping("/escalation-ack-percentiles")
     public EscalationAckPercentiles getEscalationAckPercentiles(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateFrom,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateTo,
             @RequestParam(required = false) @Nullable String escalationTeam) {
+        if (!escalationAckProps.enabled()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
         return dashboardQueryService.getEscalationAckPercentiles(
                 dateFrom, dateTo, checkedEscalationTeam(escalationTeam));
     }
@@ -191,4 +202,6 @@ public class DashboardController {
 
     // Response wrapper for count
     public record UnattendedCount(long count) {}
+
+    public record FeatureStatus(boolean enabled) {}
 }

@@ -45,8 +45,9 @@ dependencies {
     api("org.awaitility:awaitility:4.3.+")
     api("org.assertj:assertj-core:3.27.7")
 
-    // WireMock
-    api("org.wiremock:wiremock-jetty12:3.13.+")
+    // WireMock, on an exact version: 3.13.3 moved to Jetty 12.1, which does not run with the 12.0 Jetty pinned
+    // in the root build. Raise the two together.
+    api("org.wiremock:wiremock-jetty12:3.13.2")
 
     // Jackson
     api("com.fasterxml.jackson.core:jackson-databind")
